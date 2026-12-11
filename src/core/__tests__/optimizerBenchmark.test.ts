@@ -25,8 +25,14 @@ describe('375-panel production benchmark', () => {
     const result = runOptimization(job.panels, job.materials, job.edgingMaterials, job.settings);
     expect(result.unplacedParts).toEqual([]);
     expect(result.totalPhysicalSheets).toBe(64);
+    expect(result.sheets.length).toBeLessThanOrEqual(42);
     expect(result.totalPartsPlaced).toBe(375);
     expect(result.usesReferenceLayouts).toBe(false);
+    expect([...new Set(result.sheets.map(sheet => sheet.materialName))]).toEqual([
+      'Backer Summer Oak 3mm', 'Dark Grey Particle 18mm', 'Moonlight 18mm', 'Summer Oak MDF 18mm',
+    ]);
+    expect(result.sheets.filter(sheet => sheet.materialName === 'Backer Summer Oak 3mm')
+      .map(sheet => sheet.repeatCount)).toEqual([1, 1, 8, 1, 2, 1]);
     expect(result.sheets.filter(sheet => sheet.materialName.startsWith('Summer Oak'))
       .reduce((sum, sheet) => sum + sheet.repeatCount, 0)).toBe(43);
     expect(job.materials.filter(m => m.hasGrain).map(m => m.name)).toEqual([
@@ -42,8 +48,16 @@ describe('375-panel production benchmark', () => {
       const material = job.materials.find(m => m.id === sheet.materialId)!;
       expect(material.kerf * 25.4).toBeCloseTo(3.5);
       expect(material.trimLeft * 25.4).toBeCloseTo(4);
+      const symbols = new Map<string, number>();
       for (const part of sheet.parts) {
-        counts.set(part.panelId, (counts.get(part.panelId) ?? 0) + sheet.repeatCount);
+        const key = `${part.cutLength.toFixed(6)}x${part.cutWidth.toFixed(6)}`;
+        if (!symbols.has(key)) symbols.set(key, symbols.size + 1);
+        expect(part.panelUniqueNumber).toBe(symbols.get(key));
+      }
+      const copies = [sheet.parts, ...(sheet.repeatedParts ?? [])];
+      expect(copies).toHaveLength(sheet.repeatCount);
+      for (const part of copies.flat()) {
+        counts.set(part.panelId, (counts.get(part.panelId) ?? 0) + 1);
         const panel = job.panels.find(p => p.id === part.panelId)!;
         expect(part.edging).toEqual(panel.edging);
         if (material.hasGrain) expect(part.rotated).toBe(false);

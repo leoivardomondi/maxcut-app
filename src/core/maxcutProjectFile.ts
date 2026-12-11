@@ -11,7 +11,7 @@ import {
   SheetMaterial,
   UnitSystem,
 } from './types';
-import type { ImportedMaterialReference } from './importMaterialMatching';
+import { sheetThicknessFromName, type ImportedMaterialReference } from './importMaterialMatching';
 import { withoutOdooAddon } from './odooProfile';
 
 export interface ParsedMc3Result {
@@ -342,7 +342,12 @@ export function parseMc3File(fileContent: string): ParsedMc3Result {
         const existing = materialReferences.find(r => r.kind === kind &&
           ((id && r.id === id) || (name && r.name.toLowerCase() === name.toLowerCase())));
         if (existing) return existing.id;
-        const ref = { kind, id: id || `import-${kind}-${materialReferences.length}`, name: name || id || '(No material)' };
+        const ref = {
+          kind,
+          id: id || `import-${kind}-${materialReferences.length}`,
+          name: name || id || '(No material)',
+          thicknessFromName: kind === 'sheet' ? sheetThicknessFromName(name) : undefined,
+        };
         materialReferences.push(ref);
         return ref.id;
       };
@@ -350,7 +355,7 @@ export function parseMc3File(fileContent: string): ParsedMc3Result {
         const name = getXmlText(node, ['Name']);
         if (!name) return;
         const code = getXmlText(node, ['ShortName', 'Code']);
-        const thickMm = parseFloat(getXmlText(node, ['Thickness']) || '18') || 18;
+        const thickMm = parseFloat(getXmlText(node, ['Thickness']));
         const lenMm = parseFloat(getXmlText(node, ['Length']) || '2440') || 2440;
         const widMm = parseFloat(getXmlText(node, ['Width']) || '1220') || 1220;
         const grainStr = getXmlText(node, ['HasGrain', 'Grain']).toLowerCase();
@@ -369,7 +374,7 @@ export function parseMc3File(fileContent: string): ParsedMc3Result {
           code: code || name.substring(0, 10).toUpperCase(),
           length: lenMm / 25.4,
           width: widMm / 25.4,
-          thickness: thickMm / 25.4,
+          thickness: Number.isFinite(thickMm) && thickMm > 0 ? thickMm / 25.4 : sheetThicknessFromName(name) ?? 18 / 25.4,
           kerf: kerfMm / 25.4,
           trimTop: parseTrimMm('TrimTop') / 25.4,
           trimBottom: parseTrimMm('TrimBottom') / 25.4,

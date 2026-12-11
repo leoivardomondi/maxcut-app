@@ -1,7 +1,7 @@
 import { calculateEdgingTotals, computePanelDimensions } from './panelMath';
 import { layoutEdges } from './layoutEdging';
 import { normalizeSheetTurns } from './optimizationMethod';
-import { boardPatternPrices, hasBoardPatternSolver, selectBoardPatterns, type BoardPattern } from './boardPatternSelection';
+import { boardPatternKey, boardPatternPrices, hasBoardPatternSolver, MIN_PATTERN_SEARCH_PARTS, repeatBoardPatterns, selectBoardPatterns, type BoardPattern } from './boardPatternSelection';
 import {
   CutLine,
   EdgingMaterial,
@@ -121,11 +121,10 @@ function getAllowedOrientations(
 function buildPartGroupingKey(p: PlacedPart, lg?: LayoutGroupingOptions): string {
   const g = lg || { size: true, grooving: true, holes: true, edging: true, labeling: true };
   const segs: string[] = [];
-  if (g.labeling) segs.push(`id:${p.panelId}`);
+  if (g.labeling) segs.push(`label:${JSON.stringify([p.name, p.groupTag])}`);
   if (g.size) segs.push(`sz:${p.width.toFixed(3)}x${p.height.toFixed(3)}`);
   segs.push(`pos:${p.x.toFixed(3)},${p.y.toFixed(3)}`);
-  // Repeated diagrams must preserve the banding operations on every copy.
-  segs.push(`e:${JSON.stringify(layoutEdges(p).map(edge => edge.id ?? ''))}`);
+  if (g.edging) segs.push(`e:${JSON.stringify(layoutEdges(p).map(edge => edge.id ?? ''))}`);
   if (g.grooving) {
     segs.push(`g:${p.grooving?.enabled ? 1 : 0}:${p.groovesList?.length || 0}`);
   }
@@ -133,6 +132,19 @@ function buildPartGroupingKey(p: PlacedPart, lg?: LayoutGroupingOptions): string
     segs.push(`h:${p.holes?.enabled ? 1 : 0}:${p.holesList?.length || 0}`);
   }
   return segs.join(';');
+}
+
+function cuttingSizeKey(part: Pick<PlacedPart, 'cutLength' | 'cutWidth'>): string {
+  return `${part.cutLength.toFixed(6)}x${part.cutWidth.toFixed(6)}`;
+}
+
+function numberLayoutParts(parts: PlacedPart[]): PlacedPart[] {
+  const symbols = new Map<string, number>();
+  return parts.map(part => {
+    const key = cuttingSizeKey(part);
+    if (!symbols.has(key)) symbols.set(key, symbols.size + 1);
+    return { ...part, panelUniqueNumber: symbols.get(key)! };
+  });
 }
 
 function parsePositionCode(code?: string): { strip: number; slot: number } {
@@ -731,28 +743,7 @@ function optimizeForMaterial(
   const seed = settings.optimizationSeed ?? 1854737584;
   const layoutGrouping = settings.layoutGrouping;
 
-  // Assign per-material symbol numbers (1, 2, 3...) grouped by matching dimensions & edging (matching Real MaxCut)
-  const symbolBySpec = new Map<string, number>();
-  let nextMatSymbol = 1;
-  const numberedRequests = requests.map((req) => {
-    const specKey = [
-      req.cutLength.toFixed(3),
-      req.cutWidth.toFixed(3),
-      req.edging.length1 || '',
-      req.edging.length2 || '',
-      req.edging.width1 || '',
-      req.edging.width2 || '',
-      req.grain,
-    ].join('|');
-    let sym = symbolBySpec.get(specKey);
-    if (!sym) {
-      sym = nextMatSymbol++;
-      symbolBySpec.set(specKey, sym);
-    }
-    return { ...req, panelUniqueNumber: sym };
-  });
-
-  const processedRequests = buildGrainMatchComposites(numberedRequests, material, grainMatchGroups);
+  const processedRequests = buildGrainMatchComposites(requests, material, grainMatchGroups);
 
   const sorters: ((a: PartRequest, b: PartRequest) => number)[] = [
     (a, b) => b.orientations[0].h - a.orientations[0].h || b.orientations[0].w - a.orientations[0].w,
@@ -800,7 +791,7 @@ function optimizeForMaterial(
   let bestSheets: OptimizedSheet[] | null = null;
   let bestMetric = Infinity;
   let bestLayoutCount = Infinity;
-  const usePatternSearch = hasBoardPatternSolver() && mode === 'normal' && processedRequests.length >= 30 &&
+  const usePatternSearch = hasBoardPatternSolver() && mode === 'normal' && processedRequests.length >= MIN_PATTERN_SEARCH_PARTS &&
     !processedRequests.some(r => r.compositeParts) && !settings.lockedSheetIds?.length &&
     !Object.keys(settings.manualPlacementOverrides ?? {}).length;
   const patternTypes = new Map<string, string>();
@@ -818,17 +809,21 @@ function optimizeForMaterial(
       requestsByType.set(type, requests);
     }
   }
-  const rememberPatterns = (sheets: OptimizedSheet[]) => {
-    if (!usePatternSearch) return;
-    for (const board of sheets) {
-      const counts = new Map<string, number>();
-      for (const part of board.parts) {
-        const type = patternTypes.get(part.instanceId)!;
-        counts.set(type, (counts.get(type) ?? 0) + 1);
-      }
-      const signature = JSON.stringify([...counts].sort(([a], [b]) => a.localeCompare(b)));
-      if (!boardPatterns.has(signature)) boardPatterns.set(signature, { counts, board });
+  const rememberPattern = (board: OptimizedSheet) => {
+    const counts = new Map<string, number>();
+    for (const part of board.parts) {
+      const type = patternTypes.get(part.instanceId)!;
+      counts.set(type, (counts.get(type) ?? 0) + 1);
     }
+    const key = boardPatternKey(counts);
+    const existing = boardPatterns.get(key);
+    if (existing) return existing;
+    const pattern = { counts, board };
+    boardPatterns.set(key, pattern);
+    return pattern;
+  };
+  const rememberPatterns = (sheets: OptimizedSheet[]) => {
+    if (usePatternSearch) sheets.forEach(rememberPattern);
   };
 
   for (const cand of candidateLists) {
@@ -1075,14 +1070,15 @@ function optimizeForMaterial(
       }
     }
     const selected = selectBoardPatterns([...boardPatterns.values()], demand, chosen.length - 1);
-    if (selected) {
+    const assignBoards = (boards: OptimizedSheet[]) => {
+      const remaining = new Map([...requestsByType].map(([type, requests]) => [type, [...requests]]));
       // Pattern coordinates are reusable. Each physical copy gets its own
       // input instances, so edging and machining follow the actual panel.
-      chosen = selected.flatMap((board, index) => {
+      return boards.flatMap((board, index) => {
         const offcuts = [...board.offcuts];
         const parts = board.parts.flatMap(placement => {
           const type = patternTypes.get(placement.instanceId)!;
-          const request = requestsByType.get(type)!.shift();
+          const request = remaining.get(type)!.shift();
           if (!request) {
             const { x, y, width, height } = placement;
             offcuts.push({ x, y, width, height,
@@ -1103,6 +1099,34 @@ function optimizeForMaterial(
             ...parts.map(part => buildPartGroupingKey(part, layoutGrouping)).sort()].join('|'),
         };
       });
+    };
+    if (selected) chosen = assignBoards(selected);
+
+    if (!material.subSizes?.length && chosen.length >= 8) {
+      const incumbent = new Map<BoardPattern<OptimizedSheet>, number>();
+      for (const board of chosen) {
+        const pattern = rememberPattern(board);
+        if (!incumbent.has(pattern)) pattern.board = board;
+        incumbent.set(pattern, (incumbent.get(pattern) ?? 0) + 1);
+      }
+      const candidate = repeatBoardPatterns(boardPatterns, incumbent, (counts) => {
+        const requests = [...counts].flatMap(([type, quantity]) => requestsByType.get(type)!.slice(0, quantity));
+        for (const sorter of sorters.slice(0, 3)) {
+          for (const subMode of candidateModes) {
+            const [board] = packMaterialSingleStrategy([...requests].sort(sorter), material, subMode,
+              minReusableOffcutDim, wastagePlacement, maxStages, layoutGrouping, undefined, 'max_area', 'ordered', 1);
+            if (board?.parts.length === requests.length) return rememberPattern(board);
+          }
+        }
+      });
+      if (candidate) {
+        const repacked = assignBoards(candidate);
+        if (repacked.length === chosen.length &&
+          repacked.reduce((sum, sheet) => sum + sheet.parts.length, 0) === processedRequests.length &&
+          new Set(repacked.map(sheet => sheet.signature)).size < new Set(chosen.map(sheet => sheet.signature)).size) {
+          chosen = repacked;
+        }
+      }
     }
   }
 
@@ -1193,13 +1217,14 @@ function optimizeForMaterial(
   const grouped: OptimizedSheet[] = [];
   for (const sheet of chosen) {
     const hasOverride = sheet.parts.some((p) => Boolean(overrides[p.instanceId]));
-    const existing = !hasOverride
+    const existing = !hasOverride && !sheet.locked
       ? grouped.find((g) => g.signature === sheet.signature && !g.locked)
       : undefined;
     if (existing) {
       existing.repeatCount += 1;
+      (existing.repeatedParts ??= []).push(numberLayoutParts(sheet.parts));
     } else {
-      grouped.push({ ...sheet });
+      grouped.push({ ...sheet, parts: numberLayoutParts(sheet.parts) });
     }
   }
 
@@ -1227,14 +1252,16 @@ function replayReferenceLayouts(
     if (!material || !Array.isArray(layout.parts) || !layout.parts.length || !Array.isArray(layout.cuts) ||
       !Number.isSafeInteger(layout.repeatCount) || layout.repeatCount < 1) return;
     const parts: PlacedPart[] = [];
+    const repeatedParts: PlacedPart[][] = [];
     const symbols = new Map<string, number>();
     const grouping = { size: true, grooving: true, holes: true, edging: true, labeling: false };
     for (const placement of layout.parts) {
       if (!placement || !Number.isFinite(placement.x) || !Number.isFinite(placement.y) ||
+        (placement.symbol !== undefined && (!Number.isSafeInteger(placement.symbol) || placement.symbol < 1)) ||
         !Array.isArray(placement.panelIds) || placement.panelIds.length !== layout.repeatCount) return;
       let representative: PlacedPart | undefined;
       let representativeKey: string | undefined;
-      for (const id of placement.panelIds) {
+      for (const [copy, id] of placement.panelIds.entries()) {
         const request = available.get(id)?.pop();
         const orientation = request?.orientations.find(o => o.rotated === placement.rotated);
         if (!request || request.materialId !== layout.materialId || !orientation) return;
@@ -1243,8 +1270,11 @@ function replayReferenceLayouts(
           height: orientation.h, rotated: orientation.rotated };
         const key = buildPartGroupingKey({ ...part, x: 0, y: 0 }, grouping);
         if (representative && key !== representativeKey) return;
-        if (!symbols.has(key)) symbols.set(key, symbols.size + 1);
-        representative ??= { ...part, panelUniqueNumber: symbols.get(key)! };
+        const size = cuttingSizeKey(part);
+        if (!symbols.has(size)) symbols.set(size, symbols.size + 1);
+        const labeledPart = { ...part, panelUniqueNumber: placement.symbol ?? symbols.get(size)! };
+        if (copy === 0) representative = labeledPart;
+        else (repeatedParts[copy - 1] ??= []).push(labeledPart);
         representativeKey = key;
       }
       parts.push(representative!);
@@ -1299,7 +1329,7 @@ function replayReferenceLayouts(
       sheetLength: material.length, sheetWidth: material.width, kerf: material.kerf,
       trimTop: material.trimTop, trimBottom: material.trimBottom, trimLeft: material.trimLeft, trimRight: material.trimRight,
       parts, cuts, offcuts, usedAreaSqIn, totalSheetAreaSqIn, yieldPercent, wastePercent: 100 - yieldPercent,
-      repeatCount: layout.repeatCount, signature: id, locked: settings.lockedSheetIds?.includes(id) });
+      repeatCount: layout.repeatCount, repeatedParts, signature: id, locked: settings.lockedSheetIds?.includes(id) });
   }
   return [...available.values()].some(parts => parts.length) ? undefined : sheets;
 }
@@ -1419,6 +1449,7 @@ export function runOptimization(
     const optimized = optimizeForMaterial(reqs, mat, settings, grainMatchGroups);
     allGroupedSheets.push(...optimized);
   }
+  allGroupedSheets.sort((a, b) => a.materialName.localeCompare(b.materialName, undefined, { sensitivity: 'base' }));
 
   let totalPhysicalSheets = 0;
   let totalPartsPlaced = 0;

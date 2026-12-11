@@ -1572,7 +1572,7 @@ export const MaxCutSettingsDialog: React.FC<MaxCutSettingsDialogProps> = ({
                       checked={optEngine === 'packing_solver'}
                       onChange={() => setOptEngine('packing_solver')}
                     />
-                    <span>MaxCut PackingSolver Engine (Extended Seeded Search)</span>
+                    <span>Extended Pattern Search</span>
                   </label>
                   <div className="flex items-center gap-2 pt-2">
                     <span>Seed:</span>

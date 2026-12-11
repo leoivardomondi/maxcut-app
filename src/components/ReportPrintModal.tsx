@@ -309,6 +309,8 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
           Array.from({ length: s.repeatCount }, (_, i) => ({
             ...s,
             id: `${s.id}-copy-${i + 1}`,
+            parts: s.repeatedParts?.[i - 1] ?? s.parts,
+            repeatedParts: undefined,
             repeatCount: 1,
           }))
         );
@@ -1583,7 +1585,8 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
         const sTot = sheetsByMat.get(sheet.materialId) || 1;
         const pTot = panelsByMat.get(sheet.materialId) || sheet.parts.length;
 
-        sheet.parts.forEach((p, idx) => {
+        const parts = sheet.repeatedParts?.[copy - 1] ?? sheet.parts;
+        parts.forEach((p, idx) => {
           const pIdx = (curPanelByMat.get(sheet.materialId) || 0) + 1;
           curPanelByMat.set(sheet.materialId, pIdx);
           const lenStr = formatDimension(p.cutLength, unit, true);

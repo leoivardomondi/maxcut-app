@@ -45,6 +45,10 @@ def recover_cuts(parts, x, y, right, bottom, kerf):
 with pymupdf.open(sys.argv[1]) as document:
     for page in document:
         page_text = page.get_text()
+        legend = page_text.split("Qty", 1)[1].split("Job Layout", 1)[0]
+        symbols = {int(symbol): (int(length), int(width), int(quantity))
+                   for symbol, length, width, quantity in
+                   re.findall(r"(\d+)\s+(\d+) mm\s+(\d+) mm\s+(\d+)", legend)}
         material = materials[page_text.splitlines()[0]]
         repeat = int(re.search(r"Occurrences :\s+(\d+)", page_text)[1])
         count = int(re.search(r"Sheet Panels :\s+(\d+)", page_text)[1])
@@ -61,8 +65,16 @@ with pymupdf.open(sys.argv[1]) as document:
         scale = 0.24672
         parts = []
         boxes = []
+        numbers = []
+        numeric_words = [word for word in page.get_text("words") if word[4].isdigit()]
         for r in outlines:
             width, length = round(r.width / scale), round(r.height / scale)
+            printed_numbers = [int(word[4]) for word in numeric_words
+                               if r.contains(pymupdf.Point((word[0] + word[2]) / 2, (word[1] + word[3]) / 2))]
+            symbol = printed_numbers[-1] if printed_numbers else None
+            if symbol not in symbols or sorted(symbols[symbol][:2]) != sorted((length, width)):
+                raise ValueError(f"Page {page.number+1}: could not verify the printed symbol for {length} x {width} mm")
+            numbers.append(symbol)
             left, right = (any(abs(s.x0 - x) < .04 and abs(s.x1 - x) < .04
                                and abs(s.y0-r.y0) < .04 and abs(s.y1-r.y1) < .04 for s in dashed)
                            for x in (r.x0+2.74, r.x1-2.74))
@@ -87,8 +99,10 @@ with pymupdf.open(sys.argv[1]) as document:
             del inventory[key][:repeat]
             x = round((r.y0-origin_x)/scale*2)/2 + material["trimLeft"]*25.4
             y = round((r.x0-origin_y)/scale*2)/2 + material["trimTop"]*25.4
-            parts.append(dict(x=x/25.4, y=y/25.4, rotated=rotated, panelIds=ids))
+            parts.append(dict(x=x/25.4, y=y/25.4, rotated=rotated, panelIds=ids, symbol=symbol))
             boxes.append((x,y,length,width))
+        if collections.Counter(numbers) != {symbol: row[2] for symbol, row in symbols.items()}:
+            raise ValueError(f"Page {page.number+1}: printed symbols and cutting list quantities differ")
         cuts = recover_cuts(boxes, material["trimLeft"]*25.4, material["trimTop"]*25.4,
                             (material["length"]-material["trimRight"])*25.4,
                             (material["width"]-material["trimBottom"])*25.4, material["kerf"]*25.4)

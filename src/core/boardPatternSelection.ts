@@ -2,6 +2,7 @@ import solver from 'javascript-lp-solver';
 import loadHighs, { type Highs } from 'highs';
 
 let highs: Highs | undefined;
+export const MIN_PATTERN_SEARCH_PARTS = 12;
 export const hasBoardPatternSolver = () => Boolean(highs);
 export async function initializeBoardPatternSolver(runtimeUrl?: string) {
   highs = await loadHighs(runtimeUrl ? { locateFile: () => runtimeUrl } : undefined);
@@ -10,6 +11,10 @@ export async function initializeBoardPatternSolver(runtimeUrl?: string) {
 export interface BoardPattern<T> {
   counts: ReadonlyMap<string, number>;
   board: T;
+}
+
+export function boardPatternKey(counts: ReadonlyMap<string, number>): string {
+  return JSON.stringify([...counts].sort(([a], [b]) => a.localeCompare(b)));
 }
 
 // Prices from the relaxed cutting-stock problem guide the next patterns
@@ -82,6 +87,61 @@ export function selectBoardPatterns<T>(
     }
   }
   return selectFromPool(patterns, demand, boardLimit, 12);
+}
+
+// The incumbent uses the exact inventory. Keep its sheet count and try to
+// cover that inventory with fewer distinct patterns.
+export function repeatBoardPatterns<T>(
+  patterns: ReadonlyMap<string, BoardPattern<T>>, incumbent: ReadonlyMap<BoardPattern<T>, number>,
+  buildRemainder?: (counts: ReadonlyMap<string, number>) => BoardPattern<T> | undefined,
+): T[] | undefined {
+  if (incumbent.size < 3) return;
+  const quantities = new Map(incumbent);
+  // Reuse an already-selected pattern when two sheets can be replaced by it
+  // and one other feasible pattern with exactly the same combined inventory.
+  const attempted = new Set<string>();
+  let buildMissing = false;
+  for (let progress = true; progress;) {
+    progress = false;
+    const current = [...quantities.keys()];
+    pair: for (const [index, first] of current.entries()) {
+      for (const second of current.slice(index + 1)) {
+        if (quantities.get(first) !== 1 || quantities.get(second) !== 1) continue;
+        const combined = new Map(first.counts);
+        for (const [type, count] of second.counts) combined.set(type, (combined.get(type) ?? 0) + count);
+        for (const repeat of current) {
+          if (repeat === first || repeat === second ||
+            [...repeat.counts].some(([type, count]) => count > (combined.get(type) ?? 0))) continue;
+          const rest = new Map(combined);
+          for (const [type, count] of repeat.counts) {
+            const remaining = rest.get(type)! - count;
+            if (remaining) rest.set(type, remaining);
+            else rest.delete(type);
+          }
+          const key = boardPatternKey(rest);
+          let other = patterns.get(key);
+          // Bound the packing work spent on inventories absent from the pool.
+          if (!other && buildMissing && buildRemainder && attempted.size < 160 && !attempted.has(key)) {
+            attempted.add(key);
+            other = buildRemainder(rest);
+          }
+          if (!other) continue;
+          quantities.delete(first);
+          quantities.delete(second);
+          for (const pattern of [repeat, other]) quantities.set(pattern, (quantities.get(pattern) ?? 0) + 1);
+          progress = true;
+          break pair;
+        }
+      }
+    }
+    if (!progress && !buildMissing && buildRemainder) {
+      buildMissing = true;
+      progress = true;
+    }
+  }
+  if (quantities.size < incumbent.size) {
+    return [...quantities].flatMap(([pattern, count]) => Array.from({ length: count }, () => pattern.board));
+  }
 }
 
 function selectFromPool<T>(

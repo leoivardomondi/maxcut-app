@@ -656,7 +656,7 @@ export interface OptimizationSettings {
 export interface ReferenceLayout {
   materialId: string;
   repeatCount: number;
-  parts: { x: number; y: number; rotated: boolean; panelIds: string[] }[];
+  parts: { x: number; y: number; rotated: boolean; panelIds: string[]; symbol?: number }[];
   cuts: { axis: 'x' | 'y'; at: number }[];
 }
 
@@ -731,6 +731,8 @@ export interface OptimizedSheet {
   trimLeft: number;
   trimRight: number;
   parts: PlacedPart[];
+  /** Parts for occurrences after the first, in physical sheet order. */
+  repeatedParts?: PlacedPart[][];
   cuts: CutLine[];
   offcuts: OffcutRect[];
   usedAreaSqIn: number;

@@ -11,6 +11,7 @@ import { normalizeSheetTurns } from '../optimizationMethod';
 import { computeJobCosting } from '../costingEngine';
 import { generateSheetDxf } from '../dxfExporter';
 import { exportProjectToMc3Xml, parseMc3File } from '../maxcutProjectFile';
+import { resolveImportMaterials, sheetThicknessFromName } from '../importMaterialMatching';
 import { DEFAULT_ODOO_ADDON_SETTINGS } from '../odooProfile';
 import { generateCode39Svg, generateQrMatrixSvg } from '../barcodes';
 import {
@@ -681,6 +682,19 @@ describe('Business Edition Costing Engine', () => {
 });
 
 describe('CAD/CAM DXF Exporter, Lossless .mc3 Persistence & Barcodes', () => {
+  it('resolves the thickness on a named legacy material without altering the source library entry', () => {
+    const material = { ...birchSheet, name: 'Backer Summer Oak 3mm', thickness: mmToIn(18) };
+    const project = { materialReferences: [{
+      kind: 'sheet' as const, id: 'legacy-id', name: material.name,
+      thicknessFromName: sheetThicknessFromName(material.name),
+    }] };
+    const result = resolveImportMaterials(project, [material], []);
+    expect(result.missing).toEqual([]);
+    expect(result.data.materials?.[0]?.thickness).toBeCloseTo(mmToIn(3));
+    expect(material.thickness).toBeCloseTo(mmToIn(18));
+    expect(sheetThicknessFromName('Panel 2440 x 1220 mm')).toBeUndefined();
+  });
+
   it('generates valid AutoCAD R12 DXF with LINE group code 21, $INSUNITS, HOLES CIRCLE, GROOVING rect, and Biesse layers', () => {
     const panel: PanelItem = {
       id: 'p-cnc',

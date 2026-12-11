@@ -60,7 +60,7 @@ export const OptimizationEngineModal: React.FC<OptimizationEngineModalProps> = (
     },
     {
       id: 'packing_solver',
-      label: 'MaxCut PackingSolver Optimization Engine (beta)',
+      label: 'Extended Pattern Search',
       desc: 'Explores more panel orders; takes longer on large jobs',
     },
   ];

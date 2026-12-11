@@ -142,13 +142,14 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
 
   const formatPartLabel = (part: PlacedPart, idx: number): string => {
     const mode = settings.diagramLabelling || 'numbers';
+    const uid = part.panelUniqueNumber ?? idx + 1;
+    if (mode === 'numbers') return String(uid);
     let base = String(idx + 1);
-    if (mode === 'letters') base = indexToExcelLetters(idx);
+    if (mode === 'letters') base = indexToExcelLetters(uid - 1);
     else if (mode === 'name') base = part.name || String(idx + 1);
     else if (mode === 'name_group') {
       base = part.groupTag ? `${part.name} [${part.groupTag}]` : part.name || String(idx + 1);
     }
-    const uid = part.panelUniqueNumber ?? idx + 1;
     if (settings.panelIdDisplay === 'before') return `#${uid} ${base}`;
     if (settings.panelIdDisplay === 'after') return `${base} #${uid}`;
     return base;
@@ -943,7 +944,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
           </div>
         </section>
 
-        {/* RIGHT: 4-Card Summary Sidebar (Exact 220px Real MaxCut Match) */}
+        {/* Scroll the summary cards as a single column. */}
         <aside className="w-[clamp(220px,16vw,300px)] shrink-0 flex flex-col gap-[5px] overflow-y-auto bg-[#ffffff] text-[12px] text-[#000]">
           {/* Card 1: Total Quantity of Sheets */}
           <div className="border border-[#444444] rounded-[1px] bg-[#ededed] shrink-0">
@@ -1029,11 +1030,11 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
           </div>
 
           {/* Card 5: Layout Settings */}
-          <div className="border border-[#444444] rounded-[1px] bg-[#ededed] flex-1 min-h-0 flex flex-col">
+          <div className="border border-[#444444] rounded-[1px] bg-[#ededed] shrink-0">
             <div className="mc-dock-header px-1.5 h-[22px] flex items-center text-[12px] text-[#000] shrink-0">
               Layout Settings
             </div>
-            <div className="p-2 space-y-1.5 text-[12px] text-[#000] overflow-y-auto">
+            <div className="p-2 space-y-1.5 text-[12px] text-[#000]">
               <div>
                 Optimization Method :{' '}
                 <button
