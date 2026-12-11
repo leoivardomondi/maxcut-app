@@ -1,0 +1,116 @@
+name: Versioned Windows release
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: maxcut-windows-release
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Choose the release version
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = [version](Get-Content -LiteralPath desktop-version.txt -Raw).Trim()
+          if ($base.Revision -lt 0) { throw 'desktop-version.txt must be a four-part Windows version.' }
+          $tags = @(git tag --list 'v*' | Where-Object { $_ -match '^v\d+\.\d+\.\d+\.\d+$' } |
+            Sort-Object { [version]($_.Substring(1)) } -Descending)
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read version tags.' }
+
+          $existing = @(git tag --points-at $env:GITHUB_SHA --list 'v*' | Where-Object { $_ -in $tags } |
+            Sort-Object { [version]($_.Substring(1)) } -Descending)
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read tags for this commit.' }
+          if ($existing.Count) {
+            $tag = $existing[0]
+            $version = [version]($tag.Substring(1))
+            gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+            if ($LASTEXITCODE -eq 0) {
+              Write-Output "Release $tag is already published for this commit."
+              'skip=true' | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+              exit 0
+            }
+          } else {
+            $version = $base
+            if ($tags.Count) {
+              git merge-base --is-ancestor $tags[0] $env:GITHUB_SHA
+              if ($LASTEXITCODE -ne 0) { throw 'This push does not contain the latest release. Update main before releasing.' }
+              $previous = [version]($tags[0].Substring(1))
+              if ($version -le $previous) {
+                $version = [version]::new($previous.Major, $previous.Minor, $previous.Build, $previous.Revision + 1)
+              }
+            }
+            $tag = "v$version"
+          }
+          if ($version.Major -gt 65535 -or $version.Minor -gt 65535 -or $version.Build -gt 65535 -or $version.Revision -gt 65535) {
+            throw 'Each Windows version component must fit in 16 bits.'
+          }
+          "version=$version" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+          "tag=$tag" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+          Set-Content -LiteralPath desktop-version.txt -Value "$version" -Encoding ascii
+
+      - uses: actions/setup-node@v6
+        if: steps.release.outputs.skip != 'true'
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Install dependencies and run tests
+        if: steps.release.outputs.skip != 'true'
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          npm.cmd ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm.cmd run test -- --run
+          exit $LASTEXITCODE
+
+      - name: Build the Windows installer
+        if: steps.release.outputs.skip != 'true'
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          choco install innosetup --version=6.7.1 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path -LiteralPath $compiler)) { throw 'Inno Setup compiler not found.' }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-installer.ps1 -InnoCompiler $compiler
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $file = "MaxCut-Setup-$env:RELEASE_VERSION.exe"
+          $installer = Join-Path release $file
+          $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $file" | Set-Content -LiteralPath (Join-Path release "$file.sha256") -Encoding ascii
+          if ((Get-Item -LiteralPath $installer).VersionInfo.FileVersion -ne $env:RELEASE_VERSION) {
+            throw 'Installer version does not match the release.'
+          }
+
+      - name: Publish the GitHub release
+        if: steps.release.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          $installer = "release/MaxCut-Setup-$env:RELEASE_VERSION.exe"
+          gh release create $env:RELEASE_TAG $installer "$installer.sha256" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "MaxCut $env:RELEASE_VERSION" --generate-notes --latest
+          exit $LASTEXITCODE
