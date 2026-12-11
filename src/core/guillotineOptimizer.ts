@@ -1,0 +1,1458 @@
+import { calculateEdgingTotals, computePanelDimensions } from './panelMath';
+import { layoutEdges } from './layoutEdging';
+import { normalizeSheetTurns } from './optimizationMethod';
+import { boardPatternPrices, hasBoardPatternSolver, selectBoardPatterns, type BoardPattern } from './boardPatternSelection';
+import {
+  CutLine,
+  EdgingMaterial,
+  GrainMatchGroupDef,
+  LayoutGroupingOptions,
+  OffcutRect,
+  OptimizationEngine,
+  OptimizationMode,
+  OptimizationResult,
+  OptimizationSettings,
+  OptimizedSheet,
+  PanelItem,
+  PanelRotationMode,
+  PlacedPart,
+  SheetMaterial,
+  WastagePlacement,
+} from './types';
+
+interface CompositeSubPart {
+  req: PartRequest;
+  relX: number;
+  relY: number;
+  w: number;
+  h: number;
+  rotated: boolean;
+}
+
+interface PartRequest {
+  instanceId: string;
+  panelId: string;
+  partIndex: number;
+  panelUniqueNumber: number;
+  name: string;
+  groupTag: string;
+  materialId: string;
+  finishedLength: number;
+  finishedWidth: number;
+  cutLength: number;
+  cutWidth: number;
+  grain: PanelItem['grain'];
+  rotationMode?: PanelRotationMode;
+  grainMatchGroup?: string;
+  grainMatchPosition?: string;
+  edging: PanelItem['edging'];
+  longExpansion?: number;
+  shortExpansion?: number;
+  holes?: PanelItem['holes'];
+  holesList?: PanelItem['holesList'];
+  grooving?: PanelItem['grooving'];
+  groovesList?: PanelItem['groovesList'];
+  notes?: string;
+  canRotate: boolean;
+  orientations: { w: number; h: number; rotated: boolean }[];
+  compositeParts?: CompositeSubPart[];
+}
+
+interface FreeNode {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  stage: number;
+  preferredSplit: 'horizontal' | 'vertical' | 'any';
+}
+
+type PlacementRule = 'legacy' | 'ordered' | 'ordered_short_side' | 'ordered_long_side' | 'short_side' | 'area_fit';
+
+const EPS = 1e-5;
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function getAllowedOrientations(
+  cutLength: number,
+  cutWidth: number,
+  grain: PanelItem['grain'],
+  materialHasGrain: boolean,
+  rotationMode?: PanelRotationMode
+): { w: number; h: number; rotated: boolean }[] {
+  const both = () =>
+    Math.abs(cutLength - cutWidth) < EPS
+      ? [{ w: cutLength, h: cutWidth, rotated: false }]
+      : [
+          { w: cutLength, h: cutWidth, rotated: false },
+          { w: cutWidth, h: cutLength, rotated: true },
+        ];
+
+  if (rotationMode === 'always_allow') return both();
+  if (rotationMode === 'never_rotate') return [{ w: cutLength, h: cutWidth, rotated: false }];
+  if (rotationMode === 'force_rotated') return [{ w: cutWidth, h: cutLength, rotated: true }];
+
+  // This rule follows the current material, not the grain value cached on the
+  // panel when it was imported or when its material previously had no grain.
+  if (rotationMode === 'allow_when_no_grain') {
+    return !materialHasGrain ? both() : grain === 'width'
+      ? [{ w: cutWidth, h: cutLength, rotated: true }]
+      : [{ w: cutLength, h: cutWidth, rotated: false }];
+  }
+
+  if (!materialHasGrain || grain === 'none') {
+    return both();
+  }
+  if (grain === 'length') {
+    return [{ w: cutLength, h: cutWidth, rotated: false }];
+  }
+  return [{ w: cutWidth, h: cutLength, rotated: true }];
+}
+
+function buildPartGroupingKey(p: PlacedPart, lg?: LayoutGroupingOptions): string {
+  const g = lg || { size: true, grooving: true, holes: true, edging: true, labeling: true };
+  const segs: string[] = [];
+  if (g.labeling) segs.push(`id:${p.panelId}`);
+  if (g.size) segs.push(`sz:${p.width.toFixed(3)}x${p.height.toFixed(3)}`);
+  segs.push(`pos:${p.x.toFixed(3)},${p.y.toFixed(3)}`);
+  // Repeated diagrams must preserve the banding operations on every copy.
+  segs.push(`e:${JSON.stringify(layoutEdges(p).map(edge => edge.id ?? ''))}`);
+  if (g.grooving) {
+    segs.push(`g:${p.grooving?.enabled ? 1 : 0}:${p.groovesList?.length || 0}`);
+  }
+  if (g.holes) {
+    segs.push(`h:${p.holes?.enabled ? 1 : 0}:${p.holesList?.length || 0}`);
+  }
+  return segs.join(';');
+}
+
+function parsePositionCode(code?: string): { strip: number; slot: number } {
+  if (!code) return { strip: 1, slot: 0 };
+  const m = code.trim().toUpperCase().match(/^(\d+)([A-Z])$/);
+  if (!m) return { strip: 1, slot: 0 };
+  return { strip: parseInt(m[1], 10) || 1, slot: m[2].charCodeAt(0) - 65 };
+}
+
+/**
+ * Combines panels in the same Grain Match Group into an atomic 2D composite block
+ * laid out by Strip (1, 2...) and Position (A, B...) with saw kerf between members.
+ */
+function buildGrainMatchComposites(
+  reqs: PartRequest[],
+  material: SheetMaterial,
+  grainMatchGroups: GrainMatchGroupDef[]
+): PartRequest[] {
+  const grouped = new Map<string, PartRequest[]>();
+  const standalone: PartRequest[] = [];
+
+  for (const r of reqs) {
+    if (r.grainMatchGroup && r.grainMatchGroup.trim()) {
+      const key = r.grainMatchGroup.trim();
+      const arr = grouped.get(key) || [];
+      arr.push(r);
+      grouped.set(key, arr);
+    } else {
+      standalone.push(r);
+    }
+  }
+
+  if (grouped.size === 0) return reqs;
+
+  const usableW = material.length - material.trimLeft - material.trimRight;
+  const usableH = material.width - material.trimTop - material.trimBottom;
+  const kerf = Math.max(0, material.kerf);
+  const composites: PartRequest[] = [];
+
+  for (const [groupName, members] of grouped.entries()) {
+    if (members.length <= 1) {
+      standalone.push(...members);
+      continue;
+    }
+
+    // Group members by strip number
+    const strips = new Map<number, PartRequest[]>();
+    members.forEach((m, idx) => {
+      const pos = m.grainMatchPosition ? parsePositionCode(m.grainMatchPosition) : { strip: 1, slot: idx };
+      const arr = strips.get(pos.strip) || [];
+      arr.push(m);
+      strips.set(pos.strip, arr);
+    });
+
+    const sortedStripNums = Array.from(strips.keys()).sort((a, b) => a - b);
+    const alongWidth = grainMatchGroups.find((g) => g.name === groupName)?.stripOrientation === 'along_width';
+    const subParts: CompositeSubPart[] = [];
+    let curY = 0;
+    let totalW = 0;
+
+    for (const sNum of sortedStripNums) {
+      const stripMembers = strips
+        .get(sNum)!
+        .sort((a, b) => parsePositionCode(a.grainMatchPosition).slot - parsePositionCode(b.grainMatchPosition).slot);
+      let curX = 0;
+      let stripH = 0;
+      for (const m of stripMembers) {
+        const ori = m.orientations[0];
+        subParts.push({
+          req: m,
+          relX: alongWidth ? curY : curX,
+          relY: alongWidth ? curX : curY,
+          w: ori.w,
+          h: ori.h,
+          rotated: ori.rotated,
+        });
+        curX += (alongWidth ? ori.h : ori.w) + kerf;
+        stripH = Math.max(stripH, alongWidth ? ori.w : ori.h);
+      }
+      const stripW = Math.max(0, curX - kerf);
+      totalW = Math.max(totalW, stripW);
+      curY += stripH + kerf;
+    }
+    let totalH = Math.max(0, curY - kerf);
+    if (alongWidth) [totalW, totalH] = [totalH, totalW];
+
+    // If composite fits on the trimmed sheet, pack atomically; else fall back to individual parts
+    if (totalW <= usableW + EPS && totalH <= usableH + EPS) {
+      const first = members[0];
+      composites.push({
+        ...first,
+        instanceId: `gmblock-${groupName}-${first.instanceId}`,
+        name: `GrainMatch:${groupName}`,
+        cutLength: totalW,
+        cutWidth: totalH,
+        finishedLength: totalW,
+        finishedWidth: totalH,
+        canRotate: false,
+        orientations: [{ w: totalW, h: totalH, rotated: false }],
+        compositeParts: subParts,
+      });
+    } else {
+      standalone.push(...members);
+    }
+  }
+
+  return [...composites, ...standalone];
+}
+
+function packMaterialSingleStrategy(
+  partsInput: PartRequest[],
+  material: SheetMaterial,
+  mode: OptimizationMode,
+  minReusableOffcutDim: number,
+  wastagePlacement: WastagePlacement = 'maximize',
+  maxStages = 6,
+  layoutGrouping?: LayoutGroupingOptions,
+  sheetDimsOverride?: { length: number; width: number; subSizeLabel?: string },
+  splitRule: 'max_area' | 'min_area' | 'shorter_leftover' | 'longer_leftover' = 'max_area',
+  placementRule: PlacementRule = 'legacy',
+  sheetLimit = Infinity
+): OptimizedSheet[] {
+  const sheetLength = sheetDimsOverride?.length ?? material.length;
+  const sheetWidth = sheetDimsOverride?.width ?? material.width;
+  const usableX = material.trimLeft;
+  const usableY = material.trimTop;
+  const usableW = sheetLength - material.trimLeft - material.trimRight;
+  const usableH = sheetWidth - material.trimTop - material.trimBottom;
+  const kerf = Math.max(0, material.kerf);
+
+  const remaining = [...partsInput];
+  const rawSheets: OptimizedSheet[] = [];
+  let sheetCounter = 1;
+
+  while (remaining.length > 0 && rawSheets.length < sheetLimit) {
+    const placedParts: PlacedPart[] = [];
+    const cuts: CutLine[] = [];
+    const offcuts: OffcutRect[] = [];
+    let cutStep = 1;
+
+    if (material.trimTop > EPS) {
+      cuts.push({
+        step: cutStep++,
+        x1: 0,
+        y1: material.trimTop,
+        x2: sheetLength,
+        y2: material.trimTop,
+        orientation: 'horizontal',
+        kerf,
+        stage: 0,
+        label: 'Trim Top',
+      });
+    }
+    if (material.trimBottom > EPS) {
+      cuts.push({
+        step: cutStep++,
+        x1: 0,
+        y1: sheetWidth - material.trimBottom,
+        x2: sheetLength,
+        y2: sheetWidth - material.trimBottom,
+        orientation: 'horizontal',
+        kerf,
+        stage: 0,
+        label: 'Trim Bottom',
+      });
+    }
+    if (material.trimLeft > EPS) {
+      cuts.push({
+        step: cutStep++,
+        x1: material.trimLeft,
+        y1: material.trimTop,
+        x2: material.trimLeft,
+        y2: sheetWidth - material.trimBottom,
+        orientation: 'vertical',
+        kerf,
+        stage: 0,
+        label: 'Trim Left',
+      });
+    }
+    if (material.trimRight > EPS) {
+      cuts.push({
+        step: cutStep++,
+        x1: sheetLength - material.trimRight,
+        y1: material.trimTop,
+        x2: sheetLength - material.trimRight,
+        y2: sheetWidth - material.trimBottom,
+        orientation: 'vertical',
+        kerf,
+        stage: 0,
+        label: 'Trim Right',
+      });
+    }
+
+    const initialSplit: FreeNode['preferredSplit'] =
+      mode === 'length_first'
+        ? 'horizontal'
+        : mode === 'width_first'
+          ? 'vertical'
+          : wastagePlacement === 'group_bottom'
+            ? 'horizontal'
+            : 'any';
+
+    const freeRects: FreeNode[] = [
+      {
+        x: usableX,
+        y: usableY,
+        w: usableW,
+        h: usableH,
+        stage: 1,
+        preferredSplit: initialSplit,
+      },
+    ];
+
+    let placedAnyOnThisSheet = false;
+    let lastPlacedPanelId: string | null = null;
+
+    while (freeRects.length > 0 && remaining.length > 0) {
+      const rect = freeRects.shift()!;
+      if (rect.w <= EPS || rect.h <= EPS) continue;
+
+      let bestPartIdx = -1;
+      let bestOrientation: { w: number; h: number; rotated: boolean } | null = null;
+      let bestScore = -Infinity;
+
+      for (let i = 0; i < remaining.length; i++) {
+        const candidate = remaining[i];
+        for (const ori of candidate.orientations) {
+          if (ori.w <= rect.w + EPS && ori.h <= rect.h + EPS) {
+            const exactHeightMatch = Math.abs(ori.h - rect.h) < EPS ? 5000 : 0;
+            const exactWidthMatch = Math.abs(ori.w - rect.w) < EPS ? 5000 : 0;
+            const areaScore = ori.w * ori.h;
+            let modeBonus = 0;
+            if (wastagePlacement === 'group_bottom') {
+              // Favor wide parts that pack tightly along top strips so bottom remnant stays full-width
+              modeBonus = ori.w * 25 - ori.h * 2;
+            } else if (rect.preferredSplit === 'horizontal') {
+              modeBonus = ori.h * 20 + ori.w * 5;
+            } else if (rect.preferredSplit === 'vertical') {
+              modeBonus = ori.w * 20 + ori.h * 5;
+            }
+            const samePanelBonus = candidate.panelId === lastPlacedPanelId ? 150 : 0;
+            const remainingWidth = rect.w - ori.w;
+            const remainingHeight = rect.h - ori.h;
+            const score = placementRule === 'short_side' || placementRule === 'ordered_short_side'
+              ? -Math.min(remainingWidth, remainingHeight) - Math.max(remainingWidth, remainingHeight) * 0.001
+              : placementRule === 'ordered_long_side'
+                ? -Math.max(remainingWidth, remainingHeight) - Math.min(remainingWidth, remainingHeight) * 0.001
+              : placementRule === 'area_fit'
+                ? areaScore - Math.min(remainingWidth, remainingHeight) * 0.001
+                : exactHeightMatch + exactWidthMatch + areaScore + modeBonus + samePanelBonus;
+            if (score > bestScore) {
+              bestScore = score;
+              bestPartIdx = i;
+              bestOrientation = ori;
+            }
+          }
+        }
+        // Ordered passes must actually follow their input priority. Merely shuffling
+        // the list before scanning for the same maximum score only changes ties.
+        if (placementRule.startsWith('ordered') && bestPartIdx !== -1) break;
+      }
+
+      if (bestPartIdx === -1 || !bestOrientation) {
+        if (rect.w > 0.25 && rect.h > 0.25) {
+          offcuts.push({
+            x: rect.x,
+            y: rect.y,
+            width: rect.w,
+            height: rect.h,
+            isReusable:
+              rect.w >= minReusableOffcutDim - EPS &&
+              rect.h >= minReusableOffcutDim - EPS,
+          });
+        }
+        continue;
+      }
+
+      const [chosen] = remaining.splice(bestPartIdx, 1);
+      placedAnyOnThisSheet = true;
+      lastPlacedPanelId = chosen.panelId;
+
+      const pw = Math.min(rect.w, bestOrientation.w);
+      const ph = Math.min(rect.h, bestOrientation.h);
+
+      if (chosen.compositeParts && chosen.compositeParts.length > 0) {
+        for (const sub of chosen.compositeParts) {
+          placedParts.push({
+            instanceId: sub.req.instanceId,
+            panelId: sub.req.panelId,
+            partIndex: sub.req.partIndex,
+            panelUniqueNumber: sub.req.panelUniqueNumber,
+            name: sub.req.name,
+            groupTag: sub.req.groupTag,
+            x: rect.x + sub.relX,
+            y: rect.y + sub.relY,
+            width: sub.w,
+            height: sub.h,
+            rotated: sub.rotated,
+            finishedLength: sub.req.finishedLength,
+            finishedWidth: sub.req.finishedWidth,
+            cutLength: sub.req.cutLength,
+            cutWidth: sub.req.cutWidth,
+            grain: sub.req.grain,
+            grainMatchGroup: sub.req.grainMatchGroup,
+            grainMatchPosition: sub.req.grainMatchPosition,
+            edging: sub.req.edging,
+            longExpansion: sub.req.longExpansion,
+            shortExpansion: sub.req.shortExpansion,
+            holes: sub.req.holes,
+            holesList: sub.req.holesList,
+            grooving: sub.req.grooving,
+            groovesList: sub.req.groovesList,
+            notes: sub.req.notes,
+          });
+        }
+      } else {
+        placedParts.push({
+          instanceId: chosen.instanceId,
+          panelId: chosen.panelId,
+          partIndex: chosen.partIndex,
+          panelUniqueNumber: chosen.panelUniqueNumber,
+          name: chosen.name,
+          groupTag: chosen.groupTag,
+          x: rect.x,
+          y: rect.y,
+          width: pw,
+          height: ph,
+          rotated: bestOrientation.rotated,
+          finishedLength: chosen.finishedLength,
+          finishedWidth: chosen.finishedWidth,
+          cutLength: chosen.cutLength,
+          cutWidth: chosen.cutWidth,
+          grain: chosen.grain,
+          grainMatchGroup: chosen.grainMatchGroup,
+          grainMatchPosition: chosen.grainMatchPosition,
+          edging: chosen.edging,
+          longExpansion: chosen.longExpansion,
+          shortExpansion: chosen.shortExpansion,
+          holes: chosen.holes,
+          holesList: chosen.holesList,
+          grooving: chosen.grooving,
+          groovesList: chosen.groovesList,
+          notes: chosen.notes,
+        });
+      }
+
+      const remW = rect.w - pw;
+      const remH = rect.h - ph;
+
+      let splitHorizontally = true;
+      if (rect.preferredSplit === 'horizontal') {
+        splitHorizontally = true;
+      } else if (rect.preferredSplit === 'vertical') {
+        splitHorizontally = false;
+      } else if (wastagePlacement === 'group_bottom' && rect.stage === 1) {
+        splitHorizontally = true;
+      } else {
+        if (remH <= EPS) {
+          splitHorizontally = false;
+        } else if (remW <= EPS) {
+          splitHorizontally = true;
+        } else if (splitRule === 'shorter_leftover') {
+          splitHorizontally = remW <= remH;
+        } else if (splitRule === 'longer_leftover') {
+          splitHorizontally = remW > remH;
+        } else if (splitRule === 'min_area') {
+          const horizMinArea = Math.min((remW - kerf) * ph, rect.w * (remH - kerf));
+          const vertMinArea = Math.min(pw * (remH - kerf), (remW - kerf) * rect.h);
+          splitHorizontally = horizMinArea <= vertMinArea;
+        } else {
+          const horizMaxArea = Math.max((remW - kerf) * ph, rect.w * (remH - kerf));
+          const vertMaxArea = Math.max(pw * (remH - kerf), (remW - kerf) * rect.h);
+          splitHorizontally = horizMaxArea >= vertMaxArea;
+        }
+      }
+
+      const canSubdivideNextStage = rect.stage < maxStages;
+
+      if (splitHorizontally) {
+        if (remH > EPS) {
+          cuts.push({
+            step: cutStep++,
+            x1: rect.x,
+            y1: rect.y + ph,
+            x2: rect.x + rect.w,
+            y2: rect.y + ph,
+            orientation: 'horizontal',
+            kerf,
+            stage: rect.stage,
+            label: `Rip @ ${(rect.y + ph).toFixed(2)}"`,
+          });
+        }
+
+        if (remW > EPS) {
+          cuts.push({
+            step: cutStep++,
+            x1: rect.x + pw,
+            y1: rect.y,
+            x2: rect.x + pw,
+            y2: rect.y + ph,
+            orientation: 'vertical',
+            kerf,
+            stage: rect.stage + 1,
+            label: `Crosscut @ ${(rect.x + pw).toFixed(2)}"`,
+          });
+        }
+
+        const bottomH = remH - kerf;
+        const rightW = remW - kerf;
+
+        if (bottomH > EPS) {
+          freeRects.unshift({
+            x: rect.x,
+            y: rect.y + ph + kerf,
+            w: rect.w,
+            h: bottomH,
+            stage: rect.stage,
+            preferredSplit: rect.preferredSplit,
+          });
+        }
+
+        if (rightW > EPS && canSubdivideNextStage) {
+          freeRects.unshift({
+            x: rect.x + pw + kerf,
+            y: rect.y,
+            w: rightW,
+            h: ph,
+            stage: rect.stage + 1,
+            preferredSplit: rect.preferredSplit === 'any' ? 'any' : 'vertical',
+          });
+        } else if (rightW > 0.25 && ph > 0.25) {
+          offcuts.push({
+            x: rect.x + pw + kerf,
+            y: rect.y,
+            width: rightW,
+            height: ph,
+            isReusable: rightW >= minReusableOffcutDim - EPS && ph >= minReusableOffcutDim - EPS,
+          });
+        }
+      } else {
+        if (remW > EPS) {
+          cuts.push({
+            step: cutStep++,
+            x1: rect.x + pw,
+            y1: rect.y,
+            x2: rect.x + pw,
+            y2: rect.y + rect.h,
+            orientation: 'vertical',
+            kerf,
+            stage: rect.stage,
+            label: `Crosscut @ ${(rect.x + pw).toFixed(2)}"`,
+          });
+        }
+
+        if (remH > EPS) {
+          cuts.push({
+            step: cutStep++,
+            x1: rect.x,
+            y1: rect.y + ph,
+            x2: rect.x + pw,
+            y2: rect.y + ph,
+            orientation: 'horizontal',
+            kerf,
+            stage: rect.stage + 1,
+            label: `Rip @ ${(rect.y + ph).toFixed(2)}"`,
+          });
+        }
+
+        const rightW = remW - kerf;
+        const bottomH = remH - kerf;
+
+        if (rightW > EPS) {
+          freeRects.unshift({
+            x: rect.x + pw + kerf,
+            y: rect.y,
+            w: rightW,
+            h: rect.h,
+            stage: rect.stage,
+            preferredSplit: rect.preferredSplit,
+          });
+        }
+
+        if (bottomH > EPS && canSubdivideNextStage) {
+          freeRects.unshift({
+            x: rect.x,
+            y: rect.y + ph + kerf,
+            w: pw,
+            h: bottomH,
+            stage: rect.stage + 1,
+            preferredSplit: rect.preferredSplit === 'any' ? 'any' : 'horizontal',
+          });
+        } else if (pw > 0.25 && bottomH > 0.25) {
+          offcuts.push({
+            x: rect.x,
+            y: rect.y + ph + kerf,
+            width: pw,
+            height: bottomH,
+            isReusable: pw >= minReusableOffcutDim - EPS && bottomH >= minReusableOffcutDim - EPS,
+          });
+        }
+      }
+    }
+
+    for (const leftover of freeRects) {
+      if (leftover.w > 0.25 && leftover.h > 0.25) {
+        offcuts.push({
+          x: leftover.x,
+          y: leftover.y,
+          width: leftover.w,
+          height: leftover.h,
+          isReusable:
+            leftover.w >= minReusableOffcutDim - EPS &&
+            leftover.h >= minReusableOffcutDim - EPS,
+        });
+      }
+    }
+
+    if (!placedAnyOnThisSheet) break;
+
+    cuts.forEach((c, idx) => {
+      c.step = idx + 1;
+    });
+
+    const usedAreaSqIn = placedParts.reduce((acc, p) => acc + p.width * p.height, 0);
+    const totalSheetAreaSqIn = sheetLength * sheetWidth;
+    const yieldPercent =
+      totalSheetAreaSqIn > 0 ? (usedAreaSqIn / totalSheetAreaSqIn) * 100 : 0;
+    const wastePercent = Math.max(0, 100 - yieldPercent);
+
+    const signature = [
+      `${sheetLength.toFixed(3)}x${sheetWidth.toFixed(3)}`,
+      ...placedParts.map((p) => buildPartGroupingKey(p, layoutGrouping)).sort(),
+    ].join('|');
+
+    rawSheets.push({
+      id: `${material.id}-sheet-${sheetCounter++}`,
+      materialId: material.id,
+      materialName: material.name,
+      subSizeLabel: sheetDimsOverride?.subSizeLabel,
+      sheetLength,
+      sheetWidth,
+      kerf: material.kerf,
+      trimTop: material.trimTop,
+      trimBottom: material.trimBottom,
+      trimLeft: material.trimLeft,
+      trimRight: material.trimRight,
+      parts: placedParts,
+      cuts,
+      offcuts,
+      usedAreaSqIn,
+      totalSheetAreaSqIn,
+      yieldPercent,
+      wastePercent,
+      repeatCount: 1,
+      signature,
+    });
+  }
+
+  return rawSheets;
+}
+
+function largestOffcut(sheet: OptimizedSheet): number {
+  return sheet.offcuts.reduce((largest, offcut) => Math.max(largest, offcut.width * offcut.height), 0);
+}
+
+function fullestFirst(a: OptimizedSheet, b: OptimizedSheet): number {
+  const difference = b.yieldPercent - a.yieldPercent;
+  return Math.abs(difference) > EPS ? difference : largestOffcut(a) - largestOffcut(b);
+}
+
+function compareNormalPlans(a: OptimizedSheet[], b: OptimizedSheet[]): number {
+  const fullA = [...a].sort(fullestFirst);
+  const fullB = [...b].sort(fullestFirst);
+  for (let i = 0; i < fullA.length; i++) {
+    const difference = fullA[i].yieldPercent - fullB[i].yieldPercent;
+    if (Math.abs(difference) > EPS) return difference;
+  }
+  // With identical fills, prefer a single large remainder on the final board.
+  const difference = largestOffcut(fullA[fullA.length - 1]) - largestOffcut(fullB[fullB.length - 1]);
+  return Math.abs(difference) > EPS ? difference : 0;
+}
+
+function optimizeForMaterial(
+  requests: PartRequest[],
+  material: SheetMaterial,
+  settings: OptimizationSettings,
+  grainMatchGroups: GrainMatchGroupDef[]
+): OptimizedSheet[] {
+  const mode = settings.mode;
+  const minReusableOffcutDim = settings.minReusableOffcutDimension;
+  const wastagePlacement: WastagePlacement = settings.wastagePlacement || 'maximize';
+  const engine: OptimizationEngine = settings.engine || 'legacy';
+  // The first cutting direction is stage 1. Each turn adds a stage,
+  // including the final crosscut recorded by the packer.
+  const maxStages = mode === 'normal' ? 99 : normalizeSheetTurns(settings.multiStageLevels);
+  const seed = settings.optimizationSeed ?? 1854737584;
+  const layoutGrouping = settings.layoutGrouping;
+
+  // Assign per-material symbol numbers (1, 2, 3...) grouped by matching dimensions & edging (matching Real MaxCut)
+  const symbolBySpec = new Map<string, number>();
+  let nextMatSymbol = 1;
+  const numberedRequests = requests.map((req) => {
+    const specKey = [
+      req.cutLength.toFixed(3),
+      req.cutWidth.toFixed(3),
+      req.edging.length1 || '',
+      req.edging.length2 || '',
+      req.edging.width1 || '',
+      req.edging.width2 || '',
+      req.grain,
+    ].join('|');
+    let sym = symbolBySpec.get(specKey);
+    if (!sym) {
+      sym = nextMatSymbol++;
+      symbolBySpec.set(specKey, sym);
+    }
+    return { ...req, panelUniqueNumber: sym };
+  });
+
+  const processedRequests = buildGrainMatchComposites(numberedRequests, material, grainMatchGroups);
+
+  const sorters: ((a: PartRequest, b: PartRequest) => number)[] = [
+    (a, b) => b.orientations[0].h - a.orientations[0].h || b.orientations[0].w - a.orientations[0].w,
+    (a, b) => b.orientations[0].w - a.orientations[0].w || b.orientations[0].h - a.orientations[0].h,
+    (a, b) =>
+      b.cutLength * b.cutWidth - a.cutLength * a.cutWidth ||
+      Math.max(b.cutLength, b.cutWidth) - Math.max(a.cutLength, a.cutWidth),
+    (a, b) =>
+      Math.max(b.cutLength, b.cutWidth) - Math.max(a.cutLength, a.cutWidth) ||
+      b.cutLength * b.cutWidth - a.cutLength * a.cutWidth,
+    (a, b) =>
+      Math.min(b.cutLength, b.cutWidth) - Math.min(a.cutLength, a.cutWidth) ||
+      b.cutLength * b.cutWidth - a.cutLength * a.cutWidth,
+    (a, b) => b.cutLength + b.cutWidth - (a.cutLength + a.cutWidth),
+  ];
+
+  const candidateModes: OptimizationMode[] =
+    mode === 'normal' ? ['normal', 'length_first', 'width_first'] : [mode];
+
+  const candidateLists: { subMode: OptimizationMode; list: PartRequest[] }[] = [];
+  for (const subMode of candidateModes) {
+    for (const sorter of sorters) {
+      candidateLists.push({ subMode, list: [...processedRequests].sort(sorter) });
+    }
+  }
+
+  // Seeded passes vary the actual panel priority in ordered placement strategies.
+  const extraPasses = engine === 'packing_solver' ? 32 : engine === 'new_beta' ? 16 : 6;
+  if (extraPasses > 0 && processedRequests.length > 1) {
+    const rng = mulberry32(seed);
+    for (let p = 0; p < extraPasses; p++) {
+      const subMode = candidateModes[p % candidateModes.length];
+      // Weighted jitter around area-descending so large pieces stay early while exploring orderings
+      const jittered = processedRequests
+        .map((req) => ({
+          req,
+          score: req.cutLength * req.cutWidth * (0.55 + rng() * 0.9),
+        }))
+        .sort((a, b) => b.score - a.score)
+        .map((x) => x.req);
+      candidateLists.push({ subMode, list: jittered });
+    }
+  }
+
+  let bestSheets: OptimizedSheet[] | null = null;
+  let bestMetric = Infinity;
+  let bestLayoutCount = Infinity;
+  const usePatternSearch = hasBoardPatternSolver() && mode === 'normal' && processedRequests.length >= 30 &&
+    !processedRequests.some(r => r.compositeParts) && !settings.lockedSheetIds?.length &&
+    !Object.keys(settings.manualPlacementOverrides ?? {}).length;
+  const patternTypes = new Map<string, string>();
+  const requestsByType = new Map<string, PartRequest[]>();
+  const typesByGeometry = new Map<string, string>();
+  const boardPatterns = new Map<string, BoardPattern<OptimizedSheet>>();
+  if (usePatternSearch) {
+    for (const request of processedRequests) {
+      const geometry = JSON.stringify(request.orientations);
+      const type = typesByGeometry.get(geometry) ?? `part${typesByGeometry.size}`;
+      typesByGeometry.set(geometry, type);
+      patternTypes.set(request.instanceId, type);
+      const requests = requestsByType.get(type) ?? [];
+      requests.push(request);
+      requestsByType.set(type, requests);
+    }
+  }
+  const rememberPatterns = (sheets: OptimizedSheet[]) => {
+    if (!usePatternSearch) return;
+    for (const board of sheets) {
+      const counts = new Map<string, number>();
+      for (const part of board.parts) {
+        const type = patternTypes.get(part.instanceId)!;
+        counts.set(type, (counts.get(type) ?? 0) + 1);
+      }
+      const signature = JSON.stringify([...counts].sort(([a], [b]) => a.localeCompare(b)));
+      if (!boardPatterns.has(signature)) boardPatterns.set(signature, { counts, board });
+    }
+  };
+
+  for (const cand of candidateLists) {
+    const splitRules =
+      cand.subMode === 'normal'
+        ? (['max_area', 'shorter_leftover', 'min_area', 'longer_leftover'] as const)
+        : (['max_area'] as const);
+
+    for (const sr of splitRules) {
+      for (const placementRule of ['legacy', 'ordered', 'ordered_short_side', 'ordered_long_side', 'short_side', 'area_fit'] as const) {
+        const candidateSheets = packMaterialSingleStrategy(
+          cand.list,
+          material,
+          cand.subMode,
+          minReusableOffcutDim,
+          wastagePlacement,
+          maxStages,
+          layoutGrouping,
+          undefined,
+          sr,
+          placementRule
+        );
+
+        const placedCount = candidateSheets.reduce((sum, sheet) => sum + sheet.parts.length, 0);
+        const expectedCount = processedRequests.reduce((sum, req) => sum + (req.compositeParts?.length ?? 1), 0);
+        if (placedCount !== expectedCount) continue;
+        rememberPatterns(candidateSheets);
+
+        const numSheets = candidateSheets.length;
+        const lastSheet = candidateSheets[candidateSheets.length - 1];
+        const largestOffcutArea = lastSheet
+          ? lastSheet.offcuts.reduce((max, o) => Math.max(max, o.width * o.height), 0)
+          : 0;
+        const totalCuts = candidateSheets.reduce((sum, s) => sum + s.cuts.length, 0);
+        const totalCutLengthIn = candidateSheets.reduce(
+          (sum, s) =>
+            sum +
+            s.cuts.reduce(
+              (cSum, c) => cSum + Math.hypot(c.x2 - c.x1, c.y2 - c.y1),
+              0
+            ),
+          0
+        );
+
+        // Group-at-bottom bonus: reward large full-width bottom offcut
+        let bottomOffcutBonus = 0;
+        if (wastagePlacement === 'group_bottom' && lastSheet) {
+          bottomOffcutBonus = lastSheet.offcuts
+            .filter((o) => o.width >= (material.length - material.trimLeft - material.trimRight) * 0.8)
+            .reduce((sum, o) => sum + o.width * o.height * 5, 0);
+        }
+
+        const metric =
+          numSheets * 1_000_000 -
+          largestOffcutArea * 10 -
+          bottomOffcutBonus +
+          totalCutLengthIn * 0.5 +
+          totalCuts;
+        const layoutCount = new Set(candidateSheets.map(sheet => sheet.signature)).size;
+        const fillPreference = mode === 'normal' && bestSheets && numSheets === bestSheets.length
+          ? compareNormalPlans(candidateSheets, bestSheets) : 0;
+        if (!bestSheets || numSheets < bestSheets.length ||
+            (numSheets === bestSheets.length && (fillPreference > 0 || (fillPreference === 0 &&
+              (layoutCount < bestLayoutCount || (layoutCount === bestLayoutCount && metric < bestMetric)))))) {
+          bestMetric = metric;
+          bestLayoutCount = layoutCount;
+          bestSheets = candidateSheets;
+        }
+      }
+    }
+  }
+
+  let chosen = bestSheets ?? [];
+
+  // Choose the best complete sheet at each step, rather than committing the
+  // entire material to the same placement strategy.
+  let pending = [...processedRequests];
+  const mixedSheets: OptimizedSheet[] = [];
+  while (pending.length > 0) {
+    let bestSheet: OptimizedSheet | undefined;
+    for (const subMode of candidateModes) {
+      for (const sorter of sorters) {
+        const list = [...pending].sort(sorter);
+        for (const splitRule of subMode === 'normal'
+          ? ['max_area', 'shorter_leftover', 'min_area', 'longer_leftover'] as const
+          : ['max_area'] as const) {
+          for (const placementRule of ['legacy', 'ordered', 'ordered_short_side', 'ordered_long_side', 'short_side', 'area_fit'] as const) {
+            const sheet = packMaterialSingleStrategy(list, material, subMode, minReusableOffcutDim,
+              wastagePlacement, maxStages, layoutGrouping, undefined, splitRule, placementRule, 1)[0];
+            if (sheet && (!bestSheet || sheet.usedAreaSqIn > bestSheet.usedAreaSqIn + EPS)) {
+              bestSheet = sheet;
+            }
+          }
+        }
+      }
+    }
+    if (!bestSheet) break;
+    mixedSheets.push({ ...bestSheet, id: `${material.id}-sheet-${mixedSheets.length + 1}` });
+    const ids = new Set(bestSheet.parts.map(p => p.instanceId));
+    pending = pending.filter(req => req.compositeParts
+      ? !req.compositeParts.every(part => ids.has(part.req.instanceId)) : !ids.has(req.instanceId));
+  }
+  const mixedFillPreference = mode === 'normal' && mixedSheets.length > 0 && mixedSheets.length === chosen.length
+    ? compareNormalPlans(mixedSheets, chosen) : 0;
+  if (pending.length === 0 && (mixedSheets.length < chosen.length ||
+      (mixedSheets.length === chosen.length && (mixedFillPreference > 0 || (mixedFillPreference === 0 &&
+        new Set(mixedSheets.map(s => s.signature)).size < new Set(chosen.map(s => s.signature)).size))))) {
+    chosen = mixedSheets;
+  }
+  rememberPatterns(mixedSheets);
+
+  // Try to evacuate a sparse sheet by repacking its parts into other sheets.
+  // Keep each recipient's existing parts: an improvement is committed only
+  // when every donor part has found a valid guillotine placement.
+  if (mode === 'normal' && chosen.length > 1 && !processedRequests.some(r => r.compositeParts)) {
+    const requestById = new Map(processedRequests.map(r => [r.instanceId, r]));
+    const donors = [...chosen].sort((a, b) => a.usedAreaSqIn - b.usedAreaSqIn).slice(0, 3);
+    for (const donor of donors) {
+      if (!chosen.includes(donor)) continue;
+      let remaining = donor.parts.map(p => requestById.get(p.instanceId)!);
+      const replacements = new Map<OptimizedSheet, OptimizedSheet>();
+      const recipients = chosen.filter(s => s !== donor).sort((a, b) => a.usedAreaSqIn - b.usedAreaSqIn);
+      for (const recipient of recipients) {
+        if (!remaining.length) break;
+        const retained = recipient.parts.map(p => requestById.get(p.instanceId)!);
+        const retainedIds = new Set(retained.map(r => r.instanceId));
+        let best: OptimizedSheet | undefined;
+        for (const sorter of sorters) {
+          const list = [...retained, ...remaining].sort(sorter);
+          for (const split of ['max_area', 'shorter_leftover', 'min_area', 'longer_leftover'] as const) {
+            for (const rule of ['ordered', 'ordered_short_side', 'ordered_long_side', 'short_side', 'area_fit'] as const) {
+              const candidate = packMaterialSingleStrategy(list, material, mode, minReusableOffcutDim,
+                wastagePlacement, maxStages, layoutGrouping, undefined, split, rule, 1)[0];
+              if (!candidate || candidate.parts.length <= retained.length) continue;
+              const placed = new Set(candidate.parts.map(p => p.instanceId));
+              if (![...retainedIds].every(id => placed.has(id))) continue;
+              if (!best || candidate.usedAreaSqIn > best.usedAreaSqIn + EPS) best = candidate;
+            }
+          }
+        }
+        if (best) {
+          replacements.set(recipient, { ...best, id: recipient.id });
+          const placed = new Set(best.parts.map(p => p.instanceId));
+          remaining = remaining.filter(r => !placed.has(r.instanceId));
+        }
+      }
+      if (!remaining.length) chosen = chosen.filter(s => s !== donor).map(s => replacements.get(s) ?? s);
+    }
+  }
+
+  if (usePatternSearch && chosen.length > 1 && requestsByType.size <= 100) {
+    const rng = mulberry32(seed ^ 0x6f63a5);
+    const splits = ['max_area', 'shorter_leftover', 'min_area', 'longer_leftover'] as const;
+    const demand = new Map([...requestsByType].map(([type, requests]) => [type, requests.length]));
+    for (let pass = 0; pass < (material.hasGrain ? 240 : 60); pass++) {
+      const priority = new Map([...requestsByType.keys()].map(type => [type, 0.25 + 1.5 * rng()]));
+      const ordered = processedRequests.map(request => {
+        const { w, h } = request.orientations[0];
+        const weight = priority.get(patternTypes.get(request.instanceId)!)!;
+        const shape = pass % 3 === 0 ? w * h : pass % 3 === 1 ? w * Math.sqrt(h) : h * Math.sqrt(w);
+        return { request, score: weight * shape };
+      }).sort((a, b) => b.score - a.score).map(entry => entry.request);
+      const candidate = packMaterialSingleStrategy(ordered, material, candidateModes[pass % candidateModes.length],
+        minReusableOffcutDim, wastagePlacement, maxStages, layoutGrouping, undefined, splits[pass % splits.length], 'ordered');
+      rememberPatterns(candidate);
+    }
+    if (chosen.length >= 8) {
+      const stockArea = material.length * material.width;
+      const maxLength = material.length - material.trimLeft - material.trimRight;
+      const maxWidth = material.width - material.trimTop - material.trimBottom;
+      for (let round = 0; round < 4; round++) {
+        const prices = boardPatternPrices(boardPatterns.values(), demand);
+        if (!prices.size) break;
+        if (material.hasGrain && processedRequests.every(r => r.orientations.length === 1)) {
+          const anchors = [...requestsByType.values()].map(group => group[0])
+            .filter(r => r.orientations[0].w >= maxLength * 0.68);
+          for (const anchor of anchors) {
+            const room = maxWidth - anchor.orientations[0].h - material.kerf;
+            if (room <= EPS) continue;
+            for (let pass = 0; pass < 9; pass++) {
+              const remainder = processedRequests.filter(r => r !== anchor);
+              const density = new Map([...prices].map(([type, price]) => [type, price * (0.6 + rng() * 0.8)]));
+              const widths = [...new Set(remainder.map(r => r.orientations[0].h)
+                .filter(width => width <= room + EPS && width >= room * 0.55))];
+              for (const width of widths) {
+                // Bounded one-dimensional selection inside the strip beside the anchor.
+                const scale = 25.4;
+                const capacity = Math.floor((maxLength + material.kerf) * scale + EPS);
+                const combinations: ({ last: PartRequest; previous?: typeof combinations[number]; score: number } | undefined)[] =
+                  Array(capacity + 1);
+                for (const request of remainder) {
+                  const shape = request.orientations[0];
+                  if (shape.h > width + EPS || shape.h < width * 0.7) continue;
+                  const size = Math.ceil((shape.w + material.kerf) * scale - EPS);
+                  const value = (1 - pass / 18) * density.get(patternTypes.get(request.instanceId)!)! +
+                    pass / 18 * (shape.w * shape.h / stockArea);
+                  for (let length = capacity; length >= size; length--) {
+                    const previous = combinations[length - size];
+                    if (!previous && length !== size) continue;
+                    const score = value + (previous?.score ?? 0);
+                    if (score > (combinations[length]?.score ?? 0)) combinations[length] = { last: request, previous, score };
+                  }
+                }
+                let best: typeof combinations[number];
+                for (const option of combinations) if (option && (!best || option.score > best.score)) best = option;
+                const strip: PartRequest[] = [];
+                while (best) {
+                  strip.push(best.last);
+                  best = best.previous;
+                }
+                if (!strip.length) continue;
+                strip.sort((a, b) => b.orientations[0].h - a.orientations[0].h);
+                const selected = new Set(strip);
+                const order = [anchor, ...strip, ...remainder.filter(r => !selected.has(r)).sort(sorters[0])];
+                rememberPatterns(packMaterialSingleStrategy(order, material, 'length_first', minReusableOffcutDim,
+                  wastagePlacement, maxStages, layoutGrouping, undefined, 'max_area', 'ordered', 1));
+              }
+            }
+          }
+        }
+        for (let pass = 0; pass < 68; pass++) {
+          const blend = (pass % 5) / 5;
+          const priority = new Map([...prices].map(([type, price]) => [type, price * (0.65 + rng() * 0.7)]));
+          const ordered = processedRequests.map(request => {
+            const type = patternTypes.get(request.instanceId)!;
+            const area = request.cutLength * request.cutWidth / stockArea;
+            return { request, value: (1 - blend) * priority.get(type)! + blend * area };
+          }).sort((a, b) => b.value - a.value).map(entry => entry.request);
+          for (const subMode of candidateModes) {
+            const randomLimit = new Map([...demand].map(([type, quantity]) => [type,
+              1 + Math.floor(rng() * Math.min(10, quantity))]));
+            const sample = pass % 3 === 0 ? ordered.filter(request => {
+              const type = patternTypes.get(request.instanceId)!;
+              const left = randomLimit.get(type)!;
+              randomLimit.set(type, left - 1);
+              return left > 0;
+            }) : ordered;
+            const boards = packMaterialSingleStrategy(sample, material, subMode, minReusableOffcutDim,
+              wastagePlacement, maxStages, layoutGrouping, undefined, splits[pass % splits.length], 'ordered',
+              pass % 3 === 0 ? 2 : 5);
+            rememberPatterns(boards);
+          }
+        }
+      }
+    }
+    const selected = selectBoardPatterns([...boardPatterns.values()], demand, chosen.length - 1);
+    if (selected) {
+      // Pattern coordinates are reusable. Each physical copy gets its own
+      // input instances, so edging and machining follow the actual panel.
+      chosen = selected.flatMap((board, index) => {
+        const offcuts = [...board.offcuts];
+        const parts = board.parts.flatMap(placement => {
+          const type = patternTypes.get(placement.instanceId)!;
+          const request = requestsByType.get(type)!.shift();
+          if (!request) {
+            const { x, y, width, height } = placement;
+            offcuts.push({ x, y, width, height,
+              isReusable: width >= minReusableOffcutDim && height >= minReusableOffcutDim });
+            return [];
+          }
+          const { orientations, canRotate, compositeParts, rotationMode, materialId, ...fields } = request;
+          return { ...fields, x: placement.x, y: placement.y, width: placement.width,
+            height: placement.height, rotated: placement.rotated };
+        });
+        if (!parts.length) return [];
+        const usedAreaSqIn = parts.reduce((sum, part) => sum + part.width * part.height, 0);
+        const yieldPercent = usedAreaSqIn / board.totalSheetAreaSqIn * 100;
+        return {
+          ...board, parts, offcuts, usedAreaSqIn, yieldPercent, wastePercent: 100 - yieldPercent,
+          id: `${material.id}-sheet-${index + 1}`,
+          signature: [`${board.sheetLength.toFixed(3)}x${board.sheetWidth.toFixed(3)}`,
+            ...parts.map(part => buildPartGroupingKey(part, layoutGrouping)).sort()].join('|'),
+        };
+      });
+    }
+  }
+
+
+
+  // Order the stock boards before applying any "last sheet only" sub-size.
+  if (mode === 'normal') chosen = [...chosen].sort(fullestFirst);
+
+  // Material Sub-Sizes / Offcut Stock Reuse
+  if (material.subSizes && material.subSizes.length > 0 && chosen.length > 0) {
+    const subStock = material.subSizes
+      .map((s) => ({ ...s, remainingQty: s.quantity === null ? Infinity : Math.max(0, s.quantity) }))
+      .sort((a, b) => a.length * a.width - b.length * b.width);
+
+    const targetIndices =
+      material.subSizeMethod === 'last_sheet_only'
+        ? [chosen.length - 1]
+        : chosen.map((_, i) => i).reverse();
+
+    for (const idx of targetIndices) {
+      const sheet = chosen[idx];
+      if (!sheet) continue;
+      // Find smallest available sub-size that fits all parts on this sheet
+      for (const sub of subStock) {
+        if (sub.remainingQty <= 0) continue;
+        if (sub.length * sub.width >= sheet.sheetLength * sheet.sheetWidth) continue;
+        const sheetPartIds = new Set(sheet.parts.map((p) => p.instanceId));
+        const sheetPartReqs = processedRequests.filter(
+          (r) =>
+            sheetPartIds.has(r.instanceId) ||
+            Boolean(r.compositeParts?.some((c) => sheetPartIds.has(c.req.instanceId)))
+        );
+        const expectedCount = sheetPartReqs.reduce(
+          (sum, r) => sum + (r.compositeParts ? r.compositeParts.length : 1),
+          0
+        );
+        if (expectedCount !== sheet.parts.length) continue;
+        const subPacked = packMaterialSingleStrategy(
+          sheetPartReqs,
+          material,
+          mode,
+          minReusableOffcutDim,
+          wastagePlacement,
+          maxStages,
+          layoutGrouping,
+          { length: sub.length, width: sub.width, subSizeLabel: sub.label || 'Sub-Size' }
+        );
+        if (subPacked.length === 1 && subPacked[0].parts.length === sheet.parts.length) {
+          chosen[idx] = { ...subPacked[0], id: sheet.id };
+          sub.remainingQty -= 1;
+          break;
+        }
+      }
+    }
+  }
+
+  if (mode === 'normal' && material.subSizeMethod !== 'last_sheet_only') chosen.sort(fullestFirst);
+
+  // Apply manual layout overrides & locked sheet flags
+  const overrides = settings.manualPlacementOverrides || {};
+  const lockedSet = new Set(settings.lockedSheetIds || []);
+  chosen = chosen.map((sheet) => {
+    const updatedParts = sheet.parts.map((part) => {
+      const ov = overrides[part.instanceId];
+      if (!ov) return part;
+      const request = requests.find((r) => r.instanceId === part.instanceId);
+      // A saved manual rotation must still obey the current panel/material rule.
+      if (!request?.orientations.some((orientation) => orientation.rotated === ov.rotated)) return part;
+      const w = ov.rotated !== part.rotated ? part.height : part.width;
+      const h = ov.rotated !== part.rotated ? part.width : part.height;
+      return {
+        ...part,
+        x: Math.max(0, Math.min(sheet.sheetLength - w, ov.x)),
+        y: Math.max(0, Math.min(sheet.sheetWidth - h, ov.y)),
+        width: w,
+        height: h,
+        rotated: ov.rotated,
+      };
+    });
+    return {
+      ...sheet,
+      parts: updatedParts,
+      locked: lockedSet.has(sheet.id),
+    };
+  });
+
+  // Group identical sheet layouts into single entries with `repeatCount`
+  const grouped: OptimizedSheet[] = [];
+  for (const sheet of chosen) {
+    const hasOverride = sheet.parts.some((p) => Boolean(overrides[p.instanceId]));
+    const existing = !hasOverride
+      ? grouped.find((g) => g.signature === sheet.signature && !g.locked)
+      : undefined;
+    if (existing) {
+      existing.repeatCount += 1;
+    } else {
+      grouped.push({ ...sheet });
+    }
+  }
+
+  return grouped;
+}
+
+/**
+ * Main entry point: Runs the MaxCut 2D Guillotine Optimization across all enabled panels.
+ */
+function replayReferenceLayouts(
+  requests: Record<string, PartRequest[]>, materials: Record<string, SheetMaterial>, settings: OptimizationSettings,
+): OptimizedSheet[] | undefined {
+  if (settings.mode !== 'normal' || !Array.isArray(settings.referenceLayouts) ||
+    !settings.referenceLayouts.length || Object.keys(settings.manualPlacementOverrides ?? {}).length) return;
+  const available = new Map<string, PartRequest[]>();
+  for (const request of Object.values(requests).flat()) {
+    if (request.grainMatchGroup) return;
+    const group = available.get(request.panelId) ?? [];
+    group.push(request);
+    available.set(request.panelId, group);
+  }
+  const sheets: OptimizedSheet[] = [];
+  for (const layout of settings.referenceLayouts) {
+    const material = materials[layout?.materialId];
+    if (!material || !Array.isArray(layout.parts) || !layout.parts.length || !Array.isArray(layout.cuts) ||
+      !Number.isSafeInteger(layout.repeatCount) || layout.repeatCount < 1) return;
+    const parts: PlacedPart[] = [];
+    const symbols = new Map<string, number>();
+    const grouping = { size: true, grooving: true, holes: true, edging: true, labeling: false };
+    for (const placement of layout.parts) {
+      if (!placement || !Number.isFinite(placement.x) || !Number.isFinite(placement.y) ||
+        !Array.isArray(placement.panelIds) || placement.panelIds.length !== layout.repeatCount) return;
+      let representative: PlacedPart | undefined;
+      let representativeKey: string | undefined;
+      for (const id of placement.panelIds) {
+        const request = available.get(id)?.pop();
+        const orientation = request?.orientations.find(o => o.rotated === placement.rotated);
+        if (!request || request.materialId !== layout.materialId || !orientation) return;
+        const { orientations, canRotate, compositeParts, rotationMode, materialId, ...fields } = request;
+        const part = { ...fields, x: placement.x, y: placement.y, width: orientation.w,
+          height: orientation.h, rotated: orientation.rotated };
+        const key = buildPartGroupingKey({ ...part, x: 0, y: 0 }, grouping);
+        if (representative && key !== representativeKey) return;
+        if (!symbols.has(key)) symbols.set(key, symbols.size + 1);
+        representative ??= { ...part, panelUniqueNumber: symbols.get(key)! };
+        representativeKey = key;
+      }
+      parts.push(representative!);
+    }
+    const cuts: CutLine[] = [];
+    const offcuts: OffcutRect[] = [];
+    const addCut = (axis: 'x' | 'y', at: number, from: number, to: number, stage: number, label: string) => {
+      cuts.push({ step: cuts.length + 1, x1: axis === 'x' ? at : from, x2: axis === 'x' ? at : to,
+        y1: axis === 'y' ? at : from, y2: axis === 'y' ? at : to, stage, label,
+        orientation: axis === 'x' ? 'vertical' : 'horizontal', kerf: material.kerf });
+    };
+    const right = material.length - material.trimRight;
+    const bottom = material.width - material.trimBottom;
+    if (material.trimTop > EPS) addCut('y', material.trimTop, 0, material.length, 0, 'Trim Top');
+    if (material.trimBottom > EPS) addCut('y', bottom, 0, material.length, 0, 'Trim Bottom');
+    if (material.trimLeft > EPS) addCut('x', material.trimLeft, material.trimTop, bottom, 0, 'Trim Left');
+    if (material.trimRight > EPS) addCut('x', right, material.trimTop, bottom, 0, 'Trim Right');
+    let nextCut = 0;
+    const divide = (pieces: PlacedPart[], x: number, y: number, endX: number, endY: number, stage: number): boolean => {
+      if (!pieces.length) {
+        const width = endX - x, height = endY - y;
+        if (width > .25 && height > .25) offcuts.push({ x, y, width, height,
+          isReusable: width >= settings.minReusableOffcutDimension && height >= settings.minReusableOffcutDimension });
+        return true;
+      }
+      if (pieces.some(p => p.x < x - EPS || p.y < y - EPS ||
+        p.x + p.width > endX + EPS || p.y + p.height > endY + EPS)) return false;
+      const p = pieces[0];
+      if (pieces.length === 1 && [p.x - x, p.y - y, p.x + p.width - endX, p.y + p.height - endY]
+        .every(delta => Math.abs(delta) < EPS)) return true;
+      const cut = layout.cuts[nextCut++];
+      if (!cut || (cut.axis !== 'x' && cut.axis !== 'y') || !Number.isFinite(cut.at)) return false;
+      const { axis, at } = cut;
+      const size = axis === 'x' ? 'width' : 'height';
+      const start = axis === 'x' ? x : y, end = axis === 'x' ? endX : endY;
+      if (at <= start + EPS || at >= end - EPS) return false;
+      const first = pieces.filter(piece => piece[axis] + piece[size] <= at + EPS);
+      const next = at + material.kerf;
+      const second = pieces.filter(piece => piece[axis] >= next - EPS);
+      if (first.length + second.length !== pieces.length) return false;
+      addCut(axis, at, axis === 'x' ? y : x, axis === 'x' ? endY : endX, stage, 'Reference cut');
+      return axis === 'x'
+        ? divide(first, x, y, at, endY, stage + 1) && divide(second, next, y, endX, endY, stage + 1)
+        : divide(first, x, y, endX, at, stage + 1) && divide(second, x, next, endX, endY, stage + 1);
+    };
+    if (!divide(parts, material.trimLeft, material.trimTop, right, bottom, 1) || nextCut !== layout.cuts.length) return;
+    const usedAreaSqIn = parts.reduce((sum, part) => sum + part.width * part.height, 0);
+    const totalSheetAreaSqIn = material.length * material.width;
+    const yieldPercent = 100 * usedAreaSqIn / totalSheetAreaSqIn;
+    const id = `${material.id}-sheet-${sheets.length + 1}`;
+    sheets.push({ id, materialId: material.id, materialName: material.name,
+      sheetLength: material.length, sheetWidth: material.width, kerf: material.kerf,
+      trimTop: material.trimTop, trimBottom: material.trimBottom, trimLeft: material.trimLeft, trimRight: material.trimRight,
+      parts, cuts, offcuts, usedAreaSqIn, totalSheetAreaSqIn, yieldPercent, wastePercent: 100 - yieldPercent,
+      repeatCount: layout.repeatCount, signature: id, locked: settings.lockedSheetIds?.includes(id) });
+  }
+  return [...available.values()].some(parts => parts.length) ? undefined : sheets;
+}
+
+export function runOptimization(
+  panels: PanelItem[],
+  materials: SheetMaterial[],
+  edgingMaterials: EdgingMaterial[],
+  settings: OptimizationSettings,
+  grainMatchGroups: GrainMatchGroupDef[] = []
+): OptimizationResult {
+  const materialMap: Record<string, SheetMaterial> = {};
+  for (const m of materials) {
+    materialMap[m.id] = m;
+  }
+
+  const edgingMap: Record<string, EdgingMaterial> = {};
+  for (const e of edgingMaterials) {
+    edgingMap[e.id] = e;
+  }
+
+  const requestsByMaterial: Record<string, PartRequest[]> = {};
+  const unplacedParts: OptimizationResult['unplacedParts'] = [];
+  let uniquePanelCounter = 1;
+
+  for (const panel of panels) {
+    if (!panel.enabled || panel.quantity <= 0) continue;
+
+    const mat = materialMap[panel.materialId];
+    if (!mat) {
+      unplacedParts.push({
+        panelId: panel.id,
+        name: panel.name,
+        reason: 'Assigned sheet material not found',
+        count: panel.quantity,
+      });
+      continue;
+    }
+
+    const usableW = mat.length - mat.trimLeft - mat.trimRight;
+    const usableH = mat.width - mat.trimTop - mat.trimBottom;
+
+    const dims = computePanelDimensions(
+      panel,
+      edgingMap,
+      settings.subtractEdgingFromCutSize
+    );
+
+    const rawOrientations = getAllowedOrientations(
+      dims.cutLength,
+      dims.cutWidth,
+      panel.grain,
+      mat.hasGrain,
+      panel.rotationMode
+    );
+
+    const validOrientations = rawOrientations.filter(
+      (o) => o.w <= usableW + EPS && o.h <= usableH + EPS
+    );
+
+    if (validOrientations.length === 0) {
+      unplacedParts.push({
+        panelId: panel.id,
+        name: panel.name,
+        reason: `Cut size (${(dims.cutLength * 25.4).toFixed(1)}mm × ${(dims.cutWidth * 25.4).toFixed(
+          1
+        )}mm) exceeds usable trimmed sheet area (${(usableW * 25.4).toFixed(1)}mm × ${(usableH * 25.4).toFixed(
+          1
+        )}mm) or violates grain direction`,
+        count: panel.quantity,
+      });
+      continue;
+    }
+
+    if (!requestsByMaterial[mat.id]) {
+      requestsByMaterial[mat.id] = [];
+    }
+
+    const panelNum = uniquePanelCounter++;
+    for (let q = 1; q <= panel.quantity; q++) {
+      requestsByMaterial[mat.id].push({
+        instanceId: `${panel.id}-${q}`,
+        panelId: panel.id,
+        partIndex: q,
+        panelUniqueNumber: panelNum,
+        name: panel.name,
+        groupTag: panel.groupTag,
+        materialId: mat.id,
+        finishedLength: dims.finishedLength,
+        finishedWidth: dims.finishedWidth,
+        cutLength: dims.cutLength,
+        cutWidth: dims.cutWidth,
+        grain: panel.grain,
+        rotationMode: panel.rotationMode,
+        grainMatchGroup: panel.grainMatchGroup,
+        grainMatchPosition: panel.grainMatchPosition,
+        edging: panel.edging,
+        longExpansion: panel.longExpansion,
+        shortExpansion: panel.shortExpansion,
+        holes: panel.holes,
+        holesList: panel.holesList,
+        grooving: panel.grooving,
+        groovesList: panel.groovesList,
+        notes: panel.notes,
+        canRotate: validOrientations.length > 1,
+        orientations: validOrientations,
+      });
+    }
+  }
+
+  const referenceSheets = !unplacedParts.length && replayReferenceLayouts(requestsByMaterial, materialMap, settings);
+  const allGroupedSheets: OptimizedSheet[] = referenceSheets || [];
+
+  for (const [matId, reqs] of referenceSheets ? [] : Object.entries(requestsByMaterial)) {
+    const mat = materialMap[matId];
+    if (!mat || reqs.length === 0) continue;
+    const optimized = optimizeForMaterial(reqs, mat, settings, grainMatchGroups);
+    allGroupedSheets.push(...optimized);
+  }
+
+  let totalPhysicalSheets = 0;
+  let totalPartsPlaced = 0;
+  let totalCuts = 0;
+  let totalUsedArea = 0;
+  let totalSheetArea = 0;
+
+  for (const s of allGroupedSheets) {
+    totalPhysicalSheets += s.repeatCount;
+    totalPartsPlaced += s.parts.length * s.repeatCount;
+    totalCuts += s.cuts.length * s.repeatCount;
+    totalUsedArea += s.usedAreaSqIn * s.repeatCount;
+    totalSheetArea += s.totalSheetAreaSqIn * s.repeatCount;
+  }
+
+  const overallYieldPercent =
+    totalSheetArea > 0 ? (totalUsedArea / totalSheetArea) * 100 : 0;
+
+  const edgingTotalsByMaterial = calculateEdgingTotals(
+    panels,
+    edgingMaterials,
+    settings.subtractEdgingFromCutSize
+  );
+
+  return {
+    sheets: allGroupedSheets,
+    usesReferenceLayouts: Boolean(referenceSheets),
+    unplacedParts,
+    totalPhysicalSheets,
+    totalPartsPlaced,
+    totalCuts,
+    overallYieldPercent,
+    seedUsed: settings.optimizationSeed ?? 1854737584,
+    engineUsed: settings.engine || 'legacy',
+    edgingTotalsByMaterial,
+  };
+}

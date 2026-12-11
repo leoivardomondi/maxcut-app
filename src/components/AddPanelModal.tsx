@@ -1,0 +1,2139 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { HelpCircle, Info, PlusCircle, X } from 'lucide-react';
+import { useProjectStore } from '../store/useProjectStore';
+import { formatDimension, getUnitShortSuffix, parseDimension } from '../core/units';
+import {
+  EdgingMaterial,
+  GrainDirection,
+  PanelEdging,
+  PanelGrooveItem,
+  PanelGrooveSpec,
+  PanelHoleItem,
+  PanelHoleSpec,
+  PanelItem,
+  PanelRotationMode,
+} from '../core/types';
+import {
+  MaterialSelectorModal,
+  MaterialSelectorTarget,
+} from './MaterialSelectorModal';
+import { PanelDefaultsModal } from './PanelDefaultsModal';
+import { GroovesHolesModal } from './GroovesHolesModal';
+
+interface AutocompleteItem {
+  id: string;
+  name: string;
+  code?: string;
+}
+
+interface AutocompleteMaterialInputProps {
+  items: AutocompleteItem[];
+  selectedId: string;
+  onSelectId: (id: string) => void;
+  onAdvanceNext: () => void;
+  onOpenSelector: () => void;
+  inputRef: React.RefObject<HTMLInputElement>;
+  allowEmpty?: boolean;
+  isInvalid?: boolean;
+  title?: string;
+}
+
+const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
+  items,
+  selectedId,
+  onSelectId,
+  onAdvanceNext,
+  onOpenSelector,
+  inputRef,
+  allowEmpty = true,
+  isInvalid = false,
+  title = 'Select Material',
+}) => {
+  const committedItem = useMemo(
+    () => items.find((i) => i.id === selectedId) ?? null,
+    [items, selectedId]
+  );
+
+  const [inputText, setInputText] = useState(committedItem?.name ?? '');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [hasUncommittedMatch, setHasUncommittedMatch] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [isFocused, setIsFocused] = useState(false);
+
+  const lastKeyWasBackspaceRef = useRef(false);
+
+  // Keep inputText synced when selectedId changes externally (e.g. Material Selector, Edged All Round, No Edging)
+  useEffect(() => {
+    setInputText(committedItem?.name ?? '');
+    setSearchQuery('');
+    setHasUncommittedMatch(false);
+    setDropdownOpen(false);
+  }, [committedItem?.id, committedItem?.name]);
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return items;
+    const startsWithMatches = items.filter((i) =>
+      i.name.toLowerCase().startsWith(q)
+    );
+    const containsMatches = items.filter(
+      (i) =>
+        !i.name.toLowerCase().startsWith(q) &&
+        (i.name.toLowerCase().includes(q) ||
+          (i.code || '').toLowerCase().includes(q))
+    );
+    return [...startsWithMatches, ...containsMatches];
+  }, [items, searchQuery]);
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawVal = e.target.value;
+    const isDeleting = lastKeyWasBackspaceRef.current;
+
+    if (rawVal.trim() === '' || rawVal.trim() === '0') {
+      setInputText(rawVal);
+      setSearchQuery('');
+      setDropdownOpen(false);
+      setHasUncommittedMatch(true);
+      return;
+    }
+
+    setSearchQuery(rawVal);
+    setDropdownOpen(true);
+    setHighlightedIndex(0);
+    setHasUncommittedMatch(true);
+
+    // Inline prefill (SuggestAppend) when typing forward and a prefix match exists
+    const lower = rawVal.toLowerCase();
+    const prefixMatch = !isDeleting
+      ? items.find((i) => i.name.toLowerCase().startsWith(lower))
+      : undefined;
+
+    if (prefixMatch) {
+      setInputText(prefixMatch.name);
+      const startSel = rawVal.length;
+      const endSel = prefixMatch.name.length;
+      requestAnimationFrame(() => {
+        if (inputRef.current && document.activeElement === inputRef.current) {
+          inputRef.current.setSelectionRange(startSel, endSel);
+        }
+      });
+    } else {
+      setInputText(rawVal);
+    }
+  };
+
+  const commitCandidate = (candidate: AutocompleteItem | null) => {
+    if (candidate) {
+      onSelectId(candidate.id);
+      setInputText(candidate.name);
+      setSearchQuery('');
+      setDropdownOpen(false);
+      setHasUncommittedMatch(false);
+      requestAnimationFrame(() => {
+        if (inputRef.current && document.activeElement === inputRef.current) {
+          const len = candidate.name.length;
+          inputRef.current.setSelectionRange(len, len);
+        }
+      });
+    } else if (allowEmpty) {
+      onSelectId('');
+      setInputText('');
+      setSearchQuery('');
+      setDropdownOpen(false);
+      setHasUncommittedMatch(false);
+    } else if (committedItem) {
+      setInputText(committedItem.name);
+      setSearchQuery('');
+      setDropdownOpen(false);
+      setHasUncommittedMatch(false);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    lastKeyWasBackspaceRef.current =
+      e.key === 'Backspace' || e.key === 'Delete';
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!dropdownOpen) {
+        setDropdownOpen(true);
+        setHasUncommittedMatch(true);
+      }
+      const nextIdx =
+        filteredItems.length > 0
+          ? (highlightedIndex + 1) % filteredItems.length
+          : 0;
+      setHighlightedIndex(nextIdx);
+      if (filteredItems[nextIdx]) {
+        setInputText(filteredItems[nextIdx].name);
+        setHasUncommittedMatch(true);
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!dropdownOpen) {
+        setDropdownOpen(true);
+        setHasUncommittedMatch(true);
+      }
+      const prevIdx =
+        filteredItems.length > 0
+          ? (highlightedIndex - 1 + filteredItems.length) % filteredItems.length
+          : 0;
+      setHighlightedIndex(prevIdx);
+      if (filteredItems[prevIdx]) {
+        setInputText(filteredItems[prevIdx].name);
+        setHasUncommittedMatch(true);
+      }
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      if (dropdownOpen || hasUncommittedMatch) {
+        e.preventDefault();
+        e.stopPropagation();
+        setInputText(committedItem?.name ?? '');
+        setSearchQuery('');
+        setDropdownOpen(false);
+        setHasUncommittedMatch(false);
+      }
+      return;
+    }
+
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (hasUncommittedMatch || dropdownOpen) {
+        const trimmed = inputText.trim();
+        if ((trimmed === '' || trimmed === '0') && allowEmpty) {
+          commitCandidate(null);
+          onAdvanceNext();
+          return;
+        }
+        const candidate =
+          filteredItems[highlightedIndex] ??
+          items.find((i) => i.name.toLowerCase() === trimmed.toLowerCase()) ??
+          filteredItems[0] ??
+          null;
+        if (candidate) {
+          commitCandidate(candidate);
+        } else {
+          setDropdownOpen(false);
+          setHasUncommittedMatch(false);
+        }
+      }
+
+      onAdvanceNext();
+    }
+  };
+
+  const handleBlur = () => {
+    setIsFocused(false);
+    // Delay slightly so clicking a dropdown option with the mouse works first
+    setTimeout(() => {
+      setDropdownOpen(false);
+      if (hasUncommittedMatch) {
+        const trimmed = inputText.trim();
+        if ((trimmed === '' || trimmed === '0') && allowEmpty) {
+          onSelectId('');
+          setInputText('');
+        } else {
+          const candidate =
+            filteredItems[highlightedIndex] ??
+            items.find((i) => i.name.toLowerCase() === trimmed.toLowerCase()) ??
+            committedItem;
+          if (candidate) {
+            onSelectId(candidate.id);
+            setInputText(candidate.name);
+          } else {
+            setInputText(committedItem?.name ?? '');
+          }
+        }
+        setHasUncommittedMatch(false);
+      }
+    }, 140);
+  };
+
+  const showRedInvalid = isInvalid && !isFocused && !inputText.trim();
+
+  return (
+    <div className="relative flex-1 flex items-center gap-1">
+      <div className="relative flex-1">
+        <input
+          ref={inputRef}
+          type="text"
+          value={inputText}
+          onFocus={(e) => {
+            setIsFocused(true);
+            e.target.select();
+          }}
+          onBlur={handleBlur}
+          onChange={handleInputChange}
+          onKeyDown={handleKeyDown}
+          onDoubleClick={onOpenSelector}
+          className={`w-full h-[21px] border border-[#7a7a7a] focus:border-[#0078d7] px-1.5 text-[11px] focus:outline-none ${
+            showRedInvalid
+              ? 'bg-[#ff0000] text-[#111]'
+              : 'bg-white text-[#111]'
+          }`}
+        />
+
+        {/* Active Search Dropdown List */}
+        {dropdownOpen && isFocused && filteredItems.length > 0 && (
+          <div className="absolute left-0 right-0 top-full z-50 max-h-[155px] overflow-y-auto border border-[#0078d7] bg-white shadow-md">
+            {filteredItems.map((item, idx) => {
+              const isHighlighted = idx === highlightedIndex;
+              return (
+                <div
+                  key={item.id}
+                  onMouseDown={(e) => {
+                    e.preventDefault(); // keep input focused so pressing Enter moves to next field!
+                    commitCandidate(item);
+                  }}
+                  onMouseEnter={() => setHighlightedIndex(idx)}
+                  className={`px-2 py-0.5 text-[11px] cursor-pointer truncate ${
+                    isHighlighted
+                      ? 'bg-[#0078d7] text-white'
+                      : 'text-[#0c2d83] hover:bg-[#e5f3ff]'
+                  }`}
+                >
+                  {item.name}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <button
+        type="button"
+        onClick={onOpenSelector}
+        className="h-[21px] w-[22px] shrink-0 border border-[#8e8f8f] bg-[#e1e1e1] hover:bg-[#d5d5d5] text-[#222] flex items-center justify-center leading-none cursor-pointer"
+        title={title}
+      >
+        ...
+      </button>
+    </div>
+  );
+};
+
+interface AddPanelModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  editingPanel?: PanelItem | null;
+  onOpenMaterialsManager: (tab: 'sheets' | 'edging' | 'settings') => void;
+}
+
+export const AddPanelModal: React.FC<AddPanelModalProps> = ({
+  isOpen,
+  onClose,
+  editingPanel = null,
+  onOpenMaterialsManager,
+}) => {
+  const {
+    unit,
+    materials,
+    edgingMaterials,
+    groups,
+    setPanels,
+    saveToLibrary,
+    settings,
+  } = useProjectStore();
+
+  const suffix = getUnitShortSuffix(unit);
+
+  const [name, setName] = useState('');
+  const [lengthText, setLengthText] = useState(`0${suffix}`);
+  const [widthText, setWidthText] = useState(`0${suffix}`);
+  const [quantity, setQuantity] = useState(1);
+  const [materialId, setMaterialId] = useState<string>('');
+  const [edging, setEdging] = useState<PanelEdging>({});
+  const [longExpText, setLongExpText] = useState(`0${suffix}`);
+  const [shortExpText, setShortExpText] = useState(`0${suffix}`);
+  const [notes, setNotes] = useState('');
+  const [note2, setNote2] = useState('');
+  const [note3, setNote3] = useState('');
+  const [note4, setNote4] = useState('');
+  const [groupTag, setGroupTag] = useState('');
+  const [groupId, setGroupId] = useState<string>('');
+  const [grain, setGrain] = useState<GrainDirection>('length');
+  const [rotationMode, setRotationMode] = useState<PanelRotationMode>('allow_when_no_grain');
+  const [includeEdgingOverride, setIncludeEdgingOverride] = useState<'default' | 'include' | 'exclude'>('default');
+  const [reportTags, setReportTags] = useState('');
+  const [materialTag, setMaterialTag] = useState('');
+  const [edgingLength1Tag, setEdgingLength1Tag] = useState('');
+  const [edgingLength2Tag, setEdgingLength2Tag] = useState('');
+  const [edgingWidth1Tag, setEdgingWidth1Tag] = useState('');
+  const [edgingWidth2Tag, setEdgingWidth2Tag] = useState('');
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  // Preview & machining editor toggles
+  const [showEdging, setShowEdging] = useState(true);
+  const [showHoles, setShowHoles] = useState(false);
+  const [showGrooving, setShowGrooving] = useState(false);
+  const [groovesList, setGroovesList] = useState<PanelGrooveItem[]>([]);
+  const [holesList, setHolesList] = useState<PanelHoleItem[]>([]);
+  const [groovesHolesOpen, setGroovesHolesOpen] = useState(false);
+  const [groovesHolesTab, setGroovesHolesTab] = useState<'grooves' | 'holes'>('grooves');
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [advRotationOpen, setAdvRotationOpen] = useState(false);
+  const [advEdgingOpen, setAdvEdgingOpen] = useState(false);
+  const [showTagsModal, setShowTagsModal] = useState(false);
+  const [showModalShortcuts, setShowModalShortcuts] = useState(false);
+  const [showPanelDefaultsModal, setShowPanelDefaultsModal] = useState(false);
+  const [selectorTarget, setSelectorTarget] =
+    useState<MaterialSelectorTarget | null>(null);
+
+  // Refs for Enter-to-advance across all form fields
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const lengthInputRef = useRef<HTMLInputElement>(null);
+  const widthInputRef = useRef<HTMLInputElement>(null);
+  const qtyInputRef = useRef<HTMLInputElement>(null);
+  const materialInputRef = useRef<HTMLInputElement>(null);
+  const edgeL1Ref = useRef<HTMLInputElement>(null);
+  const edgeL2Ref = useRef<HTMLInputElement>(null);
+  const edgeW1Ref = useRef<HTMLInputElement>(null);
+  const edgeW2Ref = useRef<HTMLInputElement>(null);
+  const holeL1Ref = useRef<HTMLInputElement>(null);
+  const holeL2Ref = useRef<HTMLInputElement>(null);
+  const holeW1Ref = useRef<HTMLInputElement>(null);
+  const holeW2Ref = useRef<HTMLInputElement>(null);
+  const grooveL1Ref = useRef<HTMLInputElement>(null);
+  const grooveL2Ref = useRef<HTMLInputElement>(null);
+  const grooveW1Ref = useRef<HTMLInputElement>(null);
+  const grooveW2Ref = useRef<HTMLInputElement>(null);
+  const longExpInputRef = useRef<HTMLInputElement>(null);
+  const shortExpInputRef = useRef<HTMLInputElement>(null);
+  const notesInputRef = useRef<HTMLInputElement>(null);
+
+  const focusField = (ref: React.RefObject<HTMLInputElement>) => {
+    if (ref.current) {
+      ref.current.focus();
+      ref.current.select();
+    }
+  };
+
+  const [holes, setHoles] = useState<PanelHoleSpec>({
+    enabled: false,
+    edge: 'length1',
+    offsetFromEdge: 22 / 25.4,
+    distanceFromEnds: 100 / 25.4,
+    diameter: 35 / 25.4,
+    depth: 12 / 25.4,
+  });
+
+  const [grooving, setGrooving] = useState<PanelGrooveSpec>({
+    enabled: false,
+    direction: 'length',
+    offsetFromEdge: 18 / 25.4,
+    width: 4 / 25.4,
+    depth: 6 / 25.4,
+  });
+
+  const resetForm = () => {
+    const pd = settings.panelDefaults;
+    setName('');
+    setLengthText(`0${suffix}`);
+    setWidthText(`0${suffix}`);
+    setQuantity(1);
+    setMaterialId(settings.defaultMaterialId || materials[0]?.id || '');
+    setEdging({});
+    setLongExpText(formatDimension(pd?.longExpansion ?? 0, unit, true));
+    setShortExpText(formatDimension(pd?.shortExpansion ?? 0, unit, true));
+    setNotes('');
+    setNote2('');
+    setNote3('');
+    setNote4('');
+    setGroupTag('');
+    setGroupId('');
+    setReportTags('');
+    setMaterialTag('');
+    setEdgingLength1Tag('');
+    setEdgingLength2Tag('');
+    setEdgingWidth1Tag('');
+    setEdgingWidth2Tag('');
+    setIncludeEdgingOverride('default');
+    const defRot: PanelRotationMode =
+      pd?.optimizerPanelRotation === 'Never Rotate'
+        ? 'never_rotate'
+        : pd?.optimizerPanelRotation === 'Always Rotate' ||
+            pd?.optimizerPanelRotation === 'Always Allow Rotation'
+          ? 'always_allow'
+          : pd?.optimizerPanelRotation === 'Force (Always Rotated)'
+            ? 'force_rotated'
+            : 'allow_when_no_grain';
+    setRotationMode(defRot);
+    setGrain(defRot === 'always_allow' ? 'none' : defRot === 'force_rotated' ? 'width' : 'length');
+    setShowHoles(false);
+    setShowGrooving(false);
+    setGroovesList([]);
+    setHolesList([]);
+    setHoles((prev) => ({ ...prev, enabled: false }));
+    setGrooving((prev) => ({ ...prev, enabled: false }));
+    setShowAdvanced(false);
+    setAdvRotationOpen(false);
+    setAdvEdgingOpen(false);
+    setShowTagsModal(false);
+    setValidationError(null);
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (editingPanel) {
+      setName(editingPanel.name);
+      setLengthText(formatDimension(editingPanel.length, unit, true));
+      setWidthText(formatDimension(editingPanel.width, unit, true));
+      setQuantity(editingPanel.quantity);
+      setMaterialId(editingPanel.materialId);
+      setEdging({ ...editingPanel.edging });
+      setLongExpText(formatDimension(editingPanel.longExpansion ?? 0, unit, true));
+      setShortExpText(formatDimension(editingPanel.shortExpansion ?? 0, unit, true));
+      setNotes(editingPanel.notes || '');
+      setNote2(editingPanel.note2 || '');
+      setNote3(editingPanel.note3 || '');
+      setNote4(editingPanel.note4 || '');
+      setGroupTag(editingPanel.groupTag || '');
+      setGroupId(editingPanel.groupId || '');
+      setReportTags(editingPanel.reportTags || '');
+      setMaterialTag(editingPanel.materialTag || '');
+      setEdgingLength1Tag(editingPanel.edgingLength1Tag || '');
+      setEdgingLength2Tag(editingPanel.edgingLength2Tag || '');
+      setEdgingWidth1Tag(editingPanel.edgingWidth1Tag || '');
+      setEdgingWidth2Tag(editingPanel.edgingWidth2Tag || '');
+      setIncludeEdgingOverride(editingPanel.includeEdgingThicknessOverride || 'default');
+      setGrain(editingPanel.grain);
+      setRotationMode(
+        editingPanel.rotationMode ||
+          (editingPanel.grain === 'none'
+            ? 'always_allow'
+            : editingPanel.grain === 'width'
+              ? 'force_rotated'
+              : 'allow_when_no_grain')
+      );
+      setGroovesList(editingPanel.groovesList ? editingPanel.groovesList.map((g) => ({ ...g })) : []);
+      setHolesList(editingPanel.holesList ? editingPanel.holesList.map((h) => ({ ...h })) : []);
+      setShowHoles(Boolean(editingPanel.holes?.enabled || (editingPanel.holesList?.length ?? 0) > 0));
+      setShowGrooving(Boolean(editingPanel.grooving?.enabled || (editingPanel.groovesList?.length ?? 0) > 0));
+      if (editingPanel.holes) setHoles(editingPanel.holes);
+      if (editingPanel.grooving) setGrooving(editingPanel.grooving);
+      setValidationError(null);
+    } else {
+      resetForm();
+    }
+  }, [isOpen, editingPanel, unit]);
+
+  const edgingMap = useMemo(() => {
+    const map: Record<string, EdgingMaterial> = {};
+    for (const e of edgingMaterials) {
+      map[e.id] = e;
+    }
+    return map;
+  }, [edgingMaterials]);
+
+  if (!isOpen) return null;
+
+  const lengthInches = Math.max(0, parseDimension(lengthText, unit) ?? 0);
+  const widthInches = Math.max(0, parseDimension(widthText, unit) ?? 0);
+  const longExpInches = parseDimension(longExpText, unit) ?? 0;
+  const shortExpInches = parseDimension(shortExpText, unit) ?? 0;
+
+  const isLengthInvalid = lengthInches <= 0;
+  const isWidthInvalid = widthInches <= 0;
+  const isMaterialInvalid = !materialId;
+
+  const selectedMaterial = materials.find((m) => m.id === materialId);
+
+  const eL1 = edging.length1 ? edgingMap[edging.length1] : undefined;
+  const eL2 = edging.length2 ? edgingMap[edging.length2] : undefined;
+  const eW1 = edging.width1 ? edgingMap[edging.width1] : undefined;
+  const eW2 = edging.width2 ? edgingMap[edging.width2] : undefined;
+
+  const tL1 = eL1?.thickness ?? 0;
+  const tL2 = eL2?.thickness ?? 0;
+  const tW1 = eW1?.thickness ?? 0;
+  const tW2 = eW2?.thickness ?? 0;
+
+  const effectiveSubtract =
+    includeEdgingOverride === 'include'
+      ? true
+      : includeEdgingOverride === 'exclude'
+        ? false
+        : settings.subtractEdgingFromCutSize;
+
+  const innerLength = effectiveSubtract
+    ? Math.max(0, lengthInches - (showEdging ? tW1 + tW2 : 0) + longExpInches)
+    : Math.max(0, lengthInches + longExpInches);
+  const innerWidth = effectiveSubtract
+    ? Math.max(0, widthInches - (showEdging ? tL1 + tL2 : 0) + shortExpInches)
+    : Math.max(0, widthInches + shortExpInches);
+  const outerLength = effectiveSubtract
+    ? Math.max(0, lengthInches)
+    : innerLength > 0
+      ? innerLength + (showEdging ? tW1 + tW2 : 0)
+      : 0;
+  const outerWidth = effectiveSubtract
+    ? Math.max(0, widthInches)
+    : innerWidth > 0
+      ? innerWidth + (showEdging ? tL1 + tL2 : 0)
+      : 0;
+
+  const maxSheetText = selectedMaterial
+    ? `${formatDimension(selectedMaterial.length, unit, true)} x ${formatDimension(
+        selectedMaterial.width,
+        unit,
+        true
+      )} x ${formatDimension(selectedMaterial.thickness, unit, true)}`
+    : '0 x 0 x 0';
+
+  const handleEdgedAllRound = () => {
+    setSelectorTarget({ type: 'edging', context: 'Edged All Round' });
+  };
+
+  const handleNoEdging = () => {
+    setEdging({});
+  };
+
+  const buildPanelPayload = (): PanelItem | null => {
+    if (lengthInches <= 0 || widthInches <= 0) {
+      setValidationError('Length and Width must be greater than zero.');
+      return null;
+    }
+    const minLen = settings.panelDefaults?.smallestAllowedLength ?? 0;
+    const minWid = settings.panelDefaults?.smallestAllowedWidth ?? 0;
+    if (minLen > 0 && lengthInches < minLen) {
+      setValidationError(`Length is below minimum allowed (${formatDimension(minLen, unit, true)}).`);
+      return null;
+    }
+    if (minWid > 0 && widthInches < minWid) {
+      setValidationError(`Width is below minimum allowed (${formatDimension(minWid, unit, true)}).`);
+      return null;
+    }
+    const finalMaterialId = materialId || materials[0]?.id || '';
+    if (!finalMaterialId) {
+      setValidationError('Please select a Sheet Material.');
+      return null;
+    }
+    setValidationError(null);
+    const derivedGrain: GrainDirection =
+      rotationMode === 'always_allow'
+        ? 'none'
+        : rotationMode === 'force_rotated'
+          ? 'width'
+          : grain;
+    const assignedGroup = groups.find((g) => g.id === groupId);
+
+    return {
+      id: editingPanel
+        ? editingPanel.id
+        : `panel-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: name.trim() || 'Panel',
+      groupTag: groupTag.trim() || assignedGroup?.name || '',
+      groupId: groupId || undefined,
+      materialId: finalMaterialId,
+      length: lengthInches,
+      width: widthInches,
+      quantity: Math.max(1, quantity),
+      grain: derivedGrain,
+      rotationMode,
+      edging: { ...edging },
+      includeEdgingThicknessOverride: includeEdgingOverride,
+      longExpansion: longExpInches,
+      shortExpansion: shortExpInches,
+      holes: { ...holes, enabled: showHoles || holesList.length > 0 },
+      holesList,
+      grooving: { ...grooving, enabled: showGrooving || groovesList.length > 0 },
+      groovesList,
+      enabled: editingPanel ? editingPanel.enabled : true,
+      notes: notes.trim(),
+      note2: note2.trim() || undefined,
+      note3: note3.trim() || undefined,
+      note4: note4.trim() || undefined,
+      reportTags: reportTags.trim() || undefined,
+      materialTag: materialTag.trim() || undefined,
+      edgingLength1Tag: edgingLength1Tag.trim() || undefined,
+      edgingLength2Tag: edgingLength2Tag.trim() || undefined,
+      edgingWidth1Tag: edgingWidth1Tag.trim() || undefined,
+      edgingWidth2Tag: edgingWidth2Tag.trim() || undefined,
+    };
+  };
+
+  const savePanel = (keepOpen: boolean) => {
+    const payload = buildPanelPayload();
+    if (!payload) return;
+
+    if (editingPanel) {
+      setPanels((prev) => prev.map((p) => (p.id === editingPanel.id ? payload : p)));
+      onClose();
+    } else {
+      setPanels((prev) => [...prev, payload]);
+      if (keepOpen) {
+        setName('');
+        setLengthText(`0${suffix}`);
+        setWidthText(`0${suffix}`);
+        setQuantity(1);
+        setNotes('');
+        setNote2('');
+        setNote3('');
+        setNote4('');
+        setGroovesList([]);
+        setHolesList([]);
+        setTimeout(() => {
+          nameInputRef.current?.focus();
+        }, 30);
+      } else {
+        onClose();
+      }
+    }
+  };
+
+  const handleGlobalKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (selectorTarget) return;
+
+    if (e.key === 'Enter' && e.shiftKey && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      e.stopPropagation();
+      savePanel(true);
+      return;
+    }
+
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      e.stopPropagation();
+      savePanel(false);
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+      return;
+    }
+  };
+
+  return (
+    <div
+      onKeyDown={handleGlobalKeyDown}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/20 pointer-events-auto select-none"
+    >
+      {/* Dialog Frame — matched 1:1 to Original MaxCut measured proportions (73.9% w x 86.4% h) */}
+      <div className="w-[clamp(740px,74vw,1120px)] h-[clamp(580px,86vh,760px)] max-w-[94vw] max-h-[90vh] flex flex-col rounded-[6px] border border-[#707070] bg-[#f0f0f0] text-[#111] shadow-[0_8px_28px_rgba(0,0,0,0.38)] overflow-hidden font-sans text-[11px]">
+        {/* Classic Windows Dialog Title Bar */}
+        <div className="flex items-center justify-between bg-white px-2.5 py-1 border-b border-[#d8d8d8]">
+          <div className="flex items-center gap-1.5">
+            {editingPanel ? (
+              <Info className="w-3.5 h-3.5 text-white fill-[#0078d7]" />
+            ) : (
+              <PlusCircle className="w-3.5 h-3.5 text-[#389810] fill-[#dcfce7]" />
+            )}
+            <span className="text-[11px] text-[#222]">
+              {editingPanel ? 'Edit Panel' : 'Add New Panel'}
+            </span>
+          </div>
+          <button
+            onClick={onClose}
+            className="px-2 py-0.5 text-[#444] hover:bg-[#e81123] hover:text-white transition"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* Gray Header Banner */}
+        <div className="flex items-center justify-between bg-gradient-to-b from-[#e4e4e4] to-[#d3d3d3] px-4 py-2.5 border-b border-[#bebebe] shrink-0">
+          <div>
+            <h2 className="text-[20px] font-normal text-[#111] leading-tight">
+              {editingPanel ? 'Edit Panel' : 'Add New Panel'}
+            </h2>
+            <p className="text-[11px] text-[#222]">
+              Fill in the details below to add a new item to your job.
+            </p>
+          </div>
+          <HelpCircle className="w-5 h-5 text-[#1765a6] fill-[#1765a6]/15 cursor-pointer" />
+        </div>
+
+        {/* Main Dialog Content Grid */}
+        <div className="px-4 py-3 grid grid-cols-12 gap-4 bg-[#f0f0f0] flex-1 overflow-y-auto">
+          {/* Left Form Column (8 cols) */}
+          <div className="col-span-8 space-y-[6px]">
+            {/* Name */}
+            <div className="grid grid-cols-12 items-center gap-2">
+              <label className="col-span-3 text-right text-[#111]">Name</label>
+              <div className="relative col-span-9">
+                {showModalShortcuts && (
+                  <span className="pointer-events-none absolute -top-2.5 left-0.5 z-40 whitespace-nowrap rounded-[2px] border border-[#8c8c00] bg-[#ffff66] px-1 py-[0.5px] text-[10px] font-bold leading-tight text-[#111] shadow-[1px_1px_2px_rgba(0,0,0,0.3)]">
+                    Enter
+                  </span>
+                )}
+                <input
+                  ref={nameInputRef}
+                  type="text"
+                  autoFocus
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      focusField(lengthInputRef);
+                    }
+                  }}
+                  className="w-full h-[21px] border border-[#0078d7] bg-white px-1.5 text-[11px] text-[#111] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Length */}
+            <div className="grid grid-cols-12 items-center gap-2">
+              <label className="col-span-3 text-right text-[#111]">Length</label>
+              <div className="col-span-9">
+                <input
+                  ref={lengthInputRef}
+                  type="text"
+                  value={lengthText}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setLengthText(e.target.value)}
+                  onBlur={() => {
+                    const parsed = parseDimension(lengthText, unit);
+                    setLengthText(formatDimension(parsed ?? 0, unit, true));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const parsed = parseDimension(lengthText, unit);
+                      setLengthText(formatDimension(parsed ?? 0, unit, true));
+                      focusField(widthInputRef);
+                    }
+                  }}
+                  className={`w-full h-[21px] border border-[#7a7a7a] px-1.5 text-[11px] focus:outline-none ${
+                    isLengthInvalid
+                      ? 'bg-[#ff0000] text-[#111]'
+                      : 'bg-white text-[#111]'
+                  }`}
+                />
+              </div>
+            </div>
+
+            {/* Width */}
+            <div className="grid grid-cols-12 items-center gap-2">
+              <label className="col-span-3 text-right text-[#111]">Width</label>
+              <div className="col-span-9">
+                <input
+                  ref={widthInputRef}
+                  type="text"
+                  value={widthText}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setWidthText(e.target.value)}
+                  onBlur={() => {
+                    const parsed = parseDimension(widthText, unit);
+                    setWidthText(formatDimension(parsed ?? 0, unit, true));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const parsed = parseDimension(widthText, unit);
+                      setWidthText(formatDimension(parsed ?? 0, unit, true));
+                      focusField(qtyInputRef);
+                    }
+                  }}
+                  className={`w-full h-[21px] border border-[#7a7a7a] px-1.5 text-[11px] focus:outline-none ${
+                    isWidthInvalid
+                      ? 'bg-[#ff0000] text-[#111]'
+                      : 'bg-white text-[#111]'
+                  }`}
+                />
+              </div>
+            </div>
+
+            {/* Quantity */}
+            <div className="grid grid-cols-12 items-center gap-2">
+              <label className="col-span-3 text-right text-[#111]">Quantity</label>
+              <div className="col-span-9">
+                <input
+                  ref={qtyInputRef}
+                  type="number"
+                  min={1}
+                  value={quantity}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) =>
+                    setQuantity(Math.max(1, parseInt(e.target.value, 10) || 1))
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      focusField(materialInputRef);
+                    }
+                  }}
+                  className="w-full h-[21px] border border-[#7a7a7a] bg-white px-1.5 text-[11px] text-[#111] focus:border-[#0078d7] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Panel Material (Editable Autocomplete + [...] Selector) */}
+            <div className="grid grid-cols-12 items-center gap-2">
+              <label className="col-span-3 text-right text-[#111]">
+                Panel Material
+              </label>
+              <div className="col-span-9 flex items-center">
+                <AutocompleteMaterialInput
+                  items={materials}
+                  selectedId={materialId}
+                  onSelectId={(id) => setMaterialId(id)}
+                  onAdvanceNext={() =>
+                    focusField(
+                      showEdging
+                        ? edgeL1Ref
+                        : showHoles
+                          ? holeL1Ref
+                          : showGrooving
+                            ? grooveL1Ref
+                            : longExpInputRef
+                    )
+                  }
+                  onOpenSelector={() => setSelectorTarget({ type: 'sheet' })}
+                  inputRef={materialInputRef}
+                  allowEmpty={false}
+                  isInvalid={isMaterialInvalid}
+                  title="Select Sheet Material"
+                />
+              </div>
+            </div>
+
+            {/* Edging / Holes / Grooving Columns Header */}
+            {(showEdging || showHoles || showGrooving) && (() => {
+              const colsCount =
+                (showEdging ? 1 : 0) + (showHoles ? 1 : 0) + (showGrooving ? 1 : 0);
+              const gridColsStyle = {
+                gridTemplateColumns: [
+                  showEdging ? '1.35fr' : null,
+                  showHoles ? '1fr' : null,
+                  showGrooving ? '1fr' : null,
+                ]
+                  .filter(Boolean)
+                  .join(' '),
+              };
+              const formatHoleSummary = (edgeKey: 'length1' | 'length2' | 'width1' | 'width2') => {
+                const edgeHoles = holesList.filter((h) => h.edge === edgeKey);
+                if (edgeHoles.length === 0) return '';
+                const dia = formatDimension(edgeHoles[0].diameter, unit, true);
+                return edgeHoles.length === 1 ? `1 hole (Ø${dia})` : `${edgeHoles.length} holes (Ø${dia})`;
+              };
+              const formatGrooveSummary = (edgeKey: 'length1' | 'length2' | 'width1' | 'width2') => {
+                const edgeGrooves = groovesList.filter((g) => g.edge === edgeKey);
+                if (edgeGrooves.length === 0) return '';
+                const w = formatDimension(edgeGrooves[0].width, unit, true);
+                const d = formatDimension(edgeGrooves[0].depth, unit, true);
+                return edgeGrooves.length === 1 ? `${w} x ${d}` : `${edgeGrooves.length} grooves`;
+              };
+              return (
+                <>
+                  <div className="grid grid-cols-12 items-center gap-2 pt-0.5">
+                    <div className="col-span-3" />
+                    <div className="col-span-9 grid gap-2" style={gridColsStyle}>
+                      {showEdging && (
+                        <div className="flex items-center gap-1 text-[#111]">
+                          <span>Edging</span>
+                          <HelpCircle className="w-3.5 h-3.5 text-[#1765a6] fill-[#1765a6]/15" />
+                        </div>
+                      )}
+                      {showHoles && (
+                        <div className="flex items-center gap-1 text-[#111]">
+                          <span>Holes</span>
+                          <HelpCircle className="w-3.5 h-3.5 text-[#1765a6] fill-[#1765a6]/15" />
+                        </div>
+                      )}
+                      {showGrooving && (
+                        <div className="flex items-center gap-1 text-[#111]">
+                          <span>Grooving</span>
+                          <HelpCircle className="w-3.5 h-3.5 text-[#1765a6] fill-[#1765a6]/15" />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Length 1, Length 2, Width 1, Width 2 */}
+                  {(
+                    [
+                      ['length1', 'Length 1', edgeL1Ref, edgeL2Ref, holeL1Ref, holeL2Ref, grooveL1Ref, grooveL2Ref],
+                      ['length2', 'Length 2', edgeL2Ref, edgeW1Ref, holeL2Ref, holeW1Ref, grooveL2Ref, grooveW1Ref],
+                      ['width1', 'Width 1', edgeW1Ref, edgeW2Ref, holeW1Ref, holeW2Ref, grooveW1Ref, grooveW2Ref],
+                      [
+                        'width2',
+                        'Width 2',
+                        edgeW2Ref,
+                        showHoles ? holeL1Ref : showGrooving ? grooveL1Ref : longExpInputRef,
+                        holeW2Ref,
+                        showGrooving ? grooveL1Ref : longExpInputRef,
+                        grooveW2Ref,
+                        longExpInputRef,
+                      ],
+                    ] as const
+                  ).map(([edgeKey, label, currentRef, nextRef, holeRef, nextHoleRef, grooveRef, nextGrooveRef]) => (
+                    <div key={edgeKey} className="grid grid-cols-12 items-center gap-2">
+                      <label className="col-span-3 text-right text-[#111]">{label}</label>
+                      <div className="col-span-9 grid gap-2 items-center" style={gridColsStyle}>
+                        {showEdging && (
+                          <div className="flex items-center min-w-0">
+                            <AutocompleteMaterialInput
+                              items={edgingMaterials}
+                              selectedId={edging[edgeKey] || ''}
+                              onSelectId={(id) =>
+                                setEdging((prev) => ({
+                                  ...prev,
+                                  [edgeKey]: id || undefined,
+                                }))
+                              }
+                              onAdvanceNext={() => focusField(nextRef)}
+                              onOpenSelector={() =>
+                                setSelectorTarget({ type: 'edging', edgeKey })
+                              }
+                              inputRef={currentRef}
+                              allowEmpty={true}
+                              title={`Select ${label} Edging`}
+                            />
+                          </div>
+                        )}
+                        {showHoles && (
+                          <div className="flex items-center gap-1 min-w-0">
+                            <input
+                              ref={holeRef}
+                              type="text"
+                              readOnly
+                              value={formatHoleSummary(edgeKey)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  focusField(nextHoleRef);
+                                }
+                              }}
+                              onClick={() => {
+                                setGroovesHolesTab('holes');
+                                setGroovesHolesOpen(true);
+                              }}
+                              className="flex-1 min-w-0 h-[21px] border border-[#7a7a7a] bg-white px-1.5 text-[11px] text-[#111] cursor-pointer focus:border-[#0078d7] focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setGroovesHolesTab('holes');
+                                setGroovesHolesOpen(true);
+                              }}
+                              title={`Add / Edit Holes on ${label}`}
+                              className="w-[21px] h-[21px] shrink-0 border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e5f1fb] hover:to-[#cce4f7] text-[12px] leading-none flex items-center justify-center cursor-pointer"
+                            >
+                              +
+                            </button>
+                          </div>
+                        )}
+                        {showGrooving && (
+                          <div className="flex items-center gap-1 min-w-0">
+                            <input
+                              ref={grooveRef}
+                              type="text"
+                              readOnly
+                              value={formatGrooveSummary(edgeKey)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  focusField(nextGrooveRef);
+                                }
+                              }}
+                              onClick={() => {
+                                setGroovesHolesTab('grooves');
+                                setGroovesHolesOpen(true);
+                              }}
+                              className="flex-1 min-w-0 h-[21px] border border-[#7a7a7a] bg-white px-1.5 text-[11px] text-[#111] cursor-pointer focus:border-[#0078d7] focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setGroovesHolesTab('grooves');
+                                setGroovesHolesOpen(true);
+                              }}
+                              title={`Add / Edit Grooving on ${label}`}
+                              className="w-[21px] h-[21px] shrink-0 border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e5f1fb] hover:to-[#cce4f7] text-[12px] leading-none flex items-center justify-center cursor-pointer"
+                            >
+                              +
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+
+                  {/* Edged All Round / No Edging */}
+                  {showEdging && (
+                    <div className="grid grid-cols-12 items-center gap-2 pt-0.5">
+                      <div className="col-span-3" />
+                      <div className={colsCount === 1 ? 'col-span-9 grid grid-cols-2 gap-2' : 'col-span-9 flex items-center gap-1.5'}>
+                          <button
+                            type="button"
+                            onClick={handleEdgedAllRound}
+                            className="relative h-[22px] px-2.5 whitespace-nowrap border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e8e8e8] hover:to-[#cecece] text-[11px] text-[#111] cursor-pointer"
+                          >
+                            {showModalShortcuts && (
+                              <span className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 z-40 whitespace-nowrap rounded-[3px] border border-[#8c8c00] bg-[#ffff66] px-1 py-[0.5px] text-[10px] font-bold leading-tight text-[#111] shadow-[1px_1px_2px_rgba(0,0,0,0.3)]">
+                                Alt+A
+                              </span>
+                            )}
+                            Edged All Round
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleNoEdging}
+                            className="relative h-[22px] px-2.5 whitespace-nowrap border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e8e8e8] hover:to-[#cecece] text-[11px] text-[#111] cursor-pointer"
+                          >
+                            {showModalShortcuts && (
+                              <span className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 z-40 whitespace-nowrap rounded-[3px] border border-[#8c8c00] bg-[#ffff66] px-1 py-[0.5px] text-[10px] font-bold leading-tight text-[#111] shadow-[1px_1px_2px_rgba(0,0,0,0.3)]">
+                                Alt+N
+                              </span>
+                            )}
+                            No Edging
+                          </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+
+            {/* Long Expansion (Single-line label!) */}
+            <div className="grid grid-cols-12 items-center gap-2 pt-0.5">
+              <label className="col-span-3 flex items-center justify-end gap-1 text-right text-[#111] whitespace-nowrap">
+                <span>Long Expansion</span>
+                <HelpCircle className="w-3.5 h-3.5 text-[#1765a6] fill-[#1765a6]/15 shrink-0" />
+              </label>
+              <div className="col-span-9">
+                <input
+                  ref={longExpInputRef}
+                  type="text"
+                  value={longExpText}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setLongExpText(e.target.value)}
+                  onBlur={() => {
+                    const parsed = parseDimension(longExpText, unit);
+                    setLongExpText(formatDimension(parsed ?? 0, unit, true));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const parsed = parseDimension(longExpText, unit);
+                      setLongExpText(formatDimension(parsed ?? 0, unit, true));
+                      focusField(shortExpInputRef);
+                    }
+                  }}
+                  className="w-full h-[21px] border border-[#7a7a7a] bg-white px-1.5 text-[11px] text-[#111] focus:border-[#0078d7] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Short Expansion (Single-line label!) */}
+            <div className="grid grid-cols-12 items-center gap-2">
+              <label className="col-span-3 flex items-center justify-end gap-1 text-right text-[#111] whitespace-nowrap">
+                <span>Short Expansion</span>
+                <HelpCircle className="w-3.5 h-3.5 text-[#1765a6] fill-[#1765a6]/15 shrink-0" />
+              </label>
+              <div className="col-span-9">
+                <input
+                  ref={shortExpInputRef}
+                  type="text"
+                  value={shortExpText}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setShortExpText(e.target.value)}
+                  onBlur={() => {
+                    const parsed = parseDimension(shortExpText, unit);
+                    setShortExpText(formatDimension(parsed ?? 0, unit, true));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const parsed = parseDimension(shortExpText, unit);
+                      setShortExpText(formatDimension(parsed ?? 0, unit, true));
+                      focusField(notesInputRef);
+                    }
+                  }}
+                  className="w-full h-[21px] border border-[#7a7a7a] bg-white px-1.5 text-[11px] text-[#111] focus:border-[#0078d7] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Notes */}
+            <div className="grid grid-cols-12 items-center gap-2">
+              <label className="col-span-3 text-right text-[#111]">Notes</label>
+              <div className="col-span-9">
+                <input
+                  ref={notesInputRef}
+                  type="text"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      savePanel(false);
+                    }
+                  }}
+                  className="w-full h-[21px] border border-[#7a7a7a] bg-white px-1.5 text-[11px] text-[#111] focus:border-[#0078d7] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {validationError && (
+              <div className="px-2 py-1 bg-[#fee2e2] border border-[#dc2626] text-[#991b1b] text-[11px] rounded-[2px]">
+                {validationError}
+              </div>
+            )}
+          </div>
+
+          {/* Right Preview & Options Column (4 cols) */}
+          <div className="col-span-4 flex flex-col justify-between">
+            <div>
+              {/* Gray Panel Visual Preview Box (Matches Screenshot 1) */}
+              <div className="bg-[#d4d4d4] px-2 pt-2 pb-1.5 flex flex-col items-center">
+                {(() => {
+                  const hasL1 = Boolean(showEdging && eL1);
+                  const hasL2 = Boolean(showEdging && eL2);
+                  const hasW1 = Boolean(showEdging && eW1);
+                  const hasW2 = Boolean(showEdging && eW2);
+
+                  // Core brown panel coordinates: x=70..146 (w=76), y=36..154 (h=118)
+                  const pX = 70;
+                  const pY = 36;
+                  const pW = 76;
+                  const pH = 118;
+                  const stripThick = 7;
+
+                  // Bracket bounds expand to include any attached edging strips!
+                  const bracketLeftX = hasL1 ? pX - stripThick : pX;
+                  const bracketRightX = hasL2 ? pX + pW + stripThick : pX + pW;
+                  const bracketTopY = hasW1 ? pY - stripThick : pY;
+                  const bracketBottomY = hasW2 ? pY + pH + stripThick : pY + pH;
+
+                  return (
+                      <svg viewBox="0 0 210 170" className="w-[clamp(200px,18vw,280px)] h-auto aspect-[210/170]">
+                      <defs>
+                        <linearGradient
+                          id="grainArrowGrad"
+                          x1="0%"
+                          y1="0%"
+                          x2="100%"
+                          y2="0%"
+                        >
+                          <stop offset="0%" stopColor="#d95b00" />
+                          <stop offset="50%" stopColor="#ff9442" />
+                          <stop offset="100%" stopColor="#9e3a00" />
+                        </linearGradient>
+                      </defs>
+
+                      {/* Top Dimension Bracket (Overall Width including L1+L2 edging) */}
+                      <line
+                        x1={bracketLeftX}
+                        y1={17}
+                        x2={bracketLeftX}
+                        y2={25}
+                        stroke="#444"
+                        strokeWidth="0.9"
+                      />
+                      <line
+                        x1={bracketRightX}
+                        y1={17}
+                        x2={bracketRightX}
+                        y2={25}
+                        stroke="#444"
+                        strokeWidth="0.9"
+                      />
+                      <line
+                        x1={bracketLeftX}
+                        y1={17}
+                        x2={bracketRightX}
+                        y2={17}
+                        stroke="#444"
+                        strokeWidth="0.9"
+                      />
+                      <text
+                        x={(bracketLeftX + bracketRightX) / 2}
+                        y={13}
+                        textAnchor="middle"
+                        fill="#111"
+                        fontSize="9.5"
+                        fontFamily="sans-serif"
+                      >
+                        {formatDimension(outerWidth, unit, true)}
+                      </text>
+
+                      {/* Left Dimension Bracket (Overall Length including W1+W2 edging) */}
+                      <line
+                        x1={42}
+                        y1={bracketTopY}
+                        x2={50}
+                        y2={bracketTopY}
+                        stroke="#444"
+                        strokeWidth="0.9"
+                      />
+                      <line
+                        x1={42}
+                        y1={bracketBottomY}
+                        x2={50}
+                        y2={bracketBottomY}
+                        stroke="#444"
+                        strokeWidth="0.9"
+                      />
+                      <line
+                        x1={42}
+                        y1={bracketTopY}
+                        x2={42}
+                        y2={bracketBottomY}
+                        stroke="#444"
+                        strokeWidth="0.9"
+                      />
+                      <text
+                        x={34}
+                        y={(bracketTopY + bracketBottomY) / 2}
+                        textAnchor="middle"
+                        fill="#111"
+                        fontSize="9.5"
+                        fontFamily="sans-serif"
+                        transform={`rotate(-90, 34, ${(bracketTopY + bracketBottomY) / 2})`}
+                      >
+                        {formatDimension(outerLength, unit, true)}
+                      </text>
+
+                      {/* Main Brown Panel Rectangle (#b84a00) */}
+                      <rect
+                        x={pX}
+                        y={pY}
+                        width={pW}
+                        height={pH}
+                        fill="#b84a00"
+                        stroke="#4a1d00"
+                        strokeWidth="0.9"
+                      />
+
+                      {/* Left Edging Strip (Length 1) — Yellow/Cream Strip + Vertical Label */}
+                      {hasL1 && eL1 && (
+                        <>
+                          <rect
+                            x={pX - stripThick}
+                            y={pY}
+                            width={stripThick}
+                            height={pH}
+                            fill="#f6f195"
+                            stroke="#444"
+                            strokeWidth="0.8"
+                          />
+                          <text
+                            x={pX - stripThick - 4}
+                            y={pY + pH / 2}
+                            textAnchor="middle"
+                            fill="#111"
+                            fontSize="8.5"
+                            fontFamily="sans-serif"
+                            transform={`rotate(-90, ${pX - stripThick - 4}, ${pY + pH / 2})`}
+                          >
+                            {eL1.name} {formatDimension(eL1.thickness, unit, true)}
+                          </text>
+                        </>
+                      )}
+
+                      {/* Right Edging Strip (Length 2) — Yellow/Cream Strip + Vertical Label */}
+                      {hasL2 && eL2 && (
+                        <>
+                          <rect
+                            x={pX + pW}
+                            y={pY}
+                            width={stripThick}
+                            height={pH}
+                            fill="#f6f195"
+                            stroke="#444"
+                            strokeWidth="0.8"
+                          />
+                          <text
+                            x={pX + pW + stripThick + 4}
+                            y={pY + pH / 2}
+                            textAnchor="middle"
+                            fill="#111"
+                            fontSize="8.5"
+                            fontFamily="sans-serif"
+                            transform={`rotate(90, ${pX + pW + stripThick + 4}, ${
+                              pY + pH / 2
+                            })`}
+                          >
+                            {eL2.name} {formatDimension(eL2.thickness, unit, true)}
+                          </text>
+                        </>
+                      )}
+
+                      {/* Top Edging Strip (Width 1) */}
+                      {hasW1 && eW1 && (
+                        <rect
+                          x={pX}
+                          y={pY - stripThick}
+                          width={pW}
+                          height={stripThick}
+                          fill="#f6f195"
+                          stroke="#444"
+                          strokeWidth="0.8"
+                        />
+                      )}
+
+                      {/* Bottom Edging Strip (Width 2) */}
+                      {hasW2 && eW2 && (
+                        <rect
+                          x={pX}
+                          y={pY + pH}
+                          width={pW}
+                          height={stripThick}
+                          fill="#f6f195"
+                          stroke="#444"
+                          strokeWidth="0.8"
+                        />
+                      )}
+
+                      {/* Hinge Holes Preview */}
+                      {showHoles && (
+                        <>
+                          <circle
+                            cx={pX + 10}
+                            cy={pY + 22}
+                            r="4"
+                            fill="#e5e5e5"
+                            stroke="#222"
+                            strokeWidth="0.8"
+                          />
+                          <circle
+                            cx={pX + 10}
+                            cy={pY + pH - 22}
+                            r="4"
+                            fill="#e5e5e5"
+                            stroke="#222"
+                            strokeWidth="0.8"
+                          />
+                        </>
+                      )}
+
+                      {/* Grooving Preview */}
+                      {showGrooving && (
+                        <rect
+                          x={pX + pW - 12}
+                          y={pY}
+                          width="3.5"
+                          height={pH}
+                          fill="#7c2d12"
+                          stroke="#222"
+                          strokeWidth="0.5"
+                        />
+                      )}
+
+                      {/* Inner Cut Dimension Labels (matching Screenshot 1) */}
+                      <text
+                        x={pX + pW - 10}
+                        y={pY + pH / 2}
+                        textAnchor="middle"
+                        fill="#111"
+                        fontSize="9.5"
+                        fontFamily="sans-serif"
+                        transform={`rotate(-90, ${pX + pW - 10}, ${pY + pH / 2})`}
+                      >
+                        {formatDimension(innerLength, unit, true)}
+                      </text>
+                      <text
+                        x={pX + pW / 2}
+                        y={pY + pH - 10}
+                        textAnchor="middle"
+                        fill="#111"
+                        fontSize="9.5"
+                        fontFamily="sans-serif"
+                      >
+                        {formatDimension(innerWidth, unit, true)}
+                      </text>
+
+                      {/* Authentic MaxCut Grain Direction Emblem (bottom-right) */}
+                      {selectedMaterial && (
+                        <image
+                          href={
+                            grain === 'none'
+                              ? '/icons/maxcut/grainanydirection.png'
+                              : grain === 'width'
+                                ? '/icons/maxcut/grain_follows_panel_width_50x50.png'
+                                : '/icons/maxcut/grainupdown.png'
+                          }
+                          x={162}
+                          y={116}
+                          width={34}
+                          height={34}
+                        />
+                      )}
+                    </svg>
+                  );
+                })()}
+
+                <div className="text-[11px] text-[#111] mt-0.5">
+                  Max Sheet Size : {maxSheetText}
+                </div>
+              </div>
+
+              {/* Advanced & Panel Material Tags Buttons (Matches Original MaxCut) */}
+              <div className="mt-2 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvanced(true)}
+                  className="w-full h-[23px] border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e8e8e8] hover:to-[#cecece] text-[11px] text-[#111] cursor-pointer"
+                >
+                  Advanced
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowTagsModal(true)}
+                  className="w-full h-[23px] border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e8e8e8] hover:to-[#cecece] text-[11px] text-[#111] cursor-pointer"
+                >
+                  Panel Material Tags
+                </button>
+                <div className="grid grid-cols-3 gap-1 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGroovesHolesTab('grooves');
+                      setGroovesHolesOpen(true);
+                    }}
+                    className="h-[21px] border border-[#15803d] bg-[#f0fdf4] hover:bg-[#dcfce7] text-[10px] text-[#14532d] cursor-pointer font-medium truncate px-1"
+                  >
+                    Grooves ({groovesList.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGroovesHolesTab('holes');
+                      setGroovesHolesOpen(true);
+                    }}
+                    className="h-[21px] border border-[#6d28d9] bg-[#f5f3ff] hover:bg-[#ede9fe] text-[10px] text-[#4c1d95] cursor-pointer font-medium truncate px-1"
+                  >
+                    Holes ({holesList.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const p = buildPanelPayload();
+                      if (!p) return;
+                      const { id: _id, ...rest } = p;
+                      saveToLibrary({
+                        id: `ulib-panel-${Date.now()}`,
+                        kind: 'panel',
+                        name: p.name || 'Saved Panel',
+                        panelData: rest,
+                      });
+                      alert(`"${p.name}" saved to Library.`);
+                    }}
+                    className="h-[21px] border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e5f1fb] hover:to-[#cce4f7] text-[10px] text-[#111] cursor-pointer truncate px-1"
+                    title="Save to Library"
+                  >
+                    Save Lib
+                  </button>
+                </div>
+              </div>
+
+              {/* Checkboxes aligned right */}
+              <div className="mt-2 flex flex-col items-end space-y-1 pr-0.5 text-[11px] text-[#111]">
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <span>Show Edging</span>
+                  <input
+                    type="checkbox"
+                    checked={showEdging}
+                    onChange={(e) => setShowEdging(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[#0078d7]"
+                  />
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <span>Show Holes</span>
+                  <input
+                    type="checkbox"
+                    checked={showHoles}
+                    onChange={(e) => setShowHoles(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[#0078d7]"
+                  />
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <span>Show Grooving</span>
+                  <input
+                    type="checkbox"
+                    checked={showGrooving}
+                    onChange={(e) => setShowGrooving(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[#0078d7]"
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Modal Bottom Footer Bar */}
+        <div className="flex items-center justify-between px-4 py-2.5 bg-[#f0f0f0] shrink-0">
+          <div className="flex items-center gap-2">
+            {/* Footer Keyboard Icon */}
+            <button
+              type="button"
+              onClick={() => setShowModalShortcuts((v) => !v)}
+              title="Show / Hide Keyboard Shortcuts"
+              className={`px-1.5 py-0.5 border flex items-center justify-center cursor-pointer ${
+                showModalShortcuts
+                  ? 'border-[#c48414] bg-[#ffe799]'
+                  : 'border-transparent hover:border-[#0078d7] hover:bg-[#e5f3ff]'
+              }`}
+            >
+              <svg viewBox="0 0 18 12" className="w-[15px] h-[10px]">
+                <rect x="0.5" y="0.5" width="17" height="11" rx="1" fill="#3a3a3a" stroke="#1f1f1f" strokeWidth="1" />
+                <rect x="2" y="2" width="2" height="1.8" fill="#e8e8e8" />
+                <rect x="5" y="2" width="2" height="1.8" fill="#e8e8e8" />
+                <rect x="8" y="2" width="2" height="1.8" fill="#e8e8e8" />
+                <rect x="11" y="2" width="2" height="1.8" fill="#e8e8e8" />
+                <rect x="14" y="2" width="2" height="1.8" fill="#e8e8e8" />
+                <rect x="2" y="5" width="2" height="1.8" fill="#e8e8e8" />
+                <rect x="5" y="5" width="2" height="1.8" fill="#e8e8e8" />
+                <rect x="8" y="5" width="2" height="1.8" fill="#e8e8e8" />
+                <rect x="11" y="5" width="2" height="1.8" fill="#e8e8e8" />
+                <rect x="14" y="5" width="2" height="1.8" fill="#e8e8e8" />
+                <rect x="2" y="8" width="2.5" height="1.8" fill="#e8e8e8" />
+                <rect x="5.5" y="8" width="7" height="1.8" fill="#e8e8e8" />
+                <rect x="13.5" y="8" width="2.5" height="1.8" fill="#e8e8e8" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPanelDefaultsModal(true)}
+              className="text-[11px] text-[#0000ee] underline hover:text-[#0000aa] cursor-pointer"
+            >
+              Set default panel settings
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {!editingPanel && (
+              <button
+                type="button"
+                onClick={() => savePanel(true)}
+                className="relative w-[88px] h-[24px] border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e8e8e8] hover:to-[#cecece] text-[11px] text-[#111] cursor-pointer"
+              >
+                {showModalShortcuts && (
+                  <span className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 z-40 whitespace-nowrap rounded-[2px] border border-[#8c8c00] bg-[#ffff66] px-1 py-[0.5px] text-[10px] font-bold leading-tight text-[#111] shadow-[1px_1px_2px_rgba(0,0,0,0.3)]">
+                    Ctrl+Shift+Enter
+                  </span>
+                )}
+                Add Another
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => savePanel(false)}
+              className="relative w-[76px] h-[24px] border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e5f1fb] hover:to-[#cce4f7] hover:border-[#0078d7] text-[11px] text-[#111] cursor-pointer"
+            >
+              {showModalShortcuts && (
+                <span className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 z-40 whitespace-nowrap rounded-[2px] border border-[#8c8c00] bg-[#ffff66] px-1 py-[0.5px] text-[10px] font-bold leading-tight text-[#111] shadow-[1px_1px_2px_rgba(0,0,0,0.3)]">
+                  Ctrl+Enter
+                </span>
+              )}
+              {editingPanel ? 'Save' : 'Add'}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="relative w-[76px] h-[24px] border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e8e8e8] hover:to-[#cecece] text-[11px] text-[#111] cursor-pointer"
+            >
+              {showModalShortcuts && (
+                <span className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 z-40 whitespace-nowrap rounded-[2px] border border-[#8c8c00] bg-[#ffff66] px-1 py-[0.5px] text-[10px] font-bold leading-tight text-[#111] shadow-[1px_1px_2px_rgba(0,0,0,0.3)]">
+                  Esc
+                </span>
+              )}
+              Cancel
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Panel Advanced Details Modal (Matches Original MaxCut) */}
+      {showAdvanced && (
+        <div
+          className="fixed inset-0 z-[65] flex items-center justify-center bg-black/25 select-none"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              setShowAdvanced(false);
+            }
+          }}
+        >
+          <div className="w-[clamp(560px,55vw,820px)] max-w-[94vw] max-h-[90vh] rounded-[4px] border border-[#707070] bg-[#f0f0f0] shadow-[0_10px_32px_rgba(0,0,0,0.38)] flex flex-col overflow-hidden text-[11px] text-[#111]">
+            {/* Title Bar */}
+            <div className="flex items-center justify-between bg-white px-2.5 py-1 border-b border-[#dcdcdc] shrink-0">
+              <div className="flex items-center gap-1.5">
+                <span className="inline-block w-2.5 h-3.5 rounded-[2px] bg-[#111]" />
+                <span className="text-[11px] text-[#222]">Panel</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAdvanced(false)}
+                className="px-2 py-0.5 text-[#444] hover:bg-[#e81123] hover:text-white transition cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Banner */}
+            <div className="bg-gradient-to-b from-[#e4e4e4] to-[#d3d3d3] px-4 py-2.5 border-b border-[#bebebe] shrink-0">
+              <h2 className="text-[20px] font-normal text-[#111] leading-tight">
+                Panel Advanced Details
+              </h2>
+            </div>
+
+            {/* Body */}
+            <div
+              className="p-4 space-y-2.5 overflow-visible"
+              onClick={() => {
+                setAdvRotationOpen(false);
+                setAdvEdgingOpen(false);
+              }}
+            >
+              <div className="grid grid-cols-12 items-center gap-3">
+                <label className="col-span-3 text-right text-[#111] whitespace-nowrap">
+                  Optimizer Panel Rotation
+                </label>
+                <div className="col-span-9 relative" onClick={(e) => e.stopPropagation()}>
+                  {(() => {
+                    const rotOptions: Array<{
+                      value: PanelRotationMode;
+                      title: string;
+                      desc: string;
+                      icon: string;
+                    }> = [
+                      {
+                        value: 'never_rotate',
+                        title: 'Never Rotate',
+                        desc: 'The length of the panel follows the length of the sheet material',
+                        icon: '/icons/maxcut/combopiecenorotate.png',
+                      },
+                      {
+                        value: 'always_allow',
+                        title: 'Always Allow Rotation',
+                        desc: 'Rotation of the panel is allowed, regardless of the grain direction of the sheet material',
+                        icon: '/icons/maxcut/combopiecerotateregardlessofgrain.png',
+                      },
+                      {
+                        value: 'allow_when_no_grain',
+                        title: 'Allow Rotation When Sheet Has No Grain',
+                        desc: 'Rotation is allowed only if the sheet material has no grain direction',
+                        icon: '/icons/maxcut/combopiecerotateifnograin.png',
+                      },
+                      {
+                        value: 'force_rotated',
+                        title: 'Force (Always Rotated)',
+                        desc: 'The length of the panel follows the width of the sheet material',
+                        icon: '/icons/maxcut/combopiecefixedorientationwidthlength.png',
+                      },
+                    ];
+                    const selectedRot =
+                      rotOptions.find((o) => o.value === rotationMode) ?? rotOptions[2];
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAdvEdgingOpen(false);
+                            setAdvRotationOpen((v) => !v);
+                          }}
+                          className={`w-full h-[22px] px-1.5 border text-left text-[11px] text-[#111] flex items-center justify-between cursor-pointer ${
+                            advRotationOpen
+                              ? 'bg-gradient-to-b from-[#ffd385] to-[#f2952c] border-[#c47a1c]'
+                              : 'bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] border-[#7a7a7a] hover:border-[#0078d7]'
+                          }`}
+                        >
+                          <span className="truncate">{selectedRot.title}</span>
+                          <span className="text-[9px] ml-2 shrink-0">▾</span>
+                        </button>
+                        {advRotationOpen && (
+                          <div className="absolute left-0 right-0 top-full z-50 bg-white border border-[#8e8f8f] shadow-lg">
+                            {rotOptions.map((opt) => {
+                              const isSel = opt.value === rotationMode;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  onClick={() => {
+                                    setRotationMode(opt.value);
+                                    if (opt.value === 'always_allow') setGrain('none');
+                                    else if (opt.value === 'force_rotated') setGrain('width');
+                                    else setGrain('length');
+                                    setAdvRotationOpen(false);
+                                  }}
+                                  className={`w-full flex items-center gap-3 px-2.5 py-2 text-left cursor-pointer border-b border-[#efefef] last:border-b-0 ${
+                                    isSel ? 'bg-[#fff7b2]' : 'bg-white hover:bg-[#fff7b2]'
+                                  }`}
+                                >
+                                  <img
+                                    src={opt.icon}
+                                    alt=""
+                                    className="w-[44px] h-[34px] object-contain shrink-0"
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="text-[12px] text-[#111] leading-tight">
+                                      {opt.title}
+                                    </div>
+                                    <div className="text-[10.5px] text-[#444] leading-snug mt-0.5">
+                                      {opt.desc}
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-12 items-center gap-3">
+                <label className="col-span-3 text-right text-[#111] whitespace-nowrap">
+                  Panel Edging Thickness
+                </label>
+                <div className="col-span-9 relative" onClick={(e) => e.stopPropagation()}>
+                  {(() => {
+                    const effectiveEdging: 'include' | 'exclude' =
+                      includeEdgingOverride === 'default'
+                        ? settings.panelDefaults?.panelEdgingThickness === 'Include Edging Thickness'
+                          ? 'include'
+                          : 'exclude'
+                        : includeEdgingOverride;
+                    const edgingOptions: Array<{
+                      value: 'include' | 'exclude';
+                      label: string;
+                      icon: string;
+                    }> = [
+                      {
+                        value: 'include',
+                        label: 'Include Edging Thickness',
+                        icon: '/icons/maxcut/comboedgingincluded.png',
+                      },
+                      {
+                        value: 'exclude',
+                        label: 'Exclude Edging Thickness',
+                        icon: '/icons/maxcut/comboedgingexcluded.png',
+                      },
+                    ];
+                    const selectedEdging =
+                      edgingOptions.find((o) => o.value === effectiveEdging) ?? edgingOptions[1];
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAdvRotationOpen(false);
+                            setAdvEdgingOpen((v) => !v);
+                          }}
+                          className={`w-full h-[22px] px-1.5 border text-left text-[11px] text-[#111] flex items-center justify-between cursor-pointer ${
+                            advEdgingOpen
+                              ? 'bg-gradient-to-b from-[#ffd385] to-[#f2952c] border-[#c47a1c]'
+                              : 'bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] border-[#7a7a7a] hover:border-[#0078d7]'
+                          }`}
+                        >
+                          <span className="truncate">{selectedEdging.label}</span>
+                          <span className="text-[9px] ml-2 shrink-0">▾</span>
+                        </button>
+                        {advEdgingOpen && (
+                          <div className="absolute left-0 right-0 top-full z-50 bg-white border border-[#8e8f8f] shadow-lg">
+                            {edgingOptions.map((opt) => {
+                              const isSel = opt.value === effectiveEdging;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  onClick={() => {
+                                    setIncludeEdgingOverride(opt.value);
+                                    setAdvEdgingOpen(false);
+                                  }}
+                                  className={`w-full flex items-center gap-3 px-3 py-2.5 text-left cursor-pointer border-b border-[#efefef] last:border-b-0 ${
+                                    isSel ? 'bg-[#fff7b2]' : 'bg-white hover:bg-[#fff7b2]'
+                                  }`}
+                                >
+                                  <img
+                                    src={opt.icon}
+                                    alt=""
+                                    className="w-[48px] h-[38px] object-contain shrink-0"
+                                  />
+                                  <span className="text-[12px] text-[#111]">{opt.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-12 items-center gap-3">
+                <div className="col-span-3" />
+                <div className="col-span-9">
+                  <button
+                    type="button"
+                    onClick={() => setShowPanelDefaultsModal(true)}
+                    className="w-full h-[23px] border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e8e8e8] hover:to-[#cecece] text-[11px] text-[#111] cursor-pointer"
+                  >
+                    Set default panel settings
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-12 items-center gap-3">
+                <label className="col-span-3 text-right text-[#111]">Note 1</label>
+                <div className="col-span-9">
+                  <input
+                    type="text"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    className="w-full h-[22px] border border-[#7a7a7a] bg-white px-1.5 text-[11px] text-[#111] focus:border-[#0078d7] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-12 items-center gap-3">
+                <label className="col-span-3 text-right text-[#111]">Note 2</label>
+                <div className="col-span-9">
+                  <input
+                    type="text"
+                    value={note2}
+                    onChange={(e) => setNote2(e.target.value)}
+                    className="w-full h-[22px] border border-[#7a7a7a] bg-white px-1.5 text-[11px] text-[#111] focus:border-[#0078d7] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-12 items-center gap-3">
+                <label className="col-span-3 text-right text-[#111]">Note 3</label>
+                <div className="col-span-9">
+                  <input
+                    type="text"
+                    value={note3}
+                    onChange={(e) => setNote3(e.target.value)}
+                    className="w-full h-[22px] border border-[#7a7a7a] bg-white px-1.5 text-[11px] text-[#111] focus:border-[#0078d7] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-12 items-center gap-3">
+                <label className="col-span-3 text-right text-[#111]">Note 4</label>
+                <div className="col-span-9">
+                  <input
+                    type="text"
+                    value={note4}
+                    onChange={(e) => setNote4(e.target.value)}
+                    className="w-full h-[22px] border border-[#7a7a7a] bg-white px-1.5 text-[11px] text-[#111] focus:border-[#0078d7] focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="px-4 py-2.5 flex justify-end bg-[#f0f0f0] shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowAdvanced(false)}
+                className="w-[76px] h-[24px] border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e8e8e8] hover:to-[#cecece] text-[11px] text-[#111] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Panel Material Tags Modal (Matches Original MaxCut) */}
+      {showTagsModal && (
+        <div
+          className="fixed inset-0 z-[65] flex items-center justify-center bg-black/25 select-none"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              setShowTagsModal(false);
+            }
+          }}
+        >
+          <div className="w-[clamp(560px,55vw,820px)] h-[clamp(380px,62vh,540px)] max-w-[94vw] max-h-[90vh] rounded-[4px] border border-[#707070] bg-[#f0f0f0] shadow-[0_10px_32px_rgba(0,0,0,0.38)] flex flex-col overflow-hidden text-[11px] text-[#111]">
+            <div className="flex items-center justify-between bg-white px-2.5 py-1 border-b border-[#dcdcdc] shrink-0">
+              <div className="flex items-center gap-1.5">
+                <span className="inline-block w-2.5 h-3.5 rounded-[2px] bg-[#111]" />
+                <span className="text-[11px] text-[#222]">Panel Material Tags</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTagsModal(false)}
+                className="px-2 py-0.5 text-[#444] hover:bg-[#e81123] hover:text-white transition cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="bg-gradient-to-b from-[#e4e4e4] to-[#d3d3d3] px-4 py-2.5 border-b border-[#bebebe] shrink-0">
+              <h2 className="text-[20px] font-normal text-[#111] leading-tight">
+                Panel Material Tags
+              </h2>
+            </div>
+
+            <div className="flex-1 p-4 space-y-2.5 overflow-y-auto">
+              <div className="grid grid-cols-12 items-center gap-3">
+                <label className="col-span-3 text-right text-[#111] whitespace-nowrap">
+                  Material Tag
+                </label>
+                <div className="col-span-9 flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    autoFocus
+                    value={materialTag}
+                    onChange={(e) => setMaterialTag(e.target.value)}
+                    className="flex-1 h-[22px] border border-[#0078d7] bg-white px-1.5 text-[11px] text-[#111] focus:outline-none"
+                  />
+                  <span
+                    title="Material tag allows you to swap materials across a job or library item using tag names."
+                    className="text-[14px] font-bold text-[#3b82f6] cursor-help shrink-0 select-none leading-none"
+                  >
+                    ?
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-12 items-center gap-3">
+                <label className="col-span-3 text-right text-[#111] whitespace-nowrap">
+                  Edging Length 1 Tag
+                </label>
+                <div className="col-span-9 flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={edgingLength1Tag}
+                    onChange={(e) => setEdgingLength1Tag(e.target.value)}
+                    className="flex-1 h-[22px] border border-[#7a7a7a] bg-white px-1.5 text-[11px] text-[#111] focus:border-[#0078d7] focus:outline-none"
+                  />
+                  <span className="w-[10px] shrink-0" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-12 items-center gap-3">
+                <label className="col-span-3 text-right text-[#111] whitespace-nowrap">
+                  Edging Length 2 Tag
+                </label>
+                <div className="col-span-9 flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={edgingLength2Tag}
+                    onChange={(e) => setEdgingLength2Tag(e.target.value)}
+                    className="flex-1 h-[22px] border border-[#7a7a7a] bg-white px-1.5 text-[11px] text-[#111] focus:border-[#0078d7] focus:outline-none"
+                  />
+                  <span className="w-[10px] shrink-0" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-12 items-center gap-3">
+                <label className="col-span-3 text-right text-[#111] whitespace-nowrap">
+                  Edging Width 1 Tag
+                </label>
+                <div className="col-span-9 flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={edgingWidth1Tag}
+                    onChange={(e) => setEdgingWidth1Tag(e.target.value)}
+                    className="flex-1 h-[22px] border border-[#7a7a7a] bg-white px-1.5 text-[11px] text-[#111] focus:border-[#0078d7] focus:outline-none"
+                  />
+                  <span className="w-[10px] shrink-0" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-12 items-center gap-3">
+                <label className="col-span-3 text-right text-[#111] whitespace-nowrap">
+                  Edging Width 2 Tag
+                </label>
+                <div className="col-span-9 flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={edgingWidth2Tag}
+                    onChange={(e) => setEdgingWidth2Tag(e.target.value)}
+                    className="flex-1 h-[22px] border border-[#7a7a7a] bg-white px-1.5 text-[11px] text-[#111] focus:border-[#0078d7] focus:outline-none"
+                  />
+                  <span className="w-[10px] shrink-0" />
+                </div>
+              </div>
+            </div>
+
+            <div className="px-4 py-2.5 flex justify-end bg-[#f0f0f0] shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowTagsModal(false)}
+                className="w-[76px] h-[24px] border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e8e8e8] hover:to-[#cecece] text-[11px] text-[#111] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Material Selector Popup Window (Matches Screenshot 1 & Screenshot 2!) */}
+      <MaterialSelectorModal
+        target={selectorTarget}
+        currentSelectedId={
+          selectorTarget?.type === 'sheet'
+            ? materialId
+            : selectorTarget?.type === 'edging' && selectorTarget.context === 'Edged All Round'
+            ? edging.length1 || edging.length2 || edging.width1 || edging.width2 || ''
+            : selectorTarget?.type === 'edging' && selectorTarget.edgeKey
+            ? edging[selectorTarget.edgeKey] || ''
+            : ''
+        }
+        onSelect={(selected) => {
+          if (!selectorTarget) return;
+          if (selectorTarget.type === 'sheet') {
+            setMaterialId(selected);
+          } else if (selectorTarget.context === 'Edged All Round') {
+            const val = selected || undefined;
+            setEdging({
+              length1: val,
+              length2: val,
+              width1: val,
+              width2: val,
+            });
+          } else if (selectorTarget.edgeKey) {
+            const key = selectorTarget.edgeKey;
+            setEdging((prev) => ({
+              ...prev,
+              [key]: selected || undefined,
+            }));
+          }
+        }}
+        onClose={() => setSelectorTarget(null)}
+        onOpenMaterialsManager={(tab) => onOpenMaterialsManager(tab)}
+      />
+
+      {/* Panel Defaults Popup Modal */}
+      <PanelDefaultsModal
+        isOpen={showPanelDefaultsModal}
+        onClose={() => setShowPanelDefaultsModal(false)}
+      />
+
+      {/* Visual Grooves & Holes Machining Editor */}
+      <GroovesHolesModal
+        isOpen={groovesHolesOpen}
+        initialTab={groovesHolesTab}
+        panelLength={lengthInches || 24}
+        panelWidth={widthInches || 16}
+        unit={unit}
+        grooves={groovesList}
+        holes={holesList}
+        onSave={(nextGrooves, nextHoles) => {
+          setGroovesList(nextGrooves);
+          setHolesList(nextHoles);
+          setShowGrooving(nextGrooves.length > 0);
+          setShowHoles(nextHoles.length > 0);
+        }}
+        onClose={() => setGroovesHolesOpen(false)}
+      />
+    </div>
+  );
+};

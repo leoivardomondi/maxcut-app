@@ -1,0 +1,34 @@
+# Dependencies and build outputs
+/node_modules/
+/dist/
+/release/
+/desktop-bin/dist/
+/desktop-bin/MaxCut.exe
+*.tsbuildinfo
+
+# Local jobs, reports, screenshots, and machine-specific helpers
+/artifacts/
+/output/
+/current-screenshot.png
+/capture.ps1
+/create-shortcut.ps1
+/Launch-MaxCut.vbs
+/scripts/audit-original-pdf.py
+/scripts/create-layout-audit.py
+*.mc3
+*.mcpack
+*.mcbackup.json
+*.log
+
+# Local configuration and signing material
+/.agents/
+/.codex/
+/.aws/
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.pem
+*.key
+update-channel.json

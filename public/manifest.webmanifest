@@ -1,0 +1,9 @@
+{
+  "name": "MaxCut Business Edition 2.9.6.8",
+  "short_name": "MaxCut",
+  "description": "MaxCut Business Edition Sheet & Panel Cutlist Optimizer Desktop Application",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f0f0f0",
+  "theme_color": "#ffffff"
+}

@@ -1,0 +1,1454 @@
+{
+  "materials": [
+    {
+      "id": "bc9129ab-c7a0-45b2-8281-aef44e99e76c",
+      "name": "Dark Grey Particle 18mm",
+      "code": "DARK GREY ",
+      "length": 96.06299212598425,
+      "width": 48.031496062992126,
+      "thickness": 0.7086614173228347,
+      "hasGrain": false,
+      "kerf": 0.1377952755905512,
+      "trimTop": 0.15748031496062992,
+      "trimBottom": 0.15748031496062992,
+      "trimLeft": 0.15748031496062992,
+      "trimRight": 0.15748031496062992,
+      "costPerSheet": 0,
+      "color": "#b84a00"
+    },
+    {
+      "id": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "name": "Summer Oak MDF 18mm",
+      "code": "SUMMER OAK",
+      "length": 96.06299212598425,
+      "width": 48.031496062992126,
+      "thickness": 0.7086614173228347,
+      "hasGrain": true,
+      "kerf": 0.1377952755905512,
+      "trimTop": 0.15748031496062992,
+      "trimBottom": 0.15748031496062992,
+      "trimLeft": 0.15748031496062992,
+      "trimRight": 0.15748031496062992,
+      "costPerSheet": 0,
+      "color": "#b84a00"
+    },
+    {
+      "id": "99457d43-548b-4e4f-adcd-ec341744325e",
+      "name": "Moonlight 18mm",
+      "code": "MOONLIGHT ",
+      "length": 96.06299212598425,
+      "width": 48.031496062992126,
+      "thickness": 0.7086614173228347,
+      "hasGrain": true,
+      "kerf": 0.1377952755905512,
+      "trimTop": 0.15748031496062992,
+      "trimBottom": 0.15748031496062992,
+      "trimLeft": 0.15748031496062992,
+      "trimRight": 0.15748031496062992,
+      "costPerSheet": 0,
+      "color": "#b84a00"
+    },
+    {
+      "id": "c0748603-0b84-4d00-95c0-3d3b0ca0d8cf",
+      "name": "Backer Summer Oak 3mm",
+      "code": "BACKER SUM",
+      "length": 96.06299212598425,
+      "width": 48.031496062992126,
+      "thickness": 0.7086614173228347,
+      "hasGrain": true,
+      "kerf": 0.1377952755905512,
+      "trimTop": 0.15748031496062992,
+      "trimBottom": 0.15748031496062992,
+      "trimLeft": 0.15748031496062992,
+      "trimRight": 0.15748031496062992,
+      "costPerSheet": 0,
+      "color": "#b84a00"
+    }
+  ],
+  "edgingMaterials": [
+    {
+      "id": "95ba67c3-a4de-47db-acc9-76d86a642104",
+      "name": "Dark grey 1mm",
+      "thickness": 0.03937007874015748,
+      "costPerFoot": 0,
+      "wastagePercent": 0,
+      "color": "#ffffff"
+    },
+    {
+      "id": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+      "name": "Monument Oak 1mm",
+      "thickness": 0.03937007874015748,
+      "costPerFoot": 0,
+      "wastagePercent": 0,
+      "color": "#ffffff"
+    },
+    {
+      "id": "ee126c20-14fa-4992-a5c6-fd266d3c5d21",
+      "name": "Zalzach 1mm",
+      "thickness": 0.03937007874015748,
+      "costPerFoot": 0,
+      "wastagePercent": 0,
+      "color": "#ffffff"
+    }
+  ],
+  "panels": [
+    {
+      "id": "panel-xml-1796833244428-0",
+      "materialId": "bc9129ab-c7a0-45b2-8281-aef44e99e76c",
+      "length": 94.48818897637796,
+      "width": 47.24409448818898,
+      "quantity": 2,
+      "grain": "none",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "95ba67c3-a4de-47db-acc9-76d86a642104",
+        "length2": "95ba67c3-a4de-47db-acc9-76d86a642104",
+        "width1": "95ba67c3-a4de-47db-acc9-76d86a642104",
+        "width2": "95ba67c3-a4de-47db-acc9-76d86a642104"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244429-1",
+      "materialId": "bc9129ab-c7a0-45b2-8281-aef44e99e76c",
+      "length": 94.48818897637796,
+      "width": 7.874015748031496,
+      "quantity": 4,
+      "grain": "none",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "95ba67c3-a4de-47db-acc9-76d86a642104",
+        "length2": "95ba67c3-a4de-47db-acc9-76d86a642104",
+        "width1": "95ba67c3-a4de-47db-acc9-76d86a642104",
+        "width2": "95ba67c3-a4de-47db-acc9-76d86a642104"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244429-2",
+      "materialId": "bc9129ab-c7a0-45b2-8281-aef44e99e76c",
+      "length": 7.874015748031496,
+      "width": 7.165354330708662,
+      "quantity": 6,
+      "grain": "none",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "95ba67c3-a4de-47db-acc9-76d86a642104",
+        "length2": "95ba67c3-a4de-47db-acc9-76d86a642104",
+        "width1": "95ba67c3-a4de-47db-acc9-76d86a642104",
+        "width2": "95ba67c3-a4de-47db-acc9-76d86a642104"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244429-3",
+      "materialId": "bc9129ab-c7a0-45b2-8281-aef44e99e76c",
+      "length": 10.748031496062993,
+      "width": 7.165354330708662,
+      "quantity": 9,
+      "grain": "none",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "95ba67c3-a4de-47db-acc9-76d86a642104",
+        "length2": "95ba67c3-a4de-47db-acc9-76d86a642104",
+        "width1": "95ba67c3-a4de-47db-acc9-76d86a642104",
+        "width2": "95ba67c3-a4de-47db-acc9-76d86a642104"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244429-4",
+      "materialId": "bc9129ab-c7a0-45b2-8281-aef44e99e76c",
+      "length": 78.74015748031496,
+      "width": 7.874015748031496,
+      "quantity": 4,
+      "grain": "none",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "95ba67c3-a4de-47db-acc9-76d86a642104",
+        "length2": "95ba67c3-a4de-47db-acc9-76d86a642104",
+        "width1": "95ba67c3-a4de-47db-acc9-76d86a642104",
+        "width2": "95ba67c3-a4de-47db-acc9-76d86a642104"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244429-5",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 90.55118110236221,
+      "width": 11.811023622047244,
+      "quantity": 3,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244430-6",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 45.82677165354331,
+      "width": 10.94488188976378,
+      "quantity": 10,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244430-7",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 90.55118110236221,
+      "width": 22.83464566929134,
+      "quantity": 3,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "length2": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244430-8",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 19.68503937007874,
+      "width": 23.62204724409449,
+      "quantity": 1,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "length2": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244430-9",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 29.52755905511811,
+      "width": 22.83464566929134,
+      "quantity": 2,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "length2": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244430-10",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 74.80314960629921,
+      "width": 11.811023622047244,
+      "quantity": 3,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "length2": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244431-11",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 16.299212598425196,
+      "width": 10.94488188976378,
+      "quantity": 7,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244431-12",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 74.80314960629921,
+      "width": 29.52755905511811,
+      "quantity": 1,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "length2": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244431-13",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 74.80314960629921,
+      "width": 3.937007874015748,
+      "quantity": 4,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244431-14",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 22.83464566929134,
+      "width": 16.299212598425196,
+      "quantity": 2,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "width2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244431-15",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 16.299212598425196,
+      "width": 3.937007874015748,
+      "quantity": 2,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "length2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244431-16",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 13.858267716535433,
+      "width": 5.905511811023622,
+      "quantity": 6,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244432-17",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 19.68503937007874,
+      "width": 5.905511811023622,
+      "quantity": 6,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244432-18",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 13.858267716535433,
+      "width": 18.26771653543307,
+      "quantity": 3,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {},
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244432-19",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 9.68503937007874,
+      "width": 17.598425196850396,
+      "quantity": 3,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "length2": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244432-20",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 25.669291338582678,
+      "width": 5.118110236220473,
+      "quantity": 2,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244432-21",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 19.68503937007874,
+      "width": 5.118110236220473,
+      "quantity": 2,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244432-22",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 25.669291338582678,
+      "width": 18.26771653543307,
+      "quantity": 1,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244432-23",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 28.11023622047244,
+      "width": 5.905511811023622,
+      "quantity": 1,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244433-24",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 74.80314960629921,
+      "width": 3.937007874015748,
+      "quantity": 6,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "length2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244433-25",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 86.61417322834646,
+      "width": 24.803149606299215,
+      "quantity": 6,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244433-26",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 24.803149606299215,
+      "width": 19.68503937007874,
+      "quantity": 6,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244433-27",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 28.070866141732285,
+      "width": 23.937007874015748,
+      "quantity": 22,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244433-28",
+      "materialId": "99457d43-548b-4e4f-adcd-ec341744325e",
+      "length": 86.61417322834646,
+      "width": 14.645669291338583,
+      "quantity": 4,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "ee126c20-14fa-4992-a5c6-fd266d3c5d21",
+        "length2": "ee126c20-14fa-4992-a5c6-fd266d3c5d21",
+        "width1": "ee126c20-14fa-4992-a5c6-fd266d3c5d21",
+        "width2": "ee126c20-14fa-4992-a5c6-fd266d3c5d21"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244433-29",
+      "materialId": "99457d43-548b-4e4f-adcd-ec341744325e",
+      "length": 19.68503937007874,
+      "width": 14.645669291338583,
+      "quantity": 4,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "ee126c20-14fa-4992-a5c6-fd266d3c5d21",
+        "length2": "ee126c20-14fa-4992-a5c6-fd266d3c5d21",
+        "width1": "ee126c20-14fa-4992-a5c6-fd266d3c5d21",
+        "width2": "ee126c20-14fa-4992-a5c6-fd266d3c5d21"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244433-30",
+      "materialId": "99457d43-548b-4e4f-adcd-ec341744325e",
+      "length": 43.188976377952756,
+      "width": 14.645669291338583,
+      "quantity": 4,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "ee126c20-14fa-4992-a5c6-fd266d3c5d21",
+        "length2": "ee126c20-14fa-4992-a5c6-fd266d3c5d21",
+        "width1": "ee126c20-14fa-4992-a5c6-fd266d3c5d21",
+        "width2": "ee126c20-14fa-4992-a5c6-fd266d3c5d21"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244434-31",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 90.55118110236221,
+      "width": 13.779527559055119,
+      "quantity": 3,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "length2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244434-32",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 30.07874015748032,
+      "width": 12.913385826771654,
+      "quantity": 10,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "length2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244434-33",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 94.48818897637796,
+      "width": 3.937007874015748,
+      "quantity": 8,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "length2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244434-34",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 30.07874015748032,
+      "width": 1.968503937007874,
+      "quantity": 10,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244434-35",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 13.779527559055119,
+      "width": 11.811023622047244,
+      "quantity": 10,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "length2": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244434-36",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 35.98425196850394,
+      "width": 22.83464566929134,
+      "quantity": 6,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244434-37",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 35.98425196850394,
+      "width": 21.968503937007874,
+      "quantity": 9,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244434-38",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 90.55118110236221,
+      "width": 22.83464566929134,
+      "quantity": 6,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244435-39",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 22.04724409448819,
+      "width": 19.68503937007874,
+      "quantity": 6,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244435-40",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 33.54330708661418,
+      "width": 5.905511811023622,
+      "quantity": 9,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244435-41",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 19.68503937007874,
+      "width": 5.905511811023622,
+      "quantity": 9,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244435-42",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 33.54330708661418,
+      "width": 18.26771653543307,
+      "quantity": 9,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {},
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244435-43",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 35.98425196850394,
+      "width": 3.937007874015748,
+      "quantity": 12,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244435-44",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 19.488188976377955,
+      "width": 18.582677165354333,
+      "quantity": 6,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "length2": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244435-45",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 7.716535433070867,
+      "width": 35.59055118110236,
+      "quantity": 9,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "length2": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244435-46",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 35.98425196850394,
+      "width": 22.83464566929134,
+      "quantity": 6,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244435-47",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 35.98425196850394,
+      "width": 21.968503937007874,
+      "quantity": 6,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244436-48",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 90.55118110236221,
+      "width": 22.83464566929134,
+      "quantity": 6,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244436-49",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 22.04724409448819,
+      "width": 19.68503937007874,
+      "quantity": 6,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244436-50",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 89.13385826771653,
+      "width": 21.968503937007874,
+      "quantity": 3,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244436-51",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 21.968503937007874,
+      "width": 17.637795275590552,
+      "quantity": 15,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244436-52",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 35.98425196850394,
+      "width": 3.937007874015748,
+      "quantity": 9,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244436-53",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 19.488188976377955,
+      "width": 18.582677165354333,
+      "quantity": 6,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "length2": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244436-54",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 35.98425196850394,
+      "width": 22.83464566929134,
+      "quantity": 4,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244436-55",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 35.98425196850394,
+      "width": 21.968503937007874,
+      "quantity": 4,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244436-56",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 90.55118110236221,
+      "width": 22.83464566929134,
+      "quantity": 4,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244437-57",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 89.13385826771653,
+      "width": 21.968503937007874,
+      "quantity": 2,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244437-58",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 19.488188976377955,
+      "width": 16.811023622047244,
+      "quantity": 4,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "length2": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244437-59",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 35.98425196850394,
+      "width": 3.937007874015748,
+      "quantity": 8,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244437-60",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 45.82677165354331,
+      "width": 3.937007874015748,
+      "quantity": 4,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "length2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244437-61",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 45.82677165354331,
+      "width": 22.83464566929134,
+      "quantity": 2,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244437-62",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 22.83464566929134,
+      "width": 5.905511811023622,
+      "quantity": 2,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244437-63",
+      "materialId": "14a781b8-258d-46f7-acd4-19956285b11c",
+      "length": 90.55118110236221,
+      "width": 23.62204724409449,
+      "quantity": 1,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {
+        "length1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "length2": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width1": "edbb6e64-945c-4653-bddb-a7cc95174df0",
+        "width2": "edbb6e64-945c-4653-bddb-a7cc95174df0"
+      },
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244437-64",
+      "materialId": "c0748603-0b84-4d00-95c0-3d3b0ca0d8cf",
+      "length": 90.55118110236221,
+      "width": 37.795275590551185,
+      "quantity": 8,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {},
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244438-65",
+      "materialId": "c0748603-0b84-4d00-95c0-3d3b0ca0d8cf",
+      "length": 90.55118110236221,
+      "width": 17.480314960629922,
+      "quantity": 2,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {},
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244438-66",
+      "materialId": "c0748603-0b84-4d00-95c0-3d3b0ca0d8cf",
+      "length": 70.86614173228347,
+      "width": 19.68503937007874,
+      "quantity": 1,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {},
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244438-67",
+      "materialId": "c0748603-0b84-4d00-95c0-3d3b0ca0d8cf",
+      "length": 36.61417322834646,
+      "width": 19.68503937007874,
+      "quantity": 8,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {},
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244438-68",
+      "materialId": "c0748603-0b84-4d00-95c0-3d3b0ca0d8cf",
+      "length": 90.55118110236221,
+      "width": 30.866141732283467,
+      "quantity": 1,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {},
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244438-69",
+      "materialId": "c0748603-0b84-4d00-95c0-3d3b0ca0d8cf",
+      "length": 94.48818897637796,
+      "width": 15.118110236220474,
+      "quantity": 1,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {},
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    },
+    {
+      "id": "panel-xml-1796833244438-70",
+      "materialId": "c0748603-0b84-4d00-95c0-3d3b0ca0d8cf",
+      "length": 90.55118110236221,
+      "width": 46.61417322834646,
+      "quantity": 1,
+      "grain": "length",
+      "rotationMode": "allow_when_no_grain",
+      "enabled": true,
+      "includeEdgingThicknessOverride": "exclude",
+      "edging": {},
+      "longExpansion": 0,
+      "shortExpansion": 0,
+      "name": "",
+      "groupTag": ""
+    }
+  ],
+  "settings": {
+    "engine": "legacy",
+    "mode": "normal",
+    "optimizationSeed": 2072093337,
+    "subtractEdgingFromCutSize": true,
+    "multiStageLevels": 2,
+    "layoutGrouping": {
+      "size": true,
+      "grooving": true,
+      "holes": true,
+      "edging": true,
+      "labeling": true
+    },
+    "wastagePlacement": "maximize",
+    "minReusableOffcutDimension": 6,
+    "costingMethod": "full_sheets",
+    "costPerCut": 0,
+    "edgingChargePerFoot": 0,
+    "markupPercent": 0,
+    "taxPercent": 16,
+    "currencySymbol": "Ksh",
+    "projectTitle": "375-panel benchmark",
+    "customerName": ""
+  }
+}
