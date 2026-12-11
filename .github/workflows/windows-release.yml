@@ -100,8 +100,10 @@ jobs:
           $installer = Join-Path release $file
           $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $file" | Set-Content -LiteralPath (Join-Path release "$file.sha256") -Encoding ascii
-          if ((Get-Item -LiteralPath $installer).VersionInfo.FileVersion -ne $env:RELEASE_VERSION) {
-            throw 'Installer version does not match the release.'
+          $fileInfo = (Get-Item -LiteralPath $installer).VersionInfo
+          $actual = [version]::new($fileInfo.FileMajorPart, $fileInfo.FileMinorPart, $fileInfo.FileBuildPart, $fileInfo.FilePrivatePart)
+          if ($actual -ne [version]$env:RELEASE_VERSION) {
+            throw "Installer version $actual does not match release $env:RELEASE_VERSION."
           }
 
       - name: Publish the GitHub release
