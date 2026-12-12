@@ -278,11 +278,11 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
         const edgingSvg = layoutEdges(p).map(edge => {
           if (!edge.id) return '';
           const vertical = edge.y1 === edge.y2;
-          const x1 = vertical ? edge.y1 + (edge.y1 === p.y ? inset : -inset) : edge.y1 + inset;
-          const x2 = vertical ? x1 : edge.y2 - inset;
-          const y1 = vertical ? edge.x1 + inset : edge.x1 + (edge.x1 === p.x ? inset : -inset);
-          const y2 = vertical ? edge.x2 - inset : y1;
-          return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${esc(lf.printEdgingLineColor || '#000')}" stroke-width="${strokeU * 0.65}" stroke-dasharray="${edgingPattern(edgingPatterns.get(edge.id) ?? 0, strokeU)}"/>`;
+          const x1 = vertical ? edge.y1 + (edge.y1 === p.y ? inset : -inset) : edge.y1;
+          const x2 = vertical ? x1 : edge.y2;
+          const y1 = vertical ? edge.x1 : edge.x1 + (edge.x1 === p.x ? inset : -inset);
+          const y2 = vertical ? edge.x2 : y1;
+          return `<line data-panel-edging="" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${esc(lf.printEdgingLineColor || '#000')}" stroke-width="${strokeU * 0.65}" stroke-dasharray="${edgingPattern(edgingPatterns.get(edge.id) ?? 0, strokeU)}"/>`;
         }).join('');
 
         const annotations = placePanelText({
@@ -307,7 +307,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
           .filter((c) => c.stage > 0)
           .map(
             (c) =>
-              `<line x1="${c.y1}" y1="${c.x1}" x2="${c.y2}" y2="${c.x2}" stroke="${lf.printCutLineColor || '#444'}" stroke-width="${strokeU * 0.8}" stroke-dasharray="${strokeU * 4} ${strokeU * 2}"/>`
+              `<line data-saw-cut="" x1="${c.y1}" y1="${c.x1}" x2="${c.y2}" y2="${c.x2}" stroke="${esc(lf.printCutLineColor || '#444')}" stroke-width="${strokeU * 0.55}" stroke-opacity="0.45"/>`
           )
           .join('')
       : '';
@@ -317,8 +317,8 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
       ${trimRect}
       <text x="${w / 2}" y="${-padTop * 0.24}" text-anchor="middle" font-size="${strokeU * 10.5}" fill="#000">${esc(formatDimension(w, unit, true))}</text>
       <text x="${-padLeft * 0.28}" y="${h / 2}" text-anchor="middle" font-size="${strokeU * 10.5}" fill="#000" transform="rotate(-90 ${-padLeft * 0.28} ${h / 2})">${esc(formatDimension(h, unit, true))}</text>
-      ${partSvgs}
       ${cutSvgs}
+      ${partSvgs}
     </svg>`;
   };
 

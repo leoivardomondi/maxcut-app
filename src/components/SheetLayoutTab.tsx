@@ -737,9 +737,9 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                           return (
                             <line
                               key={key}
-                              x1={Math.min(a.vx, b.vx) + inset}
+                              x1={Math.min(a.vx, b.vx)}
                               y1={yPos}
-                              x2={Math.max(a.vx, b.vx) - inset}
+                              x2={Math.max(a.vx, b.vx)}
                               y2={yPos}
                               stroke={edgeStroke}
                               strokeWidth={edgeWidth}
@@ -753,9 +753,9 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                           <line
                             key={key}
                             x1={xPos}
-                            y1={Math.min(a.vy, b.vy) + inset}
+                            y1={Math.min(a.vy, b.vy)}
                             x2={xPos}
-                            y2={Math.max(a.vy, b.vy) - inset}
+                            y2={Math.max(a.vy, b.vy)}
                             stroke={edgeStroke}
                             strokeWidth={edgeWidth}
                             strokeDasharray={edgeDash}
