@@ -1,27 +1,30 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
   Lock,
+  MoreVertical,
   RefreshCw,
   RotateCw,
   Unlock,
 } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
-import { edgingPattern, layoutEdges } from '../core/layoutEdging';
+import { edgingPattern, jobEdgingPatternMap, layoutEdges, sheetEdgingIds } from '../core/layoutEdging';
 import { PANEL_TEXT_FONT, placePanelText } from '../core/panelTextLayout';
 import { formatDimension } from '../core/units';
-import { EdgingMaterial, PanelItem, PlacedPart } from '../core/types';
+import { PanelItem, PlacedPart } from '../core/types';
 import { SettingsDialogMode } from './MaxCutSettingsDialog';
 import { LayoutComparison } from './LayoutComparison';
+import { LayoutPanelActions } from './LayoutPanelActions';
 import { ShortcutBadge } from './TopToolbar';
 
 interface SheetLayoutTabProps {
   selectedSheetIndex: number;
   onSelectSheetIndex?: (idx: number) => void;
   zoom: number;
+  onZoomChange?: React.Dispatch<React.SetStateAction<number>>;
   showShortcuts?: boolean;
   rotateLayout: boolean;
   flipLayout: boolean;
@@ -48,6 +51,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
   selectedSheetIndex,
   onSelectSheetIndex,
   zoom,
+  onZoomChange,
   showShortcuts = false,
   rotateLayout,
   flipLayout,
@@ -55,6 +59,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
   onGoToPanelInputItem,
   onEditPanel,
   onEditSheetMaterial,
+  onExportLayouts,
   onOpenAddPanel,
 }) => {
   const {
@@ -62,6 +67,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
     materials,
     edgingMaterials,
     panels,
+    setPanels,
     settings,
     setSettings,
     optimizationResult,
@@ -70,6 +76,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
   } = useProjectStore();
 
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
+  const [panelMenu, setPanelMenu] = useState<{ anchor: HTMLButtonElement; sheet: number; instanceId: string } | null>(null);
   const [showCutSteps, setShowCutSteps] = useState(false);
   const [showOffcuts, setShowOffcuts] = useState(false);
   const [showComparison, setShowComparison] = useState(false);
@@ -85,10 +92,26 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
   } | null>(null);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
 
   const sheets = optimizationResult.sheets;
   const safeIndex = Math.min(Math.max(0, selectedSheetIndex), Math.max(0, sheets.length - 1));
   const activeSheet = sheets[safeIndex] ?? null;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !onZoomChange) return;
+    function zoomWithWheel(event: WheelEvent) {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      if (!event.deltaY) return;
+      setPanelMenu(null);
+      onZoomChange?.(value => Math.max(0.5, Math.min(2.2,
+        +(value - Math.sign(event.deltaY) * 0.15).toFixed(2))));
+    }
+    canvas.addEventListener('wheel', zoomWithWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', zoomWithWheel);
+  }, [activeSheet, onZoomChange]);
 
   const lf = settings.lineFillSettings!;
   const fs = settings.fontSettings!;
@@ -114,17 +137,12 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
     return activeSheet.cuts.reduce((sum, c) => sum + Math.hypot(c.x2 - c.x1, c.y2 - c.y1), 0);
   }, [activeSheet]);
 
-  const usedEdgingOnSheet = useMemo<EdgingMaterial[]>(() => {
+  const edgingPatterns = useMemo(() => jobEdgingPatternMap(sheets, edgingMaterials), [sheets, edgingMaterials]);
+  const usedEdgingOnSheet = useMemo(() => {
     if (!activeSheet) return [];
-    const ids = new Set<string>();
-    for (const p of activeSheet.parts) {
-      if (p.edging.length1) ids.add(p.edging.length1);
-      if (p.edging.length2) ids.add(p.edging.length2);
-      if (p.edging.width1) ids.add(p.edging.width1);
-      if (p.edging.width2) ids.add(p.edging.width2);
-    }
-    return edgingMaterials.filter((e) => ids.has(e.id)).sort((a, b) => a.name.localeCompare(b.name));
-  }, [activeSheet, edgingMaterials]);
+    const ids = sheetEdgingIds(activeSheet.parts).sort((a, b) => (edgingPatterns.get(a) ?? 0) - (edgingPatterns.get(b) ?? 0));
+    return ids.map(id => ({ id, name: edgingMaterials.find(material => material.id === id)?.name ?? id }));
+  }, [activeSheet, edgingMaterials, edgingPatterns]);
 
   const uniqueSheetMaterialCount = useMemo(
     () => new Set(sheets.map((s) => s.materialId)).size,
@@ -396,6 +414,8 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
 
           {/* Radial Studio-Grey Canvas Area */}
           <div
+            ref={canvasRef}
+            data-layout-canvas
             className="flex-1 min-h-0 relative overflow-auto flex"
             style={{
               containerType: 'size',
@@ -449,7 +469,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                   <div className="text-center font-bold text-[12px] text-[#000]">
                     Edging Legend
                   </div>
-                  {usedEdgingOnSheet.map((ed, idx) => (
+                  {usedEdgingOnSheet.map(ed => (
                     <div key={ed.id} className="space-y-1">
                       <div className="text-[#111]">{ed.name}</div>
                       <svg viewBox="0 0 150 6" className="w-full h-[6px]">
@@ -460,7 +480,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                           y2="3"
                           stroke={lf.screenEdgingLineColor || '#111'}
                           strokeWidth="1.2"
-                          strokeDasharray={edgingPattern(idx)}
+                          strokeDasharray={edgingPattern(edgingPatterns.get(ed.id) ?? 0)}
                         />
                       </svg>
                     </div>
@@ -643,6 +663,8 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
               {activeSheet.parts.map((part, idx) => {
                 const { vx, vy, vw, vh } = mapRect(part.x, part.y, part.width, part.height);
                 const isSelected = part.instanceId === selectedInstanceId;
+                const actionSize = Math.min(vw * 0.8, vh * 0.8, strokeUnit * 34);
+                const menuOpen = panelMenu?.sheet === safeIndex && panelMenu.instanceId === part.instanceId;
                 const hDimVal = isPortrait ? part.height : part.width;
                 const vDimVal = isPortrait ? part.width : part.height;
                 const annotations = placePanelText({
@@ -705,7 +727,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                         key: string,
                         edgingId: string,
                       ) => {
-                        const edgeDash = edgingPattern(Math.max(0, usedEdgingOnSheet.findIndex(edge => edge.id === edgingId)), strokeUnit);
+                        const edgeDash = edgingPattern(edgingPatterns.get(edgingId) ?? 0, strokeUnit);
                         const a = mapPoint(sx1, sy1);
                         const b = mapPoint(sx2, sy2);
                         const isHoriz = Math.abs(a.vy - b.vy) < 1e-4;
@@ -824,6 +846,21 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                         {annotation.text}
                       </text>
                     ))}
+                    {isSelected && (
+                      <foreignObject x={vx + vw - actionSize - strokeUnit * 2} y={vy + strokeUnit * 2}
+                        width={actionSize} height={actionSize}>
+                        <button type="button" aria-label="Panel actions" aria-expanded={menuOpen}
+                          title="Panel actions"
+                          className="grid size-full cursor-pointer place-items-center rounded-full border border-sky-300 bg-white/90 text-sky-900 hover:bg-sky-100 focus-visible:outline-2 focus-visible:outline-sky-700"
+                          onPointerDown={event => event.stopPropagation()}
+                          onClick={event => {
+                            event.stopPropagation();
+                            setPanelMenu(menuOpen ? null : { anchor: event.currentTarget, sheet: safeIndex, instanceId: part.instanceId });
+                          }}>
+                          <MoreVertical aria-hidden="true" className="size-4/5" />
+                        </button>
+                      </foreignObject>
+                    )}
                   </g>
                 );
               })}
@@ -894,6 +931,24 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
               )}
             </div>
           </div>
+          {selectedPart && panelMenu?.sheet === safeIndex && panelMenu.instanceId === selectedPart.instanceId && (
+            <LayoutPanelActions
+              anchor={panelMenu.anchor}
+              label={`${selectedPart.name || 'Panel'} · ${formatPartLabel(selectedPart, activeSheet.parts.indexOf(selectedPart))}`}
+              materialName={activeSheet.materialName}
+              panel={selectedSourcePanel}
+              onClose={() => setPanelMenu(null)}
+              onUpdate={changes => {
+                if (!selectedSourcePanel || Object.entries(changes).every(([key, value]) =>
+                  selectedSourcePanel[key as keyof PanelItem] === value)) return;
+                setPanels(items => items.map(panel => panel.id === selectedSourcePanel.id ? { ...panel, ...changes } : panel));
+              }}
+              onGoToInput={onGoToPanelInputItem ? () => onGoToPanelInputItem(selectedPart.panelId) : undefined}
+              onEditPanel={onEditPanel && selectedSourcePanel ? () => onEditPanel(selectedSourcePanel) : undefined}
+              onEditMaterial={onEditSheetMaterial ? () => onEditSheetMaterial(activeSheet.materialId) : undefined}
+              onExport={onExportLayouts}
+            />
+          )}
           {sheets.length > 1 && onSelectSheetIndex && (
             <nav aria-label="Layout navigation" className="pointer-events-none absolute inset-x-[clamp(8px,2vw,30px)] top-[62%] z-30 flex -translate-y-1/2 justify-between">
               {([

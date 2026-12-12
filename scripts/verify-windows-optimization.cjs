@@ -45,7 +45,7 @@ async function main() {
       socket.addEventListener('error', reject, { once: true });
     });
     let nextId = 0;
-    function evaluate(expression) {
+    function request(method, params = {}) {
       const id = ++nextId;
       return new Promise((resolve, reject) => {
         const onMessage = event => {
@@ -54,11 +54,37 @@ async function main() {
           socket.removeEventListener('message', onMessage);
           if (message.error || message.result.exceptionDetails) {
             reject(new Error(JSON.stringify(message.error || message.result.exceptionDetails)));
-          } else resolve(message.result.result.value);
+          } else resolve(message.result);
         };
         socket.addEventListener('message', onMessage);
-        socket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
+        socket.send(JSON.stringify({ id, method, params }));
       });
+    }
+    async function evaluate(expression) {
+      return (await request('Runtime.evaluate', { expression, returnByValue: true })).result.value;
+    }
+    if (process.env.MAXCUT_TEST_ORIGINAL_IMPORT === '1') {
+      const fileMenu = "[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'File')";
+      await wait(() => evaluate(`!!(${fileMenu})`), 'File menu');
+      await evaluate(`(${fileMenu}).click()`);
+      await evaluate(`[...document.querySelectorAll('button')].find(button =>
+        button.querySelector('span')?.textContent.trim() === 'Backup').dispatchEvent(new MouseEvent('mouseover', {bubbles:true}))`);
+      await evaluate(`[...document.querySelectorAll('button')].find(button =>
+        button.textContent.includes('Import from Original MaxCut')).click()`);
+      const modal = "document.querySelector('[data-original-maxcut-import]')";
+      await wait(() => evaluate(`!!${modal}?.querySelector('dl') || !!${modal}?.querySelector('[role=alert]')`), 'original MaxCut preview');
+      assert.equal(await evaluate(`${modal}.querySelector('[role=alert]')?.textContent || ''`), '');
+      const counts = await evaluate(`[...${modal}.querySelectorAll('dd')].map(entry => Number(entry.textContent))`);
+      console.log('Detected original catalog counts (sheets, edging, hardware, labour, customers, library):', counts);
+      assert.ok(counts[0] > 0 && counts[1] > 0 && counts[5] > 0);
+      await evaluate(`[...${modal}.querySelectorAll('button')].find(button => button.textContent === 'Import').click()`);
+      const state = "JSON.parse(sessionStorage.getItem('maxcut_window_project') || '{}')";
+      await wait(() => evaluate(`!${modal} && ${state}.materials?.some(material =>
+        material.name === 'White Example Board' && Math.abs(material.length * 25.4 - 2750) < 0.01 &&
+        Math.abs(material.kerf * 25.4 - 3.5) < 0.01 && Math.abs(material.trimTop * 25.4 - 4) < 0.01)`),
+      'imported original sheet with matching dimensions, kerf and trim');
+      console.log('Verified original MaxCut import writes converted catalog data to the isolated destination profile');
+      return;
     }
     await wait(() => evaluate(`location.origin === 'https://maxcut.local' &&
       JSON.parse(sessionStorage.getItem('maxcut_window_project') || '{}')
@@ -110,6 +136,108 @@ async function main() {
     await wait(() => evaluate(`${nav}?.querySelector('button:first-child').disabled &&
       !${nav}?.querySelector('button:last-child').disabled`), 'first layout after re-optimization');
     console.log('Verified optimization returns from the last layout to the first');
+    const layoutSelect = "document.querySelector('select:has(option[value=\"1\"])')";
+    for (const [material, dash] of [
+      ['Dark Grey Particle', '3 3'], ['Moonlight', '1 1'], ['Summer Oak MDF', '5 2 1 2 1 2'],
+    ]) {
+      await evaluate(`(() => {
+        const select = ${layoutSelect};
+        select.value = [...select.options].find(option => option.textContent.includes(${JSON.stringify(material)})).value;
+        select.dispatchEvent(new Event('change', {bubbles:true}));
+      })()`);
+      const expected = JSON.stringify(dash);
+      await wait(() => evaluate(
+        `document.querySelector('[data-layout-canvas] svg[viewBox="0 0 150 6"] line')
+          ?.getAttribute('stroke-dasharray') === ${expected}`), material + ' edging legend');
+    }
+    await evaluate(`(() => {
+      const select = ${layoutSelect};
+      select.value = '0';
+      select.dispatchEvent(new Event('change', {bubbles:true}));
+    })()`);
+    await wait(() => evaluate(`${nav}?.querySelector('button:first-child').disabled &&
+      !document.querySelector('[data-layout-canvas] svg[viewBox="0 0 150 6"]')`), 'unedged Backer layout');
+    console.log('Verified material-specific edging patterns across all four Smart Class materials');
+
+    await evaluate(`document.querySelector('[data-sheet-diagram] g:has(> rect[fill])')
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+    const trigger = "document.querySelector('button[aria-label=\"Panel actions\"]')";
+    await wait(() => evaluate(`!!${trigger}`), 'selected panel actions button');
+    await evaluate(`${trigger}.click()`);
+    const menu = "document.querySelector('[data-layout-panel-menu]')";
+    assert.equal(await evaluate(`['Go to Panel Input Item', 'Edit Panel', 'Panel Rotation',
+      'Panel Edging Thickness', 'Edit Sheet Material', 'Export Layouts']
+      .every(action => ${menu}?.textContent.includes(action))`), true);
+    await evaluate(`[...${menu}.querySelectorAll('button')]
+      .find(button => button.textContent.trim() === 'Panel Edging Thickness').click()`);
+    assert.equal(await evaluate(`${menu}.textContent.includes('Use job default')`), true);
+    await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true, cancelable:true}))`);
+    await wait(() => evaluate(`!${menu}`), 'panel actions dismissed');
+
+    const diagramWidth = "document.querySelector('[data-sheet-diagram]').getBoundingClientRect().width";
+    const initialWidth = await evaluate(diagramWidth);
+    const wheel = (deltaY, ctrlKey) => evaluate(`document.querySelector('[data-layout-canvas]')
+      .dispatchEvent(new WheelEvent('wheel', {deltaY: ${deltaY}, ctrlKey: ${ctrlKey}, bubbles: true, cancelable: true}))`);
+    assert.equal(await wheel(-100, false), true);
+    assert.equal(await evaluate(diagramWidth), initialWidth);
+    assert.equal(await wheel(-100, true), false);
+    await wait(() => evaluate(`${diagramWidth} > ${initialWidth}`), 'Ctrl-wheel zoom in');
+    assert.equal(await wheel(100, true), false);
+    await wait(() => evaluate(`Math.abs(${diagramWidth} - ${initialWidth}) < 1`), 'Ctrl-wheel zoom out');
+    console.log('Verified selected-panel actions, popup dismissal, and Ctrl-wheel zoom on the layout');
+    await evaluate(`document.body.dispatchEvent(new KeyboardEvent('keydown', {key:'p', ctrlKey:true, bubbles:true, cancelable:true}))`);
+    const reports = "document.querySelector('[data-report-picker]')";
+    await wait(() => evaluate(`!!${reports}`), 'report picker');
+    const reportBounds = `(() => {
+      const rect = ${reports}.getBoundingClientRect();
+      const list = ${reports}.querySelector('[data-report-list]');
+      const scale = devicePixelRatio;
+      return { size: Math.abs(rect.width * scale - Math.min(956, (innerWidth - 32) * scale)) < 2 &&
+        Math.abs(rect.height * scale - Math.min(716, (innerHeight - 32) * scale)) < 2,
+        row: Math.abs(list.firstElementChild.getBoundingClientRect().height * scale - 30) < 1,
+        scrollable: list.scrollHeight > list.clientHeight, measured: [scale, rect.width, rect.height,
+          innerWidth, innerHeight, getComputedStyle(${reports}).zoom, list.firstElementChild.getBoundingClientRect().height] };
+    })()`;
+    for (const deviceScaleFactor of [1, 1.5]) {
+      await request('Emulation.setDeviceMetricsOverride', { width: deviceScaleFactor === 1 ? 1290 : 1280,
+        height: 820, deviceScaleFactor, mobile: false });
+      await wait(async () => {
+        const actual = await evaluate(reportBounds);
+        return actual.size && actual.row && actual.scrollable;
+      }, `physical report and row size at ${deviceScaleFactor * 100}% scale`, 3000).catch(async error => {
+        throw new Error(error.message + ': ' + JSON.stringify(await evaluate(reportBounds)));
+      });
+      await evaluate(`(() => {
+        const list = ${reports}.querySelector('[data-report-list]');
+        list.scrollTop = list.scrollHeight;
+      })()`);
+      await wait(() => evaluate(`(() => {
+        const list = ${reports}.querySelector('[data-report-list]');
+        const top = list.getBoundingClientRect().top + list.clientTop * Number(getComputedStyle(${reports}).zoom);
+        const row = [...list.children].map(child => child.getBoundingClientRect()).find(rect => rect.bottom > top + 1);
+        return list.scrollTop > 0 && !!row && Math.abs(row.top - top) < 2;
+      })()`), 'unclipped report row at bottom of list');
+    }
+    await request('Emulation.clearDeviceMetricsOverride');
+    await evaluate(`[...${reports}.querySelectorAll('button')].find(button => button.textContent.trim().startsWith('Batch Print')).click()`);
+    await wait(() => evaluate(`${reports}?.querySelector('h2')?.textContent === 'Batch Report Print'`), 'batch report tab');
+    await evaluate(`[...${reports}.querySelectorAll('button')].find(button => button.textContent.trim() === 'Single Print').click()`);
+    await evaluate(`[...${reports}.querySelectorAll('button')].find(button => button.textContent.trim() === 'Print Preview').click()`);
+    await wait(() => evaluate(`document.querySelector('iframe[title="MaxCut Print Preview"]')?.srcdoc.includes('mc-layout-page')`), 'report preview');
+    assert.equal(await evaluate(`(() => {
+      const html = document.querySelector('iframe[title="MaxCut Print Preview"]').srcdoc;
+      return ['3 3', '1 1', '5 2 1 2 1 2'].every(dash => html.includes('stroke-dasharray="' + dash + '"'));
+    })()`), true);
+    await evaluate(`[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Close Preview').click()`);
+    await evaluate(`[...${reports}.querySelectorAll('button')].find(button => button.textContent.trim() === 'Cancel').click()`);
+    console.log('Verified report picker size, report list, batch tab, and Job Layout preview');
+    await evaluate(`${trigger}.click()`);
+    const materialName = await evaluate(`[...${menu}.querySelectorAll('[title]')].at(-1).title`);
+    await evaluate(`[...${menu}.querySelectorAll('button')]
+      .find(button => button.textContent.trim() === 'Edit Sheet Material').click()`);
+    await wait(() => evaluate(`[...document.querySelectorAll('input')]
+      .some(input => input.value === ${JSON.stringify(materialName)})`), 'selected sheet material editor');
+    console.log('Verified the panel menu opens the selected sheet material for editing');
   } finally {
     socket?.close();
     desktop.kill();

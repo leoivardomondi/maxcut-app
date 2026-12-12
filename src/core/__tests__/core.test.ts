@@ -85,7 +85,9 @@ it.each([
     [352, 150, 1], [500, 130, 1], [1164, 100, 2], [760, 50, 1]], offcut: [657, 427], stripsOnLeft: 2 },
   { name: 'equal-offcut strip ordering', sizes: [[2100, 558, 1], [2200, 100, 1]],
     offcut: [2432, 547], stripsOnLeft: 1 },
-])('consolidates the reusable right-hand offcut for the $name', ({ sizes, offcut, stripsOnLeft }) => {
+  { name: 'grouped-symbol sketch', sizes: [[852, 150, 3], [764, 328, 5], [558, 448, 1], [713, 608, 1], [352, 150, 2]],
+    offcut: [180.5, 880.5], groupRepeated: true },
+])('consolidates the reusable offcut for the $name', ({ sizes, offcut, stripsOnLeft, groupRepeated }) => {
   const sheet = {
     ...birchSheet,
     length: mmToIn(2440), width: mmToIn(1220), kerf: mmToIn(3.5),
@@ -109,6 +111,13 @@ it.each([
     const otherParts = result.sheets[0].parts.filter(part => !strips.includes(part));
     expect(strips).toHaveLength(stripsOnLeft);
     expect(Math.max(...strips.map(part => part.y + part.height))).toBeLessThan(Math.min(...otherParts.map(part => part.y)));
+  }
+  if (groupRepeated) {
+    const family = result.sheets[0].parts.filter(part => part.panelId === '764x328');
+    const columns = [...new Set(family.map(part => part.y))].sort((a, b) => a - b);
+    expect(columns).toHaveLength(2);
+    expect(columns[1] - columns[0]).toBeCloseTo(mmToIn(331.5), 5);
+    expect(columns.map(column => family.filter(part => part.y === column).length).sort()).toEqual([2, 3]);
   }
 });
 

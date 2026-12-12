@@ -51,6 +51,7 @@ interface TopToolbarProps {
   onCombineJobClick?: () => void;
   onBackupSettingsClick?: () => void;
   onRestoreBackupClick?: () => void;
+  onImportOriginalMaxCut?: () => void;
   onFocusLibraryClick?: () => void;
   onExportCsvClick?: () => void;
   onExportResourceSummaryClick?: () => void;
@@ -124,6 +125,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   onCombineJobClick,
   onBackupSettingsClick,
   onRestoreBackupClick,
+  onImportOriginalMaxCut,
   onFocusLibraryClick,
   onExportCsvClick,
   onExportResourceSummaryClick,
@@ -558,6 +560,12 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                     >
                       Restore Backup
                     </button>
+                    {onImportOriginalMaxCut && (
+                      <button type="button" onClick={() => { closeMenus(); onImportOriginalMaxCut(); }}
+                        className="w-full whitespace-nowrap py-1 pl-9 pr-3 text-left hover:bg-[#b5d7f3]">
+                        Import from Original MaxCut…
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

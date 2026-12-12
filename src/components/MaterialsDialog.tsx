@@ -27,6 +27,7 @@ interface MaterialsDialogProps {
   isOpen: boolean;
   onClose: () => void;
   initialSection?: MaterialDialogSection;
+  initialSheetMaterialId?: string;
 }
 
 const EdgingRollIcon: React.FC = () => (
@@ -52,6 +53,7 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
   isOpen,
   onClose,
   initialSection = 'sheets',
+  initialSheetMaterialId,
 }) => {
   const {
     unit,
@@ -81,6 +83,7 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
   const [editorOpen, setEditorOpen] = useState(false);
   const [editorMode, setEditorMode] = useState<'add' | 'edit'>('edit');
   const [editingTargetId, setEditingTargetId] = useState<string>('');
+  const openedSheetMaterialRef = useRef<string>();
   const [sortCol, setSortCol] = useState<'code' | 'name' | 'metric' | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [colWidths, setColWidths] = useState<{ code: number; name: number; metric: number }>({
@@ -496,6 +499,18 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
       setEditorOpen(true);
     }
   };
+
+  useEffect(() => {
+    if (!isOpen) {
+      openedSheetMaterialRef.current = undefined;
+      return;
+    }
+    if (section !== 'sheets' || !initialSheetMaterialId ||
+      openedSheetMaterialRef.current === initialSheetMaterialId) return;
+    openedSheetMaterialRef.current = initialSheetMaterialId;
+    setSelectedId(initialSheetMaterialId);
+    openEditorForItem(initialSheetMaterialId);
+  }, [isOpen, section, initialSheetMaterialId]);
 
   const handleDeleteSelected = () => {
     if (!selectedId) return;

@@ -46,6 +46,12 @@ export function isDesktopHost(): boolean {
   return Boolean(getWebView()?.postMessage);
 }
 
+export function desktopReadOriginalMaxCut(browse: boolean) {
+  return sendRequest<{ ok: boolean; canceled?: boolean; error?: string; files?: Record<string, string> }>(
+    'readOriginalMaxCut', { browse },
+  );
+}
+
 type PendingResolver = {
   resolve: (value: unknown) => void;
   timer: number;

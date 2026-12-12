@@ -1,4 +1,4 @@
-import type { PlacedPart } from './types';
+import type { EdgingMaterial, OptimizedSheet, PlacedPart } from './types';
 
 // Sheet coordinates: length runs along X before a clockwise quarter turn.
 export function layoutEdges(part: PlacedPart) {
@@ -13,8 +13,27 @@ export function layoutEdges(part: PlacedPart) {
   ];
 }
 
-const edgingPatterns = [[4, 3], [1, 3], [6, 2, 1, 2, 1, 2], [9, 3, 3, 3]];
+const edgingPatterns = [[3, 3], [5, 2, 1, 2, 1, 2], [1, 1], [8, 3], [5, 2, 1, 2], [1, 4]];
 
 export function edgingPattern(index: number, scale = 1): string {
-  return edgingPatterns[index % edgingPatterns.length].map(length => length * scale).join(' ');
+  const slot = Math.max(0, index);
+  const extraSpacing = Math.floor(slot / edgingPatterns.length) * 4;
+  return edgingPatterns[slot % edgingPatterns.length]
+    .map((length, i) => (length + (i % 2 ? extraSpacing : 0)) * scale).join(' ');
+}
+
+export function sheetEdgingIds(parts: PlacedPart[]): string[] {
+  return [...new Set(parts.flatMap(part => Object.values(part.edging).filter((id): id is string => Boolean(id))))];
+}
+
+export function jobEdgingPatternMap(sheets: OptimizedSheet[], materials: EdgingMaterial[]) {
+  const ids = new Set<string>();
+  for (const sheet of sheets) {
+    for (const parts of [sheet.parts, ...(sheet.repeatedParts ?? [])]) {
+      for (const id of sheetEdgingIds(parts)) ids.add(id);
+    }
+  }
+  const names = new Map(materials.map(material => [material.id, material.name]));
+  const ordered = [...ids].sort((a, b) => (names.get(a) ?? a).localeCompare(names.get(b) ?? b) || a.localeCompare(b));
+  return new Map(ordered.map((id, index) => [id, index]));
 }

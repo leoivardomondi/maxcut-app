@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { runOptimization } from '../guillotineOptimizer';
 import { initializeBoardPatternSolver } from '../boardPatternSelection';
 import { computePanelDimensions } from '../panelMath';
+import { edgingPattern, jobEdgingPatternMap, sheetEdgingIds } from '../layoutEdging';
 import type { EdgingMaterial, OptimizationSettings, PanelItem, SheetMaterial } from '../types';
 
 // Only cutting inputs are retained: no customer information or connection settings.
@@ -27,6 +28,15 @@ describe('375-panel production benchmark', () => {
     expect(result.totalPhysicalSheets).toBe(64);
     expect(result.sheets.length).toBeLessThanOrEqual(42);
     expect(result.totalPartsPlaced).toBe(375);
+    const patterns = jobEdgingPatternMap(result.sheets, job.edgingMaterials);
+    expect(Object.fromEntries(job.edgingMaterials.map(material =>
+      [material.name, edgingPattern(patterns.get(material.id)!)]))).toEqual({
+      'Dark grey 1mm': '3 3',
+      'Monument Oak 1mm': '5 2 1 2 1 2',
+      'Zalzach 1mm': '1 1',
+    });
+    expect(result.sheets.filter(sheet => sheet.materialName.startsWith('Backer'))
+      .every(sheet => sheetEdgingIds(sheet.parts).length === 0)).toBe(true);
     expect(result.usesReferenceLayouts).toBe(false);
     expect([...new Set(result.sheets.map(sheet => sheet.materialName))]).toEqual([
       'Backer Summer Oak 3mm', 'Dark Grey Particle 18mm', 'Moonlight 18mm', 'Summer Oak MDF 18mm',
@@ -36,8 +46,33 @@ describe('375-panel production benchmark', () => {
     expect(result.sheets.filter(sheet => sheet.materialName.startsWith('Summer Oak'))
       .reduce((sum, sheet) => sum + sheet.repeatCount, 0)).toBe(43);
     const lastSummerOak = result.sheets.filter(sheet => sheet.materialName.startsWith('Summer Oak')).at(-1)!;
+    expect(lastSummerOak.parts).toHaveLength(5);
+    expect(lastSummerOak.parts.some(part => {
+      const dimensions = [part.cutLength, part.cutWidth].map(value => Math.round(value * 25.4)).join('x');
+      return dimensions === '764x50' || dimensions === '500x130';
+    })).toBe(false);
     expect(lastSummerOak.offcuts.some(offcut => offcut.isReusable &&
       offcut.width * 25.4 >= 1430 - tolerance && offcut.height * 25.4 >= 493.5 - tolerance)).toBe(true);
+    const physicalSheets = result.sheets.flatMap(sheet =>
+      [sheet.parts, ...(sheet.repeatedParts ?? [])].map(parts => ({ sheet, parts })));
+    for (const [index, { sheet }] of physicalSheets.entries()) {
+      const later = physicalSheets.slice(index + 1).filter(other => other.sheet.materialId === sheet.materialId);
+      expect(sheet.offcuts.some(offcut => later.some(({ parts }) =>
+        parts.some(part => part.width <= offcut.width + tolerance && part.height <= offcut.height + tolerance)))).toBe(false);
+    }
+    const markedLayout = result.sheets.find(sheet => sheet.parts.length === 10 &&
+      sheet.parts.filter(part => Math.abs(part.height * 25.4 - 150) < tolerance).length === 3);
+    expect(markedLayout).toBeDefined();
+    const narrowStrip = markedLayout!.parts.filter(part => Math.abs(part.height * 25.4 - 150) < tolerance)
+      .sort((a, b) => a.x - b.x);
+    for (const [index, part] of narrowStrip.slice(1).entries()) {
+      const prior = narrowStrip[index];
+      expect(part.y).toBeCloseTo(prior.y, 5);
+      expect(part.x).toBeCloseTo(prior.x + prior.width + markedLayout!.kerf, 5);
+    }
+    expect(markedLayout!.offcuts.some(offcut => offcut.width * 25.4 >= 275.5 - tolerance &&
+      offcut.height * 25.4 >= 150 - tolerance),
+    JSON.stringify(markedLayout!.offcuts.map(offcut => [offcut.width * 25.4, offcut.height * 25.4]))).toBe(true);
     expect(job.materials.filter(m => m.hasGrain).map(m => m.name)).toEqual([
       'Summer Oak MDF 18mm', 'Moonlight 18mm', 'Backer Summer Oak 3mm',
     ]);

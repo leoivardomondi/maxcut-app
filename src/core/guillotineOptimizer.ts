@@ -779,6 +779,140 @@ function largestOffcut(sheet: OptimizedSheet): number {
   return sheet.offcuts.reduce((largest, offcut) => Math.max(largest, offcut.width * offcut.height), 0);
 }
 
+type CutRegion = Omit<OffcutRect, 'isReusable'>;
+
+function rebuildGuillotineCuts(sheet: OptimizedSheet, parts: PlacedPart[], settings: OptimizationSettings,
+  preferred: { axis: 'x' | 'y'; at: number }[] = []) {
+  const cuts = sheet.cuts.filter(cut => cut.stage === 0);
+  const offcuts: OffcutRect[] = [];
+  const kerf = sheet.kerf;
+  let remainingAttempts = 2000;
+
+  function divide(rect: CutRegion, inside: PlacedPart[], priorAxis?: 'x' | 'y', priorStage = 0): boolean {
+    if (--remainingAttempts < 0) return false;
+    if (!inside.length) {
+      if (rect.width > 0.25 && rect.height > 0.25) offcuts.push({
+        ...rect,
+        isReusable: rect.width >= settings.minReusableOffcutDimension - EPS &&
+          rect.height >= (settings.minReusableOffcutWidth ?? settings.minReusableOffcutDimension) - EPS,
+      });
+      return true;
+    }
+    if (inside.length === 1 && Math.abs(inside[0].width - rect.width) <= EPS &&
+      Math.abs(inside[0].height - rect.height) <= EPS) return true;
+
+    const splits = (['x', 'y'] as const).flatMap(axis => {
+      const vertical = axis === 'x';
+      const size = vertical ? 'width' : 'height';
+      const across = vertical ? 'height' : 'width';
+      const start = rect[axis];
+      const end = start + rect[size];
+      const ordered = [...inside].sort((a, b) => a[axis] - b[axis]);
+      let edge = start;
+      const options: { axis: 'x' | 'y'; at: number; count: number; waste: number }[] = [];
+      for (const [count, part] of ordered.entries()) {
+        if ((count > 0 || part[axis] > start + EPS) && part[axis] - kerf >= edge - EPS) {
+          const at = count === 0 ? Math.max(start, part[axis] - kerf) : edge;
+          options.push({ axis, at, count, waste: count === 0 ? (at - start) * rect[across] : 0 });
+        }
+        edge = Math.max(edge, part[axis] + part[size]);
+      }
+      if (edge < end - EPS) options.push({
+        axis, at: edge, count: inside.length, waste: Math.max(0, end - edge - kerf) * rect[across],
+      });
+      return options.map(option => ({ ...option, ordered, size, start, end }));
+    }).sort((a, b) => {
+      const rank = (split: { axis: 'x' | 'y'; at: number }) => {
+        const index = preferred.findIndex(cut => cut.axis === split.axis && Math.abs(cut.at - split.at) <= EPS);
+        return index < 0 ? preferred.length : index;
+      };
+      return rank(a) - rank(b) || b.waste - a.waste;
+    });
+
+    for (const { axis, at, count, ordered, size, start, end } of splits) {
+      if (remainingAttempts < 0) break;
+      const before = { ...rect, [size]: at - start };
+      const after = { ...rect, [axis]: at + kerf, [size]: Math.max(0, end - at - kerf) };
+      const cutCount = cuts.length;
+      const offcutCount = offcuts.length;
+      const vertical = axis === 'x';
+      const stage = priorStage + (axis === priorAxis ? 0 : 1);
+      cuts.push({
+        step: cutCount + 1, stage, kerf,
+        x1: vertical ? at : rect.x, x2: vertical ? at : rect.x + rect.width,
+        y1: vertical ? rect.y : at, y2: vertical ? rect.y + rect.height : at,
+        orientation: vertical ? 'vertical' : 'horizontal',
+        label: vertical ? 'Crosscut' : 'Rip',
+      });
+      if (divide(before, ordered.slice(0, count), axis, stage) &&
+        divide(after, ordered.slice(count), axis, stage)) return true;
+      cuts.length = cutCount;
+      offcuts.length = offcutCount;
+    }
+    return false;
+  }
+
+  const usable = {
+    x: sheet.trimLeft, y: sheet.trimTop,
+    width: sheet.sheetLength - sheet.trimLeft - sheet.trimRight,
+    height: sheet.sheetWidth - sheet.trimTop - sheet.trimBottom,
+  };
+  return divide(usable, parts) ? { cuts, offcuts } : undefined;
+}
+
+function compactStripUpward(sheet: OptimizedSheet, settings: OptimizationSettings): OptimizedSheet {
+  const lanes = new Map<string, PlacedPart[]>();
+  for (const part of sheet.parts) {
+    const key = `${part.y.toFixed(6)}:${part.height.toFixed(6)}`;
+    const row = lanes.get(key);
+    if (row) row.push(part);
+    else lanes.set(key, [part]);
+  }
+  let current = sheet;
+  for (const lane of lanes.values()) {
+    if (lane.length < 2) continue;
+    const sorted = [...lane].sort((a, b) => a.x - b.x);
+    const first = sorted[0];
+    const last = sorted[sorted.length - 1];
+    if (first.height > (settings.minReusableOffcutWidth ?? settings.minReusableOffcutDimension) + EPS) continue;
+    // A part overlapping the strip's width makes a physical boundary.
+    const blockers = current.parts.filter(part => !lane.some(member => member.instanceId === part.instanceId) &&
+      part.y < first.y + first.height + sheet.kerf - EPS &&
+      part.y + part.height + sheet.kerf > first.y + EPS);
+    if (blockers.some(part => part.x < last.x + last.width + sheet.kerf - EPS &&
+      part.x + part.width + sheet.kerf > first.x + EPS)) continue;
+
+    let edge = first.x;
+    const positions = new Map<string, number>();
+    for (const part of sorted) {
+      positions.set(part.instanceId, edge);
+      edge += part.width + sheet.kerf;
+    }
+    if (edge >= last.x + last.width + sheet.kerf - EPS) continue;
+    const parts = current.parts.map(part => {
+      const x = positions.get(part.instanceId);
+      return x === undefined ? part : { ...part, x };
+    });
+    const geometry = rebuildGuillotineCuts(current, parts, settings);
+    if (!geometry) continue;
+    const largest = (offcuts: OffcutRect[]) => offcuts.reduce((max, offcut) =>
+      offcut.isReusable ? Math.max(max, offcut.width * offcut.height) : max, 0);
+    if (largest(geometry.offcuts) < largest(current.offcuts) - EPS) continue;
+    const before = current.offcuts.reduce((max, offcut) =>
+      offcut.y <= first.y + EPS && offcut.y + offcut.height >= first.y + first.height - EPS &&
+      offcut.x >= first.x - EPS ? Math.max(max, offcut.width) : max, 0);
+    if (!geometry.offcuts.some(offcut => offcut.x >= edge - EPS &&
+      offcut.y <= first.y + EPS && offcut.y + offcut.height >= first.y + first.height - EPS &&
+      offcut.width > before + EPS)) continue;
+    const signature = [
+      `${sheet.sheetLength.toFixed(3)}x${sheet.sheetWidth.toFixed(3)}`,
+      ...parts.map(part => buildPartGroupingKey(part, settings.layoutGrouping)).sort(),
+    ].join('|');
+    current = { ...current, ...geometry, parts, signature };
+  }
+  return current;
+}
+
 function fullestFirst(a: OptimizedSheet, b: OptimizedSheet): number {
   const difference = b.yieldPercent - a.yieldPercent;
   return Math.abs(difference) > EPS ? difference : largestOffcut(a) - largestOffcut(b);
@@ -794,6 +928,103 @@ function compareNormalPlans(a: OptimizedSheet[], b: OptimizedSheet[]): number {
   // With identical fills, prefer a single large remainder on the final board.
   const difference = largestOffcut(fullA[fullA.length - 1]) - largestOffcut(fullB[fullB.length - 1]);
   return Math.abs(difference) > EPS ? difference : 0;
+}
+
+function repeatedSizeBlocks(
+  sheet: OptimizedSheet,
+  inputs: PartRequest[],
+  material: SheetMaterial,
+  settings: OptimizationSettings,
+  maxStages: number,
+): OptimizedSheet[] {
+  const families = new Map<string, PartRequest[]>();
+  for (const request of inputs) {
+    const { w, h } = request.orientations[0];
+    const key = `${w.toFixed(6)}:${h.toFixed(6)}`;
+    const family = families.get(key);
+    if (family) family.push(request);
+    else families.set(key, [request]);
+  }
+  const byId = new Map(sheet.parts.map(part => [part.instanceId, part]));
+  const kerf = sheet.kerf;
+  const candidates: OptimizedSheet[] = [];
+  const anchors = [...families.values()].filter(family => family.length >= 3).sort((a, b) =>
+    b.length * b[0].cutLength * b[0].cutWidth - a.length * a[0].cutLength * a[0].cutWidth).slice(0, 3);
+
+  for (const swap of [false, true]) {
+    const run = swap ? sheet.sheetWidth - sheet.trimTop - sheet.trimBottom
+      : sheet.sheetLength - sheet.trimLeft - sheet.trimRight;
+    const cross = swap ? sheet.sheetLength - sheet.trimLeft - sheet.trimRight
+      : sheet.sheetWidth - sheet.trimTop - sheet.trimBottom;
+    const point = (along: number, across: number) => ({
+      x: sheet.trimLeft + (swap ? across : along),
+      y: sheet.trimTop + (swap ? along : across),
+    });
+    const place = (parts: PlacedPart[], along: number, across: number) => {
+      const offset = point(along, across);
+      return parts.map(part => ({ ...byId.get(part.instanceId)!, x: part.x + offset.x, y: part.y + offset.y }));
+    };
+    const pack = (parts: PartRequest[], along: number, across: number, sizeOrder: (part: PartRequest) => number) => {
+      if (!parts.length || along <= EPS || across <= EPS) return [];
+      const stock = { ...material, length: swap ? across : along, width: swap ? along : across,
+        trimLeft: 0, trimRight: 0, trimTop: 0, trimBottom: 0 };
+      const [packed] = packMaterialSingleStrategy([...parts].sort((a, b) => sizeOrder(b) - sizeOrder(a)), stock,
+        swap ? 'length_first' : 'width_first', settings.minReusableOffcutDimension, 'maximize', maxStages,
+        settings.layoutGrouping, undefined, 'max_area', 'ordered', 1);
+      return packed?.parts ?? [];
+    };
+    const runSize = (request: PartRequest) => request.orientations[0][swap ? 'h' : 'w'];
+    const crossSize = (request: PartRequest) => request.orientations[0][swap ? 'w' : 'h'];
+    for (const family of anchors) {
+      const size = runSize(family[0]);
+      const lane = crossSize(family[0]) + kerf;
+      const capacity = Math.floor((run + kerf + EPS) / (size + kerf));
+      if (capacity < 2 || family.length <= capacity) continue;
+      const fullLanes = Math.floor((family.length - 1) / capacity);
+      const lastLaneCount = family.length - fullLanes * capacity;
+      const topLength = lastLaneCount * (size + kerf) - kerf;
+      const lowerStart = topLength + kerf;
+      const lowerWidth = cross - fullLanes * lane;
+      const topWidth = lowerWidth - lane;
+      if (topWidth <= EPS || run - lowerStart <= EPS) continue;
+      const reserved = new Set(family);
+      const rest = inputs.filter(request => !reserved.has(request));
+      // Try both length and area priority so larger pieces can occupy either
+      // free block. The repeated family itself stays together across lanes.
+      for (const priority of [runSize, (part: PartRequest) => runSize(part) * crossSize(part)]) {
+        const top = pack(rest, topLength, topWidth, priority);
+        const used = new Set(top.map(part => part.instanceId));
+        const remaining = rest.filter(request => !used.has(request.instanceId));
+        const bottom = pack(remaining, run - lowerStart, lowerWidth, priority);
+        if (bottom.length !== remaining.length) continue;
+        const parts = [
+          ...family.map((request, index) => ({
+            ...byId.get(request.instanceId)!,
+            ...point((index % capacity) * (size + kerf), Math.floor(index / capacity) * lane),
+          })),
+          ...place(top, 0, (fullLanes + 1) * lane),
+          ...place(bottom, lowerStart, fullLanes * lane),
+        ];
+        const crossAxis = swap ? 'x' : 'y';
+        const runAxis = swap ? 'y' : 'x';
+        const preferred: { axis: 'x' | 'y'; at: number }[] = [
+          ...Array.from({ length: fullLanes }, (_, index): { axis: 'x' | 'y'; at: number } => ({
+            axis: crossAxis,
+            at: point(0, (index + 1) * lane - kerf)[crossAxis],
+          })),
+          { axis: runAxis, at: point(topLength, 0)[runAxis] },
+        ];
+        const geometry = rebuildGuillotineCuts(sheet, parts, settings, preferred);
+        if (!geometry) continue;
+        const signature = [
+          `${sheet.sheetLength.toFixed(3)}x${sheet.sheetWidth.toFixed(3)}`,
+          ...parts.map(part => buildPartGroupingKey(part, settings.layoutGrouping)).sort(),
+        ].join('|');
+        candidates.push({ ...sheet, ...geometry, parts, signature });
+      }
+    }
+  }
+  return candidates;
 }
 
 function improveSheetOffcuts(
@@ -817,6 +1048,22 @@ function improveSheetOffcuts(
     isNarrowStrip(part.width, part.height) ? distance + part.y - sheet.trimTop : distance, 0);
   const panelDistanceFromLeft = (sheet: OptimizedSheet) => sheet.parts.reduce((distance, part) =>
     distance + part.width * part.height * (part.y - sheet.trimTop), 0);
+  const familySpread = (sheet: OptimizedSheet) => {
+    const bounds = new Map<string, { x: number; y: number; right: number; bottom: number; count: number }>();
+    for (const part of sheet.parts) {
+      const key = cuttingSizeKey(part);
+      const box = bounds.get(key);
+      if (box) {
+        box.x = Math.min(box.x, part.x);
+        box.y = Math.min(box.y, part.y);
+        box.right = Math.max(box.right, part.x + part.width);
+        box.bottom = Math.max(box.bottom, part.y + part.height);
+        box.count++;
+      } else bounds.set(key, { x: part.x, y: part.y, right: part.x + part.width, bottom: part.y + part.height, count: 1 });
+    }
+    return [...bounds.values()].reduce((sum, box) =>
+      box.count > 1 ? sum + (box.right - box.x) * (box.bottom - box.y) : sum, 0);
+  };
 
   for (const sheet of sheets) {
     const group = groups.get(sheet.signature);
@@ -836,8 +1083,30 @@ function improveSheetOffcuts(
       orientations: [{ w: part.width, h: part.height, rotated: part.rotated }],
     })));
     let bestArea = Math.max(...group.map(largest));
+    let bestSpread = group.reduce((sum, sheet) => sum + familySpread(sheet), 0);
     let bestStripDistance = group.reduce((sum, sheet) => sum + stripDistanceFromLeft(sheet), 0);
     let bestPanelDistance = group.reduce((sum, sheet) => sum + panelDistanceFromLeft(sheet), 0);
+    const consider = (candidates: OptimizedSheet[]) => {
+      if (candidates.length !== group.length || candidates.some(sheet => sheet.signature !== candidates[0].signature)) return;
+      const area = Math.min(...candidates.map(largest));
+      const spread = candidates.reduce((sum, sheet) => sum + familySpread(sheet), 0);
+      const stripDistance = candidates.reduce((sum, sheet) => sum + stripDistanceFromLeft(sheet), 0);
+      const panelDistance = candidates.reduce((sum, sheet) => sum + panelDistanceFromLeft(sheet), 0);
+      // Compare the largest reusable offcut, then the footprint of identical
+      // panel families, then left-edge placement.
+      const preferences = [area - bestArea, bestSpread - spread,
+        bestStripDistance - stripDistance, bestPanelDistance - panelDistance];
+      if ((preferences.find(difference => Math.abs(difference) > EPS) ?? 0) <= 0) return;
+      bestArea = area;
+      bestSpread = spread;
+      bestStripDistance = stripDistance;
+      bestPanelDistance = panelDistance;
+      group.forEach((sheet, index) => improved.set(sheet, {
+        ...candidates[index],
+        id: sheet.id,
+        offcuts: candidates[index].offcuts.map(offcut => ({ ...offcut, isReusable: reusable(offcut) })),
+      }));
+    };
     for (const [mode, strategy, narrowFirst] of [
       ['length_first', 'strips', false],
       ['width_first', 'strips', false],
@@ -868,21 +1137,12 @@ function improveSheetOffcuts(
           (candidates.length && candidate.signature !== candidates[0].signature)) break;
         candidates.push(candidate);
       }
-      if (candidates.length !== group.length) continue;
-      const area = Math.min(...candidates.map(largest));
-      const stripDistance = candidates.reduce((sum, sheet) => sum + stripDistanceFromLeft(sheet), 0);
-      const panelDistance = candidates.reduce((sum, sheet) => sum + panelDistanceFromLeft(sheet), 0);
-      if (area < bestArea - EPS ||
-        (area <= bestArea + EPS && (stripDistance > bestStripDistance + EPS ||
-          (stripDistance >= bestStripDistance - EPS && panelDistance >= bestPanelDistance - EPS)))) continue;
-      bestArea = area;
-      bestStripDistance = stripDistance;
-      bestPanelDistance = panelDistance;
-      group.forEach((sheet, index) => improved.set(sheet, {
-        ...candidates[index],
-        id: sheet.id,
-        offcuts: candidates[index].offcuts.map(offcut => ({ ...offcut, isReusable: reusable(offcut) })),
-      }));
+      consider(candidates);
+    }
+    const grouped = group.map((sheet, index) => repeatedSizeBlocks(sheet, inputs[index], material, settings, maxStages));
+    for (const candidate of grouped[0]) {
+      const copies = grouped.slice(1).map(options => options.find(sheet => sheet.signature === candidate.signature));
+      if (copies.every(copy => copy !== undefined)) consider([candidate, ...copies]);
     }
   }
   return sheets.map(sheet => improved.get(sheet) ?? sheet);
@@ -900,7 +1160,7 @@ function reuseLayoutOffcuts(
 
   const minLength = settings.minReusableOffcutDimension;
   const minWidth = settings.minReusableOffcutWidth ?? minLength;
-  const reusable = (rect: OffcutRect) => rect.width >= minLength - EPS && rect.height >= minWidth - EPS;
+  const reusable = (rect: Pick<OffcutRect, 'width' | 'height'>) => rect.width >= minLength - EPS && rect.height >= minWidth - EPS;
   const reusableArea = (sheet: OptimizedSheet) => sheet.offcuts.reduce((sum, rect) =>
     reusable(rect) ? sum + rect.width * rect.height : sum, 0);
   const largestReusable = (sheet: OptimizedSheet) => sheet.offcuts.reduce((best, rect) =>
@@ -918,12 +1178,30 @@ function reuseLayoutOffcuts(
         const [candidate] = packMaterialSingleStrategy([...parts].sort(sort), stock, mode, minLength,
           'maximize', maxStages, settings.layoutGrouping, undefined, 'max_area', 'ordered', 1);
         if (candidate && (!best || candidate.parts.length > best.parts.length ||
-          (candidate.parts.length === best.parts.length && candidate.usedAreaSqIn > best.usedAreaSqIn + EPS))) {
+          (candidate.parts.length === best.parts.length &&
+            (candidate.usedAreaSqIn > best.usedAreaSqIn + EPS ||
+              (Math.abs(candidate.usedAreaSqIn - best.usedAreaSqIn) <= EPS &&
+                largestReusable(candidate) > largestReusable(best) + EPS))))) {
           best = candidate;
         }
       }
     }
     return best;
+  }
+
+  function updateSheet(sheet: OptimizedSheet, parts: PlacedPart[], offcuts: OffcutRect[], cuts = sheet.cuts): OptimizedSheet {
+    const usedAreaSqIn = parts.reduce((sum, part) => sum + part.width * part.height, 0);
+    const yieldPercent = usedAreaSqIn / sheet.totalSheetAreaSqIn * 100;
+    const signature = [
+      `${sheet.sheetLength.toFixed(3)}x${sheet.sheetWidth.toFixed(3)}`,
+      ...parts.map(part => buildPartGroupingKey(part, settings.layoutGrouping)).sort(),
+    ].join('|');
+    return { ...sheet, parts, offcuts, cuts, usedAreaSqIn, yieldPercent, wastePercent: 100 - yieldPercent, signature };
+  }
+
+  function packOpening(parts: PartRequest[], opening: OffcutRect) {
+    return pack(parts, { ...material, length: opening.width, width: opening.height,
+      trimLeft: 0, trimRight: 0, trimTop: 0, trimBottom: 0 });
   }
 
   function placeInOffcut(sheet: OptimizedSheet, opening: OffcutRect, packed: OptimizedSheet): OptimizedSheet {
@@ -940,63 +1218,143 @@ function reuseLayoutOffcuts(
       y1: cut.y1 + opening.y, y2: cut.y2 + opening.y,
       label: cut.orientation === 'horizontal' ? 'Offcut rip' : 'Offcut crosscut',
     }))];
-    const usedAreaSqIn = sheet.usedAreaSqIn + packed.usedAreaSqIn;
-    const yieldPercent = usedAreaSqIn / sheet.totalSheetAreaSqIn * 100;
-    const signature = [
-      `${sheet.sheetLength.toFixed(3)}x${sheet.sheetWidth.toFixed(3)}`,
-      ...parts.map(part => buildPartGroupingKey(part, settings.layoutGrouping)).sort(),
-    ].join('|');
-    return { ...sheet, parts, offcuts, cuts, usedAreaSqIn, yieldPercent, wastePercent: 100 - yieldPercent, signature };
+    return updateSheet(sheet, parts, offcuts, cuts);
   }
 
-  let current = [...sheets].sort(fullestFirst);
-  let consolidated: OptimizedSheet[] | undefined;
-  let finalOffcut = largestReusable(current[current.length - 1]);
-  const originalPatternCount = new Set(current.map(sheet => sheet.signature)).size;
-  for (const donor of [...current].reverse()) {
-    const isLast = donor === current[current.length - 1];
-    const parts = donor.parts.map(part => byId.get(part.instanceId)!);
-    const slots = current.filter(sheet => sheet !== donor).flatMap(sheet =>
-      sheet.offcuts.filter(reusable).map(opening => ({ sheet, opening, area: opening.width * opening.height })));
-    if (!isLast && parts.some(part => !slots.some(({ opening }) => allowed(part, opening)))) continue;
-
-    for (const direction of [1, -1]) {
-      const replacements = new Map<OptimizedSheet, OptimizedSheet>();
-      let left = parts;
-      for (const { sheet, opening } of [...slots].sort((a, b) => direction * (a.area - b.area))) {
-        const eligible = left.filter(part => allowed(part, opening));
-        if (!eligible.length) continue;
-        const packed = pack(eligible, {
-          ...material, length: opening.width, width: opening.height,
-          trimLeft: 0, trimRight: 0, trimTop: 0, trimBottom: 0,
-        });
-        if (!packed) continue;
-        replacements.set(sheet, placeInOffcut(replacements.get(sheet) ?? sheet, opening, packed));
-        const moved = new Set(packed.parts.map(part => part.instanceId));
-        left = left.filter(part => !moved.has(part.instanceId));
-        if (!left.length) break;
-      }
-      if (!left.length) {
-        current = current.filter(sheet => sheet !== donor).map(sheet => replacements.get(sheet) ?? sheet);
-        return current.sort(fullestFirst);
-      }
-      if (!isLast || left.length === parts.length) continue;
-      const packed = pack(left, material);
-      if (packed?.parts.length !== left.length) continue;
-      const [refined] = improveSheetOffcuts([packed], left, material, settings, maxStages);
-      const largest = largestReusable(refined);
-      if (largest <= finalOffcut + EPS) continue;
-      const change = reusableArea(refined) - reusableArea(donor) +
-        [...replacements].reduce((sum, [before, after]) => sum + reusableArea(after) - reusableArea(before), 0);
-      if (change < -EPS) continue;
-      const candidate = current.map(sheet => sheet === donor ? { ...refined, id: donor.id }
-        : replacements.get(sheet) ?? sheet);
-      if (new Set(candidate.map(sheet => sheet.signature)).size > originalPatternCount) continue;
-      finalOffcut = largest;
-      consolidated = candidate;
+  type Slot = { sheet: OptimizedSheet; opening: OffcutRect; page: number; area: number };
+  function allocate(parts: PartRequest[], slots: Slot[]) {
+    const replacements = new Map<OptimizedSheet, OptimizedSheet>();
+    let left = parts;
+    for (const { sheet, opening } of slots) {
+      const eligible = left.filter(part => allowed(part, opening));
+      if (!eligible.length) continue;
+      const packed = packOpening(eligible, opening);
+      if (!packed) continue;
+      replacements.set(sheet, placeInOffcut(replacements.get(sheet) ?? sheet, opening, packed));
+      const moved = new Set(packed.parts.map(part => part.instanceId));
+      left = left.filter(part => !moved.has(part.instanceId));
+      if (!left.length) break;
     }
+    return { replacements, left };
   }
-  return consolidated ?? current;
+  const slotOrders: ((a: Slot, b: Slot) => number)[] = [
+    (a, b) => a.page - b.page || a.area - b.area,
+    (a, b) => a.area - b.area,
+    (a, b) => b.area - a.area,
+  ];
+  let current = [...sheets].sort(fullestFirst);
+  const patternCount = (list: OptimizedSheet[]) => new Set(list.map(sheet => sheet.signature)).size;
+  const originalPatternCount = patternCount(current);
+  // Walk backwards. A partial move only goes to an earlier sheet, so work
+  // can't bounce back and forth. A later sheet is also eligible when it
+  // helps remove a whole board. Revisit the chain after a successful sweep.
+  for (let sweep = 0; sweep < 3; sweep++) {
+    let changed = false;
+    for (let page = current.length - 1; page >= 0; page--) {
+      const donor = current[page];
+      const parts = donor.parts.map(part => byId.get(part.instanceId)!);
+      const slots: Slot[] = current.flatMap((sheet, index) => index === page ? [] : sheet.offcuts.map(opening => ({
+        sheet, opening, page: index, area: opening.width * opening.height,
+      })));
+      // Offcuts below the stock-keeping threshold can still take a panel in
+      // this job, provided an allowed orientation fits the cut rectangle.
+      const forward = slots.filter(slot => slot.page < page);
+      const couldRemove = parts.every(part => slots.some(({ opening }) => allowed(part, opening)));
+      let best: OptimizedSheet[] | undefined;
+      let bestOffcut = largestReusable(donor);
+      let bestMovedArea = 0;
+      const lastBefore = largestReusable([...current].sort(fullestFirst).at(-1)!);
+      for (const order of slotOrders) {
+        const { replacements, left } = allocate(parts, [...(couldRemove ? slots : forward)].sort(order));
+        if (!left.length) {
+          best = current.filter(sheet => sheet !== donor).map(sheet => replacements.get(sheet) ?? sheet);
+          break;
+        }
+        const trial = couldRemove ? allocate(parts, [...forward].sort(order)) : { replacements, left };
+        if (trial.left.length === parts.length) continue;
+        const packed = pack(trial.left, material);
+        if (packed?.parts.length !== trial.left.length) continue;
+        const [refined] = improveSheetOffcuts([packed], trial.left, material, settings, maxStages);
+        const largest = largestReusable(refined);
+        const movedArea = donor.usedAreaSqIn - refined.usedAreaSqIn;
+        if (largest < bestOffcut - EPS || (largest <= bestOffcut + EPS && movedArea <= bestMovedArea + EPS)) continue;
+        const change = reusableArea(refined) - reusableArea(donor) +
+          [...trial.replacements].reduce((sum, [before, after]) => sum + reusableArea(after) - reusableArea(before), 0);
+        if (change < -EPS) continue;
+        const candidate = current.map(sheet => sheet === donor ? { ...refined, id: donor.id }
+          : trial.replacements.get(sheet) ?? sheet);
+        if (patternCount(candidate) > originalPatternCount ||
+          largestReusable([...candidate].sort(fullestFirst).at(-1)!) < lastBefore - EPS) continue;
+        bestOffcut = largest;
+        bestMovedArea = movedArea;
+        best = candidate;
+      }
+      if (best) {
+        current = best;
+        changed = true;
+      }
+    }
+    if (!changed || current.length < 2) break;
+  }
+  function findForwardMove(plan: OptimizedSheet[]): OptimizedSheet[] | undefined {
+    const lastOffcut = largestReusable(plan[plan.length - 1]);
+    for (const [page, receiver] of plan.entries()) {
+      if (page === plan.length - 1) break;
+      const openings = [...receiver.offcuts].sort((a, b) => a.width * a.height - b.width * b.height);
+      for (const opening of openings) {
+        for (const donor of plan.slice(page + 1)) {
+          const eligible = donor.parts.map(part => byId.get(part.instanceId)!).filter(part => allowed(part, opening));
+          if (!eligible.length) continue;
+          const trials = eligible.length === 1 ? [eligible] : [eligible, ...eligible.map(part => [part])];
+          for (const trial of trials) {
+            const packed = packOpening(trial, opening);
+            if (!packed?.parts.length) continue;
+            const receiverAfter = placeInOffcut(receiver, opening, packed);
+            const moved = new Set(packed.parts.map(part => part.instanceId));
+            const retained = donor.parts.filter(part => !moved.has(part.instanceId));
+            if (!retained.length) return plan.filter(sheet => sheet !== donor)
+              .map(sheet => sheet === receiver ? receiverAfter : sheet).sort(fullestFirst);
+
+            // Existing cuts already separate the removed panels. Their old
+            // positions become openings even if a fresh donor layout loses
+            // more useful stock than leaving its remaining panels in place.
+            const freed = donor.parts.filter(part => moved.has(part.instanceId))
+              .map(({ x, y, width, height }) => ({ x, y, width, height, isReusable: reusable({ width, height }) }));
+            const kept = updateSheet(donor, retained, [...donor.offcuts, ...freed]);
+            const requestsLeft = retained.map(part => byId.get(part.instanceId)!);
+            const repacked = pack(requestsLeft, material);
+            const donorOptions = [kept];
+            if (repacked?.parts.length === retained.length) {
+              const [refined] = improveSheetOffcuts([repacked], requestsLeft, material, settings, maxStages);
+              donorOptions.unshift({ ...refined, id: donor.id });
+            }
+            donorOptions.sort((a, b) => largestReusable(b) - largestReusable(a) || reusableArea(b) - reusableArea(a));
+            for (const donorAfter of donorOptions) {
+              if (reusableArea(receiverAfter) + reusableArea(donorAfter) <
+                reusableArea(receiver) + reusableArea(donor) - EPS) continue;
+              const candidate = plan.map(sheet => sheet === receiver ? receiverAfter : sheet === donor ? donorAfter : sheet)
+                .sort(fullestFirst);
+              if (patternCount(candidate) > originalPatternCount ||
+                largestReusable(candidate[candidate.length - 1]) < lastOffcut - EPS) continue;
+              return candidate;
+            }
+          }
+        }
+      }
+    }
+    return undefined;
+  }
+
+  current.sort(fullestFirst);
+  // Rebuild the scan after each accepted move. At an unchanged sheet count,
+  // moving panels from a later sheet to an earlier one makes the sorted
+  // fullness sequence strictly increase, so the search cannot cycle.
+  while (current.length > 1) {
+    const next = findForwardMove(current);
+    if (!next) break;
+    current = next;
+  }
+  return current;
 }
 
 function optimizeForMaterial(
@@ -1458,6 +1816,18 @@ function optimizeForMaterial(
   if (mode === 'normal' && wastagePlacement === 'maximize') {
     chosen = improveSheetOffcuts(chosen, processedRequests, material, settings, maxStages);
     chosen = reuseLayoutOffcuts(chosen, processedRequests, material, settings, maxStages);
+    if (!settings.lockedSheetIds?.length && !Object.keys(settings.manualPlacementOverrides ?? {}).length &&
+      !processedRequests.some(part => part.compositeParts)) {
+      const regrouped = chosen.map(sheet => compactStripUpward(sheet, settings));
+      // Rebuild identical copies together or keep their original cut pattern.
+      const bySignature = new Map<string, Set<string>>();
+      chosen.forEach((sheet, index) => {
+        const variants = bySignature.get(sheet.signature) ?? new Set<string>();
+        variants.add(regrouped[index].signature);
+        bySignature.set(sheet.signature, variants);
+      });
+      chosen = chosen.map((sheet, index) => bySignature.get(sheet.signature)!.size === 1 ? regrouped[index] : sheet);
+    }
   }
   if (mode === 'normal' && material.subSizeMethod !== 'last_sheet_only') chosen.sort(fullestFirst);
 

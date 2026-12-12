@@ -12,6 +12,8 @@ import { AddHardwareModal } from './components/AddHardwareModal';
 import { AddLabourModal } from './components/AddLabourModal';
 import { AddGroupModal } from './components/AddGroupModal';
 import { MaterialsDialog } from './components/MaterialsDialog';
+import { OriginalMaxCutImportModal } from './components/OriginalMaxCutImportModal';
+import { mergeMaterialLibrary } from './core/importMaterialMatching';
 import {
   MaxCutSettingsDialog,
   SettingsDialogMode,
@@ -90,6 +92,7 @@ const MainWorkspace: React.FC = () => {
     currentFilePath,
     clearNewProject,
     unit,
+    setUnit,
     materials,
     setMaterials,
     edgingMaterials,
@@ -156,6 +159,8 @@ const MainWorkspace: React.FC = () => {
   const [editingGroupItem, setEditingGroupItem] = useState<GroupItem | null>(null);
 
   const [materialsDialogOpen, setMaterialsDialogOpen] = useState(false);
+  const [originalMaxCutImportOpen, setOriginalMaxCutImportOpen] = useState(false);
+  const [sheetMaterialToEdit, setSheetMaterialToEdit] = useState<string>();
   const [dialogSection, setDialogSection] = useState<
     'sheets' | 'edging' | 'hardware' | 'labour' | 'settings'
   >('sheets');
@@ -296,9 +301,11 @@ const MainWorkspace: React.FC = () => {
   const hasAnySelection = Boolean(selectedItem || selectedPanel);
 
   const handleOpenMaterialsDialog = (
-    section: 'sheets' | 'edging' | 'hardware' | 'labour' | 'settings' = 'sheets'
+    section: 'sheets' | 'edging' | 'hardware' | 'labour' | 'settings' = 'sheets',
+    materialId?: string,
   ) => {
     setDialogSection(section);
+    setSheetMaterialToEdit(materialId);
     setMaterialsDialogOpen(true);
   };
 
@@ -1962,6 +1969,7 @@ const MainWorkspace: React.FC = () => {
         onCombineJobClick={() => combineFileInputRef.current?.click()}
         onBackupSettingsClick={handleBackupSettingsAndLibrary}
         onRestoreBackupClick={() => restoreBackupInputRef.current?.click()}
+        onImportOriginalMaxCut={isDesktopHost() ? () => setOriginalMaxCutImportOpen(true) : undefined}
         onFocusLibraryClick={() => {
           setTimeout(() => {
             libraryFilterInputRef.current?.focus();
@@ -2081,6 +2089,7 @@ const MainWorkspace: React.FC = () => {
             selectedSheetIndex={selectedSheetIndex}
             onSelectSheetIndex={setSelectedSheetIndex}
             zoom={zoom}
+            onZoomChange={setZoom}
             showShortcuts={showShortcuts}
             rotateLayout={rotateLayout}
             flipLayout={flipLayout}
@@ -2093,7 +2102,7 @@ const MainWorkspace: React.FC = () => {
               setEditingPanel(panel);
               setAddPanelModalOpen(true);
             }}
-            onEditSheetMaterial={() => handleOpenMaterialsDialog('sheets')}
+            onEditSheetMaterial={materialId => handleOpenMaterialsDialog('sheets', materialId)}
             onExportLayouts={() => setExportLayoutsModalOpen(true)}
             onOpenAddPanel={handleOpenAddPanel}
           />
@@ -2234,7 +2243,24 @@ const MainWorkspace: React.FC = () => {
         isOpen={materialsDialogOpen}
         onClose={() => setMaterialsDialogOpen(false)}
         initialSection={dialogSection}
+        initialSheetMaterialId={sheetMaterialToEdit}
       />
+      {originalMaxCutImportOpen && (
+        <OriginalMaxCutImportModal onClose={() => setOriginalMaxCutImportOpen(false)} onImport={(data, includeSettings) => {
+          setMaterials(items => mergeMaterialLibrary(items, data.materials));
+          setEdgingMaterials(items => mergeMaterialLibrary(items, data.edgingMaterials));
+          setHardwareCatalog(items => mergeMaterialLibrary(items, data.hardware));
+          setLabourCatalog(items => mergeMaterialLibrary(items, data.labour));
+          setCustomers(items => mergeMaterialLibrary(items, data.customers));
+          setLibraryItems(items => mergeMaterialLibrary(items, data.library));
+          if (includeSettings && data.hasSettings) {
+            setSettings(data.applySettings);
+            if (data.unit) setUnit(data.unit);
+          }
+          setOriginalMaxCutImportOpen(false);
+          setActiveTab('input');
+        }} />
+      )}
 
       {/* Select a Report to Print Modal (Labels & Reports) */}
       <ReportPrintModal

@@ -310,6 +310,58 @@ namespace MaxCutStudio
                 object actObj;
                 string action = msg.TryGetValue("action", out actObj) && actObj != null ? actObj.ToString() : "";
 
+                if (action == "readOriginalMaxCut")
+                {
+                    string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                        "MaxCut Software", "MaxCut");
+                    if (msg.ContainsKey("browse") && object.Equals(msg["browse"], true))
+                    {
+                        using (var dialog = new FolderBrowserDialog { Description = "Select the original MaxCut data folder", ShowNewFolderButton = false })
+                        {
+                            if (Directory.Exists(folder)) dialog.SelectedPath = folder;
+                            if (dialog.ShowDialog(this) != DialogResult.OK)
+                            {
+                                PostResponse(new Dictionary<string, object> {
+                                    { "requestId", requestId }, { "ok", false }, { "canceled", true }
+                                });
+                                return;
+                            }
+                            folder = dialog.SelectedPath;
+                        }
+                    }
+                    var files = new Dictionary<string, string>();
+                    long bytes = 0;
+                    Action<string, string> read = (key, path) =>
+                    {
+                        if (!File.Exists(path)) return;
+                        long size = new FileInfo(path).Length;
+                        if (size > 4 * 1024 * 1024 || bytes + size > 12 * 1024 * 1024 || files.Count >= 256)
+                            throw new InvalidOperationException("The original MaxCut data is too large to import in one operation.");
+                        bytes += size;
+                        files.Add(key, File.ReadAllText(path));
+                    };
+                    foreach (string name in new[] { "Settings", "SheetMaterials", "EdgingMaterials",
+                        "HardwareMaterials", "LabourResources", "Customers" })
+                        read(name + ".xml", Path.Combine(folder, name + ".xml"));
+                    string library = Path.Combine(folder, "Library");
+                    Action<string, int> readLibrary = null;
+                    readLibrary = (directory, depth) =>
+                    {
+                        if (depth > 8 || (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) return;
+                        foreach (string path in Directory.EnumerateFiles(directory, "*.mclib"))
+                            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
+                                read("Library/" + path.Substring(library.Length + 1).Replace('\\', '/'), path);
+                        foreach (string child in Directory.EnumerateDirectories(directory))
+                            readLibrary(child, depth + 1);
+                    };
+                    if (Directory.Exists(library)) readLibrary(library, 0);
+                    PostResponse(new Dictionary<string, object> {
+                        { "requestId", requestId }, { "ok", files.Count > 0 }, { "files", files },
+                        { "error", files.Count > 0 ? null : "No original MaxCut data was found in this folder." }
+                    });
+                    return;
+                }
+
                 if (action == "getOdooProfile" || action == "saveOdooProfile")
                 {
                     string profile = null;
