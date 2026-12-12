@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
 import { edgingPattern, layoutEdges } from '../core/layoutEdging';
+import { PANEL_TEXT_FONT, placePanelText } from '../core/panelTextLayout';
 import { formatDimension } from '../core/units';
 import { EdgingMaterial, PanelItem, PlacedPart } from '../core/types';
 import { SettingsDialogMode } from './MaxCutSettingsDialog';
@@ -339,7 +340,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
       {/* Main 2-Column Split: Left Optimization Diagram + Right 4-Card Summary Sidebar */}
       <div className="flex-1 min-h-0 flex gap-[5px] overflow-hidden">
         {/* LEFT: Optimization Diagram Frame (1:1 Match to Real MaxCut) */}
-        <section className="flex-1 min-w-0 flex flex-col border border-[#444444] rounded-[2px] bg-[#ffffff] overflow-hidden">
+        <section className="relative flex-1 min-w-0 flex flex-col border border-[#444444] rounded-[2px] bg-[#ffffff] overflow-hidden">
           {/* Diagram Caption Bar */}
           <div className="mc-dock-header flex items-center justify-between px-[6px] h-[22px] shrink-0">
             <span className="text-[12px] text-[#000] font-normal truncate">
@@ -642,11 +643,15 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
               {activeSheet.parts.map((part, idx) => {
                 const { vx, vy, vw, vh } = mapRect(part.x, part.y, part.width, part.height);
                 const isSelected = part.instanceId === selectedInstanceId;
-                const labelText = formatPartLabel(part, idx);
-                const showHorizEdgeDim = !ts.screenHideDimensionsThatDoNotFit || vw > viewW * 0.08;
-                const showVertEdgeDim = !ts.screenHideDimensionsThatDoNotFit || vh > viewH * 0.05;
                 const hDimVal = isPortrait ? part.height : part.width;
                 const vDimVal = isPortrait ? part.width : part.height;
+                const annotations = placePanelText({
+                  x: vx, y: vy, width: vw, height: vh, label: formatPartLabel(part, idx),
+                  horizontal: formatDimension(hDimVal, unit, true), vertical: formatDimension(vDimVal, unit, true),
+                  labelSize: strokeUnit * 11 * panelFontScale, dimensionSize: strokeUnit * 9.5 * dimFontScale,
+                  inset: strokeUnit * 4, rotateLabel: ts.screenRotateLabelToLongestSide,
+                  hideDimensions: ts.screenHideDimensionsThatDoNotFit,
+                });
 
                 const grooves = part.groovesList || [];
                 const holes = part.holesList || [];
@@ -804,44 +809,21 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                         );
                       })}
 
-                    {/* Edge Dimension Texts (Inside Top & Left Edges matching Real MaxCut) */}
-                    {showHorizEdgeDim && (
+                    {annotations.map((annotation, i) => (
                       <text
-                        x={vx + vw / 2}
-                        y={vy + strokeUnit * 12}
+                        key={i}
+                        x={annotation.x}
+                        y={annotation.y}
                         textAnchor="middle"
+                        dominantBaseline="middle"
                         fill={fs.screenFontColor || '#000000'}
-                        fontSize={strokeUnit * 9.5 * dimFontScale}
+                        fontFamily={PANEL_TEXT_FONT}
+                        fontSize={annotation.fontSize}
+                        transform={annotation.rotated ? `rotate(-90 ${annotation.x} ${annotation.y})` : undefined}
                       >
-                        {formatDimension(hDimVal, unit, true)}
+                        {annotation.text}
                       </text>
-                    )}
-                    {showVertEdgeDim && (
-                      <text
-                        x={vx + strokeUnit * 11}
-                        y={vy + vh / 2}
-                        textAnchor="middle"
-                        fill={fs.screenFontColor || '#000000'}
-                        fontSize={strokeUnit * 9.5 * dimFontScale}
-                        transform={`rotate(-90 ${vx + strokeUnit * 11} ${vy + vh / 2})`}
-                      >
-                        {formatDimension(vDimVal, unit, true)}
-                      </text>
-                    )}
-
-                    {/* Center Panel Number / Label */}
-                    <text
-                      x={vx + vw / 2}
-                      y={vy + vh / 2}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      fill={fs.screenFontColor || '#000000'}
-                      fontSize={strokeUnit * 11 * panelFontScale}
-                      fontWeight="500"
-                      transform={isPortrait !== part.rotated ? `rotate(-90 ${vx + vw / 2} ${vy + vh / 2})` : undefined}
-                    >
-                      {labelText}
-                    </text>
+                    ))}
                   </g>
                 );
               })}
@@ -889,44 +871,14 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                 })}
             </svg>
 
-            {/* Bottom-Right Watermark: Circular Nav Arrows + Translucent "X1" + Authentic Grain PNG */}
+            {/* Bottom-right copy count and grain direction */}
             <div
               className="absolute right-[24px] bottom-[16px] z-20 flex flex-col items-center gap-2 pointer-events-auto"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-center gap-2">
-                {sheets.length > 1 && onSelectSheetIndex && (
-                  <div className="flex items-center gap-1.5 mr-1">
-                    {safeIndex > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectSheetIndex(safeIndex - 1)}
-                        title="Previous layout (Left Arrow)"
-                        aria-keyshortcuts="ArrowLeft"
-                        className="relative w-10 h-10 rounded-full border-2 border-white/80 bg-[#8e8686]/60 hover:bg-[#777]/80 flex items-center justify-center text-white cursor-pointer"
-                      >
-                        <ArrowLeft className="w-5 h-5" />
-                        {showShortcuts && <ShortcutBadge label="Left Arrow" className="-top-2 right-0" />}
-                      </button>
-                    )}
-                    {safeIndex < sheets.length - 1 && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectSheetIndex(safeIndex + 1)}
-                        title="Next layout (Right Arrow)"
-                        aria-keyshortcuts="ArrowRight"
-                        className="relative w-10 h-10 rounded-full border-2 border-white/80 bg-[#8e8686]/60 hover:bg-[#777]/80 flex items-center justify-center text-white cursor-pointer"
-                      >
-                        <ArrowRight className="w-5 h-5" />
-                        {showShortcuts && <ShortcutBadge label="Right Arrow" className="-top-2 left-0" />}
-                      </button>
-                    )}
-                  </div>
-                )}
-                <span className="text-[46px] font-bold leading-none text-white/55 tracking-tight select-none">
-                  X{activeSheet.repeatCount}
-                </span>
-              </div>
+              <span className="text-[46px] font-bold leading-none text-white/55 tracking-tight select-none">
+                X{activeSheet.repeatCount}
+              </span>
 
               {activeMaterial?.hasGrain ? (
                 <div role="img" aria-label={isPortrait ? 'Grain runs vertically' : 'Grain runs horizontally'}
@@ -942,6 +894,28 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
               )}
             </div>
           </div>
+          {sheets.length > 1 && onSelectSheetIndex && (
+            <nav aria-label="Layout navigation" className="pointer-events-none absolute inset-x-[clamp(8px,2vw,30px)] top-[62%] z-30 flex -translate-y-1/2 justify-between">
+              {([
+                { label: 'Previous layout', shortcut: 'Left Arrow', key: 'ArrowLeft', index: safeIndex - 1, Icon: ArrowLeft },
+                { label: 'Next layout', shortcut: 'Right Arrow', key: 'ArrowRight', index: safeIndex + 1, Icon: ArrowRight },
+              ]).map(({ label, shortcut, key, index, Icon }) => (
+                <button
+                  key={key}
+                  type="button"
+                  disabled={index < 0 || index >= sheets.length}
+                  onClick={() => onSelectSheetIndex(index)}
+                  title={`${label} (${shortcut})`}
+                  aria-label={label}
+                  aria-keyshortcuts={key}
+                  className="pointer-events-auto relative grid size-[clamp(54px,5vw,76px)] place-items-center rounded-full border-2 border-white/80 bg-[#716969]/80 text-white enabled:cursor-pointer enabled:hover:bg-[#575151] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-35"
+                >
+                  <Icon aria-hidden="true" className="size-1/2" />
+                  {showShortcuts && <ShortcutBadge label={shortcut} className="-top-2 left-1/2 -translate-x-1/2 whitespace-nowrap" />}
+                </button>
+              ))}
+            </nav>
+          )}
         </section>
 
         {/* Scroll the summary cards as a single column. */}

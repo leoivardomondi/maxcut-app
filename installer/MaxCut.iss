@@ -29,7 +29,6 @@ SolidCompression=yes
 
 [Tasks]
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
-Name: openwith; Description: "Offer MaxCut Business Edition in Open with for .mc3 files"; Flags: unchecked
 
 [Files]
 Source: "{#Staging}\MaxCutLauncher.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -45,10 +44,18 @@ Name: "{userdesktop}\MaxCut Business Edition"; Filename: "{app}\MaxCutLauncher.e
 [Registry]
 Root: HKCU; Subkey: "{#InstallKey}"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "{#InstallKey}"; ValueType: string; ValueName: "PreviousVersion"; ValueData: "{code:PreviousVersion}"
-Root: HKCU; Subkey: "Software\Classes\MaxCutStudio.Business.MC3"; ValueType: string; ValueData: "MaxCut Business Edition Job"; Flags: uninsdeletekey; Tasks: openwith
-Root: HKCU; Subkey: "Software\Classes\MaxCutStudio.Business.MC3\DefaultIcon"; ValueType: string; ValueData: "{app}\MaxCutLauncher.exe,0"; Tasks: openwith
-Root: HKCU; Subkey: "Software\Classes\MaxCutStudio.Business.MC3\shell\open\command"; ValueType: string; ValueData: """{app}\MaxCutLauncher.exe"" ""%1"""; Tasks: openwith
-Root: HKCU; Subkey: "Software\Classes\.mc3\OpenWithProgids"; ValueType: none; ValueName: "MaxCutStudio.Business.MC3"; Flags: uninsdeletevalue; Tasks: openwith
+Root: HKCU; Subkey: "Software\Classes\MaxCutStudio.Business.MC3"; ValueType: string; ValueData: "MaxCut Business Edition Project"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\MaxCutStudio.Business.MC3\DefaultIcon"; ValueType: string; ValueData: "{app}\MaxCutLauncher.exe,0"
+Root: HKCU; Subkey: "Software\Classes\MaxCutStudio.Business.MC3\shell\open\command"; ValueType: string; ValueData: """{app}\MaxCutLauncher.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\.mc3\OpenWithProgids"; ValueType: string; ValueName: "MaxCutStudio.Business.MC3"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mcx\OpenWithProgids"; ValueType: string; ValueName: "MaxCutStudio.Business.MC3"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mcpack\OpenWithProgids"; ValueType: string; ValueName: "MaxCutStudio.Business.MC3"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\Applications\MaxCutLauncher.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "MaxCut Business Edition"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\MaxCutLauncher.exe\DefaultIcon"; ValueType: string; ValueData: "{app}\MaxCutLauncher.exe,0"
+Root: HKCU; Subkey: "Software\Classes\Applications\MaxCutLauncher.exe\shell\open\command"; ValueType: string; ValueData: """{app}\MaxCutLauncher.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\MaxCutLauncher.exe\SupportedTypes"; ValueType: string; ValueName: ".mc3"
+Root: HKCU; Subkey: "Software\Classes\Applications\MaxCutLauncher.exe\SupportedTypes"; ValueType: string; ValueName: ".mcx"
+Root: HKCU; Subkey: "Software\Classes\Applications\MaxCutLauncher.exe\SupportedTypes"; ValueType: string; ValueName: ".mcpack"
 
 [Run]
 Filename: "{app}\MaxCutLauncher.exe"; Description: "Open MaxCut Business Edition"; Flags: nowait postinstall skipifsilent

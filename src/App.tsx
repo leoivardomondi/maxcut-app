@@ -127,6 +127,8 @@ const MainWorkspace: React.FC = () => {
     redo,
     combineProjectData,
     optimizationResult,
+    selectedSheetIndex,
+    setSelectedSheetIndex,
     isOptimizationStale,
     isOptimizing,
     reOptimize,
@@ -275,23 +277,6 @@ const MainWorkspace: React.FC = () => {
   }, [isDirty, jobDetails.jobName]);
 
   // Optimized Sheets view state
-  const [selectedSheetIndex, setSelectedSheetIndexState] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem('maxcut_selected_sheet_index');
-      if (saved !== null) {
-        const parsed = parseInt(saved, 10);
-        if (!isNaN(parsed) && parsed >= 0) return parsed;
-      }
-    } catch {}
-    return 0;
-  });
-
-  const setSelectedSheetIndex = (idx: number) => {
-    setSelectedSheetIndexState(idx);
-    try {
-      localStorage.setItem('maxcut_selected_sheet_index', String(idx));
-    } catch {}
-  };
   const [zoom, setZoom] = useState(1);
   const [rotateLayout, setRotateLayout] = useState(false);
   const [flipLayout, setFlipLayout] = useState(false);
@@ -1388,7 +1373,6 @@ const MainWorkspace: React.FC = () => {
       if (e.key === 'F5' && !anyModalOpen) {
         e.preventDefault();
         reOptimize();
-        setActiveTab('layout');
         return;
       }
 
@@ -2556,7 +2540,6 @@ const MainWorkspace: React.FC = () => {
         onClose={() => setSetupWizardModalOpen(false)}
         onReOptimize={() => {
           reOptimize();
-          setActiveTab('layout');
         }}
       />
 

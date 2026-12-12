@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FileSpreadsheet, FolderOpen, Printer, Save, X } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
 import { edgingPattern, layoutEdges } from '../core/layoutEdging';
+import { PANEL_TEXT_FONT, placePanelText } from '../core/panelTextLayout';
 import { computePanelDimensions } from '../core/panelMath';
 import { computeJobCosting } from '../core/costingEngine';
 import { formatCurrency } from '../core/currency';
@@ -257,17 +258,19 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
           return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${esc(lf.printEdgingLineColor || '#000')}" stroke-width="${strokeU * 0.65}" stroke-dasharray="${edgingPattern(edgingIds.indexOf(edge.id), strokeU)}"/>`;
         }).join('');
 
-        const horizDim = formatDimension(pw, unit, true);
-        const vertDim = formatDimension(ph, unit, true);
-        const dimFs = strokeU * 9 * ((fs.printPanelDimFontSize || 26) / 26);
-        const lblFs = strokeU * 10.5 * ((fs.printPanelFontSize || 30) / 30);
+        const annotations = placePanelText({
+          x: px, y: py, width: pw, height: ph, label: lbl,
+          horizontal: formatDimension(pw, unit, true), vertical: formatDimension(ph, unit, true),
+          labelSize: strokeU * 10.5 * ((fs.printPanelFontSize || 30) / 30),
+          dimensionSize: strokeU * 9 * ((fs.printPanelDimFontSize || 26) / 26), inset: strokeU * 4,
+          rotateLabel: settings.textSettings?.printRotateLabelToLongestSide ?? true,
+          hideDimensions: settings.textSettings?.printHideDimensionsThatDoNotFit ?? true,
+        });
 
         return `
           <rect x="${px}" y="${py}" width="${pw}" height="${ph}" fill="#ffffff" stroke="${lf.printPanelLineColor || '#000'}" stroke-width="${strokeU * 1.4}"/>
           ${edgingSvg}
-          ${pw > strokeU * 38 && ph > strokeU * 20 ? `<text x="${px + pw / 2}" y="${py + strokeU * 12}" text-anchor="middle" font-size="${dimFs}" fill="#000">${esc(horizDim)}</text>` : ''}
-          ${ph > strokeU * 38 && pw > Math.max(strokeU * 32, dimFs * 2 + lblFs * lbl.length) ? `<text x="${px + strokeU * 11}" y="${py + ph / 2}" text-anchor="middle" font-size="${dimFs}" fill="#000" transform="rotate(-90 ${px + strokeU * 11} ${py + ph / 2})">${esc(vertDim)}</text>` : ''}
-          <text x="${px + pw / 2}" y="${py + ph / 2 + lblFs * 0.35}" text-anchor="middle" font-size="${lblFs}" font-weight="400" fill="${fs.printFontColor || '#000'}">${esc(lbl)}</text>
+          ${annotations.map(t => `<text x="${t.x}" y="${t.y}" text-anchor="middle" dominant-baseline="middle" font-family="${PANEL_TEXT_FONT}" font-size="${t.fontSize}" fill="${esc(fs.printFontColor || '#000')}" ${t.rotated ? `transform="rotate(-90 ${t.x} ${t.y})"` : ''}>${esc(t.text)}</text>`).join('')}
         `;
       })
       .join('');

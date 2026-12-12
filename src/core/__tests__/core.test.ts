@@ -12,6 +12,7 @@ import { computeJobCosting } from '../costingEngine';
 import { generateSheetDxf } from '../dxfExporter';
 import { exportProjectToMc3Xml, parseMc3File } from '../maxcutProjectFile';
 import { resolveImportMaterials, sheetThicknessFromName } from '../importMaterialMatching';
+import { placePanelText } from '../panelTextLayout';
 import { DEFAULT_ODOO_ADDON_SETTINGS } from '../odooProfile';
 import { generateCode39Svg, generateQrMatrixSvg } from '../barcodes';
 import {
@@ -26,6 +27,25 @@ import {
 } from '../types';
 
 const mmToIn = (mm: number) => mm / 25.4;
+
+describe('Sheet diagram text', () => {
+  const options = {
+    x: 0, y: 0, width: 80, height: 180, label: '10', horizontal: '384 mm', vertical: '2400 mm',
+    labelSize: 11, dimensionSize: 9, inset: 4, rotateLabel: true, hideDimensions: true,
+  };
+
+  it('keeps both measurements when there is room and orients the number to the panel', () => {
+    const labels = placePanelText(options);
+    expect(labels.map(({ text, rotated }) => [text, rotated]))
+      .toEqual([['10', true], ['384 mm', false], ['2400 mm', true]]);
+    expect(placePanelText({ ...options, width: 180, height: 80 })[0].rotated).toBe(false);
+  });
+
+  it('gives the panel number priority when a dimension would overlap it', () => {
+    const labels = placePanelText({ ...options, width: 23, height: 70 });
+    expect(labels.map(({ text }) => text)).toEqual(['10']);
+  });
+});
 
 const birchSheet: SheetMaterial = {
   id: 'mat-birch',
@@ -57,6 +77,40 @@ const baseSettings: OptimizationSettings = {
   projectTitle: 'Test Job',
   customerName: 'Test Workshop',
 };
+
+it.each([
+  { name: '12-panel sheet', sizes: [[558, 448, 8], [350, 300, 2], [852, 150, 2]], offcut: [869.5, 309] },
+  { name: '24-panel mixed-direction sheet', sizes: [[914, 100, 11], [350, 300, 9], [196, 904, 4]], offcut: [454, 304.5] },
+  { name: 'left-packed strip sheet', sizes: [[914, 558, 2], [556, 500, 1], [495, 427, 1], [414, 278, 1],
+    [352, 150, 1], [500, 130, 1], [1164, 100, 2], [760, 50, 1]], offcut: [657, 427], stripsOnLeft: 2 },
+  { name: 'equal-offcut strip ordering', sizes: [[2100, 558, 1], [2200, 100, 1]],
+    offcut: [2432, 547], stripsOnLeft: 1 },
+])('consolidates the reusable right-hand offcut for the $name', ({ sizes, offcut, stripsOnLeft }) => {
+  const sheet = {
+    ...birchSheet,
+    length: mmToIn(2440), width: mmToIn(1220), kerf: mmToIn(3.5),
+    trimTop: mmToIn(4), trimBottom: mmToIn(4), trimLeft: mmToIn(4), trimRight: mmToIn(4),
+  };
+  const panels: PanelItem[] = sizes.map(([length, width, quantity]) => ({
+    id: `${length}x${width}`, name: `${length}x${width}`, materialId: sheet.id, groupTag: '',
+    length: mmToIn(length), width: mmToIn(width), quantity,
+    enabled: true, grain: 'length', edging: {},
+  }));
+  const result = runOptimization(panels, [sheet], [], baseSettings);
+  expect(result.totalPhysicalSheets).toBe(1);
+  expect(result.unplacedParts).toEqual([]);
+  expect(result.sheets[0].parts).toHaveLength(panels.reduce((sum, panel) => sum + panel.quantity, 0));
+  expect(result.sheets[0].parts.every(part => !part.rotated)).toBe(true);
+  expect(result.sheets[0].offcuts.some(piece => piece.isReusable &&
+    piece.width >= mmToIn(offcut[0]) - 1e-5 && piece.height >= mmToIn(offcut[1]) - 1e-5),
+  JSON.stringify(result.sheets[0].offcuts.map(piece => [piece.width * 25.4, piece.height * 25.4]))).toBe(true);
+  if (stripsOnLeft) {
+    const strips = result.sheets[0].parts.filter(part => Math.abs(part.height - mmToIn(100)) < 1e-5);
+    const otherParts = result.sheets[0].parts.filter(part => !strips.includes(part));
+    expect(strips).toHaveLength(stripsOnLeft);
+    expect(Math.max(...strips.map(part => part.y + part.height))).toBeLessThan(Math.min(...otherParts.map(part => part.y)));
+  }
+});
 
 const baseJobDetails: JobDetails = {
   jobName: 'Kitchen Remodel',

@@ -128,7 +128,6 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
     selectedIds,
     setSelectedIds,
     reOptimize,
-    setActiveTab,
   } = useProjectStore();
 
   const [libraryFilter, setLibraryFilter] = useState('');
@@ -1563,7 +1562,6 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
               onClick={() => {
                 closeCtx();
                 reOptimize();
-                setActiveTab('layout');
               }}
               className="w-full flex items-center justify-between text-left pr-3 py-1 hover:bg-[#b5d7f3]"
             >

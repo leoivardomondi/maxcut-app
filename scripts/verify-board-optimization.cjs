@@ -23,6 +23,9 @@ app.whenReady().then(async () => {
         sessionStorage.setItem('maxcut_window_initialized', 'true');
         sessionStorage.setItem('maxcut_active_tab', 'layout');`);
       await win.loadURL(process.env.MAXCUT_PACKAGED_TEST_URL);
+      await wait(`sessionStorage.getItem('maxcut_active_tab') === 'input'`);
+      assert.equal(await js("!!document.querySelector('[role=status]')"), false);
+      await js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key:'F5', bubbles:true, cancelable:true}))");
       await wait(`[...document.querySelectorAll('[role="status"]')].some(el => el.textContent.includes('Processing…'))
         && !document.body.textContent.includes('Total Quantity of Sheets')`);
       await wait("document.body.textContent.includes('Total Panels : 375')");
@@ -72,22 +75,39 @@ app.whenReady().then(async () => {
     }
     await win.loadURL('http://127.0.0.1:5179/scripts/regression-ui.html');
     await wait('!!window.testStore');
-    assert.equal((await js('testStore.importProjectJson(JSON.stringify(testFixture))')).ok, true);
-    await js("showTestView('layout')");
+    await js(`testStore.setSettings(previous => ({
+      ...previous, lockedSheetIds: ['previous-job'],
+      manualPlacementOverrides: { 'previous-panel': { x: 0, y: 0, rotated: false } },
+    }))`);
+    await wait("testStore.settings.lockedSheetIds?.[0] === 'previous-job'");
+    assert.equal((await js(`testStore.importProjectJson(JSON.stringify({
+      ...testFixture, settings: {
+        ...testFixture.settings, lockedSheetIds: undefined, manualPlacementOverrides: undefined,
+      },
+    }))`)).ok, true);
+    await wait("testStore.panels.length > 0 && testStore.activeTab === 'input'");
+    assert.equal(await js('testStore.settings.lockedSheetIds.length'), 0);
+    assert.equal(await js('Object.keys(testStore.settings.manualPlacementOverrides).length'), 0);
+    assert.equal(await js('testStore.isOptimizing'), false);
+    await js('testStore.reOptimize()');
     await wait('testStore.isOptimizing');
     assert.equal(await js('testStore.optimizationResult.sheets.length'), 0);
     await wait('!testStore.isOptimizing');
     assert.equal(await js('testStore.optimizationResult.totalPartsPlaced'), 375);
     assert.equal(await js('testStore.optimizationResult.totalPhysicalSheets'), 64);
     assert.equal(await js('testStore.optimizationResult.usesReferenceLayouts'), false);
+    assert.equal(await js('testStore.activeTab'), 'layout');
     console.log('PASS: app found 64 boards from the 375 inputs with the background solver');
-    await js('testStore.reOptimize()');
-    await wait('testStore.isOptimizing');
+    await js('testStore.setSettings(previous => ({ ...previous, optimizationSeed: 123 }))');
+    await wait("testStore.isOptimizing && testStore.activeTab === 'input'");
     assert.equal(await js('testStore.optimizationResult.sheets.length'), 0);
+    await js('testStore.setPanels(panels => [{ ...panels[0], quantity: 1, enabled: true }])');
+    await wait("!testStore.isOptimizing && testStore.activeTab === 'layout'");
+    assert.equal(await js('testStore.optimizationResult.totalPartsPlaced'), 1);
     await js('testStore.setPanels([])');
     await wait('!testStore.isOptimizing');
     assert.equal(await js('testStore.optimizationResult.totalPartsPlaced'), 0);
-    console.log('PASS: editing the cutting list cancels the old search and clears its result');
+    console.log('PASS: settings and cutting list edits start a fresh search and discard stale results');
     win.destroy();
     app.quit();
   } catch (error) {

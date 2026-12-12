@@ -1178,7 +1178,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                 type="button"
                 onClick={() => {
                   reOptimize();
-                  setActiveTab('layout');
                   closeMenus();
                 }}
                 className="w-full flex items-center justify-between text-left pr-3 py-1 hover:bg-[#b5d7f3] border border-transparent hover:border-[#7eb4ea]"
@@ -2662,7 +2661,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                 disabled={!hasItems}
                 onClick={() => {
                   reOptimize();
-                  setActiveTab('layout');
                 }}
                 className="mc-ribbon-btn relative ml-7 mr-3 flex flex-col items-center justify-center px-3 py-0.5 disabled:opacity-30 disabled:grayscale disabled:pointer-events-none cursor-pointer shrink-0"
               >

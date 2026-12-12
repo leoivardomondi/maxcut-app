@@ -35,6 +35,9 @@ describe('375-panel production benchmark', () => {
       .map(sheet => sheet.repeatCount)).toEqual([1, 1, 8, 1, 2, 1]);
     expect(result.sheets.filter(sheet => sheet.materialName.startsWith('Summer Oak'))
       .reduce((sum, sheet) => sum + sheet.repeatCount, 0)).toBe(43);
+    const lastSummerOak = result.sheets.filter(sheet => sheet.materialName.startsWith('Summer Oak')).at(-1)!;
+    expect(lastSummerOak.offcuts.some(offcut => offcut.isReusable &&
+      offcut.width * 25.4 >= 1430 - tolerance && offcut.height * 25.4 >= 493.5 - tolerance)).toBe(true);
     expect(job.materials.filter(m => m.hasGrain).map(m => m.name)).toEqual([
       'Summer Oak MDF 18mm', 'Moonlight 18mm', 'Backer Summer Oak 3mm',
     ]);

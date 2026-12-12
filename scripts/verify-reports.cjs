@@ -18,6 +18,7 @@ app.whenReady().then(async()=>{
     const project = referenceProject ? fs.readFileSync(referenceProject, 'utf8') : await js('JSON.stringify(testFixture)');
     const imported = await js(`testStore.importProjectJson(${JSON.stringify(project)});`);
     assert.equal(imported.ok, true, imported.error);
+    await js('testStore.reOptimize()');
     await wait('testStore.optimizationResult.totalPartsPlaced===375');
     const expected=await js('testStore.optimizationResult.sheets.length');
     if (referenceProject) {

@@ -50,6 +50,7 @@ app.whenReady().then(async()=>{
     assert.equal(await js('testStore.materials.length'),1,'must not fabricate materials');
     console.log('PASS: native XML missing-material dialog, cancel, selector and replacement import');
     await js(`testStore.importProjectJson(JSON.stringify(testFixture));`);
+    await js('testStore.reOptimize()');
     await wait('testStore.optimizationResult.totalPartsPlaced===375');
     const expected=await js('testStore.optimizationResult.sheets.length');
     console.log('Fixture layouts:',expected);

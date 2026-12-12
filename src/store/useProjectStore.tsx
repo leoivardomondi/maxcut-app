@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   CompanyProfile,
   CustomerRecord,
@@ -26,6 +26,7 @@ import {
 import { MissingMaterialsDialog } from '../components/MissingMaterialsDialog';
 import { ImportedProjectData, ImportedMaterialReference, resolveImportMaterials, mergeMaterialLibrary } from '../core/importMaterialMatching';
 import { runOptimization } from '../core/guillotineOptimizer';
+import { prepareBoardOptimization } from '../core/prepareBoardOptimization';
 import { WORKSHOP_SHEET_MATERIALS } from './workshopMaterials';
 import { exportProjectToMc3Xml, parseMc3File } from '../core/maxcutProjectFile';
 import { DEFAULT_ODOO_ADDON_SETTINGS, loadOdooProfile, saveOdooProfile, withoutOdooAddon } from '../core/odooProfile';
@@ -732,6 +733,8 @@ interface ProjectContextValue extends ProjectStateSnapshot {
   saveToLibrary: (item: LibraryItemRecord) => void;
   deleteLibraryItem: (id: string) => void;
   optimizationResult: OptimizationResult;
+  selectedSheetIndex: number;
+  setSelectedSheetIndex: (index: number) => void;
   isOptimizationStale: boolean;
   isOptimizing: boolean;
   reOptimize: () => void;
@@ -826,27 +829,18 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, []);
 
   const [activeTab, setActiveTabState] = useState<ActiveTab>(() => {
-    if (isNewJob) return 'input';
-    try {
-      const winTab =
-        sessionStorage.getItem('maxcut_active_tab') ||
-        localStorage.getItem(`maxcut_active_tab_${windowId}`) ||
-        (localStorage.getItem('maxcut_active_tab') as ActiveTab | null);
-      if (winTab && ['job_details', 'input', 'layout', 'summary'].includes(winTab)) {
-        return winTab as ActiveTab;
-      }
-    } catch {}
+    // Projects open on their source items before the first optimisation.
     return 'input';
   });
 
-  const setActiveTab = (tab: ActiveTab) => {
+  const setActiveTab = useCallback((tab: ActiveTab) => {
     setActiveTabState(tab);
     try {
       sessionStorage.setItem('maxcut_active_tab', tab);
       localStorage.setItem(`maxcut_active_tab_${windowId}`, tab);
       localStorage.setItem('maxcut_active_tab', tab);
     } catch {}
-  };
+  }, [windowId]);
 
   const initialData = useMemo<ProjectStateSnapshot>(() => {
     const blank: ProjectStateSnapshot = {
@@ -905,7 +899,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
             grainMatchGroups: parsed.grainMatchGroups || [],
             jobDetails: { ...DEFAULT_JOB_DETAILS, ...(parsed.jobDetails || {}) },
             settings: mergeSettings(parsed.settings),
-            activeTab: parsed.activeTab || 'input',
+            activeTab: 'input',
           };
         }
       }
@@ -1302,45 +1296,57 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [panels, groups]);
 
   const [optimizationRevision, setOptimizationRevision] = useState(0);
+  const [projectRevision, setProjectRevision] = useState(0);
   const packingInputs = useMemo(() => ({
     args: [effectivePanels, materials, edgingMaterials, projectSettings, grainMatchGroups] as Parameters<typeof runOptimization>,
-    revision: optimizationRevision,
-  }), [effectivePanels, materials, edgingMaterials, projectSettings, grainMatchGroups, optimizationRevision]);
+    projectRevision,
+  }), [effectivePanels, materials, edgingMaterials, projectSettings, grainMatchGroups,
+    edgingItems, hardware, labour, groups, unit, optimizationRevision, projectRevision]);
+  const [openedInputs, setOpenedInputs] = useState(packingInputs);
+  const openingProject = openedInputs.projectRevision !== projectRevision;
+  if (openingProject) setOpenedInputs(packingInputs);
   const hasPanelsToOptimize = useMemo(() =>
     effectivePanels.some(panel => panel.enabled && panel.quantity > 0), [effectivePanels]);
   const emptyResult = useMemo(() => runOptimization([], [], [], projectSettings), [projectSettings]);
   const [completedPlan, setCompletedPlan] = useState<{ inputs: typeof packingInputs; result: OptimizationResult }>();
+  const [selectedSheetIndex, setSelectedSheetIndex] = useState(0);
   const currentPlan = completedPlan?.inputs === packingInputs ? completedPlan.result : undefined;
-  const isOptimizing = hasPanelsToOptimize && !currentPlan;
+  const isOptimizing = !openingProject && packingInputs !== openedInputs && hasPanelsToOptimize && !currentPlan;
 
-  useEffect(() => {
-    if (!hasPanelsToOptimize) return;
+  useLayoutEffect(() => {
+    if (!isOptimizing) return;
+    setActiveTab('input');
     let worker: Worker | undefined;
     let cancelled = false;
     const complete = (result: OptimizationResult) => {
       worker?.terminate();
-      if (!cancelled) setCompletedPlan({ inputs: packingInputs, result });
+      if (!cancelled) {
+        setCompletedPlan({ inputs: packingInputs, result });
+        setSelectedSheetIndex(0);
+        setActiveTab('layout');
+      }
     };
-    const fallback = () => {
+    const fallback = async () => {
+      worker?.terminate();
+      if (cancelled) return;
+      const [panels, , , settings] = packingInputs.args;
+      await prepareBoardOptimization(panels, settings);
       if (!cancelled) complete(runOptimization(...packingInputs.args));
     };
-    // Let closely spaced edits settle and paint the processing indicator
-    // before starting a new job. Older jobs are terminated on input changes.
-    const start = window.setTimeout(() => {
-      try {
-        worker = new Worker(new URL('../core/boardOptimization.worker.ts', import.meta.url), { type: 'module' });
-        worker.onmessage = ({ data }: MessageEvent<OptimizationResult | null>) => {
-          if (data) complete(data);
-          else fallback();
-        };
-        worker.onerror = fallback;
-        worker.postMessage(packingInputs.args);
-      } catch {
-        fallback();
-      }
-    }, 100);
-    return () => { cancelled = true; window.clearTimeout(start); worker?.terminate(); };
-  }, [hasPanelsToOptimize, packingInputs]);
+    let fallbackTimer: number | undefined;
+    try {
+      worker = new Worker(new URL('../core/boardOptimization.worker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = ({ data }: MessageEvent<OptimizationResult | null>) => {
+        if (data) complete(data);
+        else fallback();
+      };
+      worker.onerror = fallback;
+      worker.postMessage(packingInputs.args);
+    } catch {
+      fallbackTimer = window.setTimeout(fallback, 0);
+    }
+    return () => { cancelled = true; window.clearTimeout(fallbackTimer); worker?.terminate(); };
+  }, [isOptimizing, packingInputs, setActiveTab]);
 
   const optimizationResult = useMemo(() => {
     const res = currentPlan ?? emptyResult;
@@ -1439,6 +1445,13 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     redoStackRef.current = [];
     setHistoryVersion((v) => v + 1);
     suppressNextDirtyRef.current = true;
+    setProjectRevision(revision => revision + 1);
+    setSettings(prev => ({
+      ...prev,
+      referenceLayouts: undefined,
+      lockedSheetIds: undefined,
+      manualPlacementOverrides: undefined,
+    }));
 
     let nextJobCode = 'New Job';
     if (settings.autoJobCode?.enabled) {
@@ -1535,6 +1548,8 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     const data = await matchImportedMaterials(res.data);
     if (!data) return {ok:false, canceled:true};
+    setProjectRevision(revision => revision + 1);
+    setActiveTab('input');
     undoStackRef.current = [];
     redoStackRef.current = [];
     setHistoryVersion((v) => v + 1);
@@ -1556,7 +1571,13 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (data.jobDetails) {
       setJobDetailsRaw({ ...DEFAULT_JOB_DETAILS, ...data.jobDetails });
     }
-    setSettings((prev) => mergeSettings({ ...prev, referenceLayouts: undefined, ...data.settings }));
+    setSettings((prev) => mergeSettings({
+      ...prev,
+      referenceLayouts: undefined,
+      lockedSheetIds: undefined,
+      manualPlacementOverrides: undefined,
+      ...data.settings,
+    }));
     if (filePath) setCurrentFilePath(filePath);
     if (fileName) addRecentFile(fileName, filePath);
 
@@ -1708,6 +1729,8 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         saveToLibrary,
         deleteLibraryItem,
         optimizationResult,
+        selectedSheetIndex,
+        setSelectedSheetIndex,
         isOptimizationStale,
         isOptimizing,
         reOptimize,
