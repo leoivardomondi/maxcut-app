@@ -566,10 +566,9 @@ function prepareTemplateCommands(value: unknown): unknown[][] {
  */
 export async function createOdooQuotation(
   cfg: OdooAddonSettings,
-  params: { partnerId: number; template: OdooQuotationTemplate; clientOrderRef?: string; lines?: readonly OdooOrderLinePayload[] }
+  params: { partnerId: number; template?: OdooQuotationTemplate; clientOrderRef?: string; lines?: readonly OdooOrderLinePayload[] }
 ): Promise<OdooSaleOrderRecord> {
   if (!Number.isInteger(params.partnerId) || params.partnerId <= 0) throw new Error('Select an Odoo customer.');
-  if (!Number.isInteger(params.template?.id) || params.template.id <= 0) throw new Error('Select an Odoo quotation template.');
   for (const line of params.lines || []) {
     if (!Number.isInteger(line.product_id) || Number(line.product_id) < 1 || line.display_type ||
         !Number.isFinite(line.product_uom_qty) || Number(line.product_uom_qty.toFixed(3)) <= 0 ||
@@ -577,6 +576,42 @@ export async function createOdooQuotation(
       throw new Error('Select matched Odoo products with positive quantities and valid prices.');
     }
   }
+
+  const specification = { name: {}, state: {}, partner_id: { fields: { display_name: {} } } };
+  type SavedDraft = { id: number; name: string; state: string; partner_id: { id: number; display_name: string } };
+
+  // When no explicit template is specified, let Odoo apply its own default quotation template automatically.
+  if (!params.template) {
+    const orderLines: unknown[][] = [];
+    if (params.lines?.length) {
+      let sequence = 0;
+      orderLines.push([0, 0, { display_type: 'line_section', name: 'MaxCut Job Summary', sequence: (sequence += 10) }]);
+      for (const line of params.lines) {
+        orderLines.push([0, 0, {
+          product_id: line.product_id,
+          name: line.name,
+          sequence: (sequence += 10),
+          product_uom_qty: Number(line.product_uom_qty.toFixed(3)),
+          ...(line.price_unit === undefined ? {} : { price_unit: Number(line.price_unit.toFixed(2)) }),
+        }]);
+      }
+    }
+    const saveValues: Record<string, unknown> = {
+      partner_id: params.partnerId,
+      ...(params.clientOrderRef ? { client_order_ref: params.clientOrderRef } : {}),
+      ...(orderLines.length ? { order_line: orderLines } : {}),
+    };
+    const rows = cfg.apiMode === 'jsonrpc'
+      ? await callOdooJsonRpc<SavedDraft[]>(cfg, 'sale.order', 'web_save', [[], saveValues, specification])
+      : await callOdooJson2<SavedDraft[]>(cfg, 'sale.order', 'web_save', { ids: [], vals: saveValues, specification });
+    const draft = rows?.[0];
+    if (!draft?.id || !draft.name || !draft.partner_id || draft.state !== 'draft') {
+      throw new Error('Odoo did not return the saved quotation. Search for it before trying to create it again.');
+    }
+    return { ...draft, partner_id: [draft.partner_id.id, draft.partner_id.display_name] };
+  }
+
+  if (!Number.isInteger(params.template.id) || params.template.id <= 0) throw new Error('Select an Odoo quotation template.');
   const vals: Record<string, unknown> = {
     partner_id: params.partnerId,
     sale_order_template_id: params.template.id,
@@ -628,8 +663,6 @@ export async function createOdooQuotation(
   }
   const options = prepareTemplateCommands(prepared.value.sale_order_option_ids);
   const saveValues = { ...vals, order_line: lines, ...(options.length ? { sale_order_option_ids: options } : {}) };
-  const specification = { name: {}, state: {}, partner_id: { fields: { display_name: {} } } };
-  type SavedDraft = { id: number; name: string; state: string; partner_id: { id: number; display_name: string } };
   const rows = cfg.apiMode === 'jsonrpc'
     ? await callOdooJsonRpc<SavedDraft[]>(cfg, 'sale.order', 'web_save', [[], saveValues, specification])
     : await callOdooJson2<SavedDraft[]>(cfg, 'sale.order', 'web_save', { ids: [], vals: saveValues, specification });

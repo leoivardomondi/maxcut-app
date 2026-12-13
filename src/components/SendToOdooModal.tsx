@@ -17,10 +17,8 @@ import {
   createOdooQuotation,
   fetchOdooProducts,
   fetchOdooOrderLinkDetails,
-  fetchDefaultOdooQuotationTemplate,
   OdooOrderLinePayload,
   OdooQuotationCustomer,
-  OdooQuotationTemplate,
   OdooSaleOrderRecord,
   postOdooJobSummary,
   searchOdooQuotationCustomers,
@@ -99,9 +97,6 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
   const [customerError, setCustomerError] = useState<string>();
   const [searchingCustomers, setSearchingCustomers] = useState(false);
   const customerRequest = useRef(0);
-  const [defaultTemplate, setDefaultTemplate] = useState<OdooQuotationTemplate | null>(null);
-  const [templateError, setTemplateError] = useState<string>();
-  const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [deselectedKeys, setDeselectedKeys] = useState<Record<string, boolean>>({});
   const [quantityAudit, setQuantityAudit] = useState<{ key: string; result?: QuantityAuditResult; error?: string } | null>(null);
   const [checkingQuantities, setCheckingQuantities] = useState(false);
@@ -174,22 +169,12 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
   }, [isOpen, jobCustomer, cfg.serverUrl, cfg.apiKey, cfg.database, cfg.apiMode, cfg.username]);
 
   useEffect(() => {
-    setDefaultTemplate(null);
     setOdooProducts([]);
-    setTemplateError(undefined);
     setCatalogError(undefined);
     const load = isOpen && configured && !linkedOrder;
-    setLoadingTemplates(Boolean(load));
     setLoadingProducts(Boolean(load));
     if (!load) return;
     let active = true;
-    void fetchDefaultOdooQuotationTemplate(cfg).then(template => {
-      if (active) setDefaultTemplate(template);
-    }).catch(error => {
-      if (active) setTemplateError(error instanceof Error ? error.message : String(error));
-    }).finally(() => {
-      if (active) setLoadingTemplates(false);
-    });
     void fetchOdooProducts(cfg).then(products => {
       if (active) setOdooProducts(products);
     }).catch(error => {
@@ -440,7 +425,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
 
   const handleCreateDraftQuotation = async () => {
     const customer = customerResults?.find(({ id }) => String(id) === selectedPartnerId);
-    if (!canCreate || !customer || !defaultTemplate || writeInFlight.current) return;
+    if (!canCreate || !customer || writeInFlight.current) return;
     const lines: OdooOrderLinePayload[] = chosen.map(line => ({
       product_id: line.matchedProduct!.id,
       name: line.matchedProduct!.name,
@@ -453,7 +438,6 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     try {
       const so = await createOdooQuotation(cfg, {
         partnerId: customer.id,
-        template: defaultTemplate,
         clientOrderRef: jobDetails.jobCode || jobDetails.jobName || undefined,
         lines,
       });
@@ -704,14 +688,9 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
                   </option>
                 ))}
               </select>
-              <p className="text-[11px] text-[#555]">
-                {loadingTemplates ? 'Loading default template…' : defaultTemplate ? `Default template: ${defaultTemplate.name}` :
-                  configured && 'Set a default quotation template in Odoo Settings.'}
-              </p>
-              {templateError && <p role="alert" className="text-[#991b1b]">{templateError}</p>}
               <button
                 type="button"
-                disabled={busy || searchingCustomers || !selectedPartnerId || !defaultTemplate || !canCreate}
+                disabled={busy || searchingCustomers || !selectedPartnerId || !canCreate}
                 onClick={handleCreateDraftQuotation}
                 className="mc-odoo-button w-full"
               >

@@ -14,8 +14,6 @@ import {
   ensureOdooBoardProduct,
   fetchOdooBoardProducts,
   fetchOdooCustomers,
-  fetchOdooQuotationTemplates,
-  OdooQuotationTemplate,
   normalizeOdooConnection,
   testOdooConnection,
 } from '../core/odooClient';
@@ -59,7 +57,6 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
   const [odooProducts, setOdooProducts] = useState<OdooProductLite[]>([]);
   const [productsLoaded, setProductsLoaded] = useState(false);
   const [odooCustomers, setOdooCustomers] = useState<CustomerRecord[] | null>(null);
-  const [templates, setTemplates] = useState<OdooQuotationTemplate[]>([]);
   const hasChanges = JSON.stringify(cfg) !== JSON.stringify(savedCfg);
 
   useEffect(() => {
@@ -68,7 +65,6 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
     setProductsLoaded(false);
     setOdooProducts([]);
     setOdooCustomers(null);
-    setTemplates([]);
   }, [isOpen, savedCfg]);
 
   useEffect(() => {
@@ -260,20 +256,6 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
     setStatusMsg({ ok: true, text: `Imported ${newCustomers.length} customer(s) into the MaxCut customer library.` });
   };
 
-  const handleLoadTemplates = async () => {
-    setBusy(true);
-    setStatusMsg(null);
-    try {
-      const rows = await fetchOdooQuotationTemplates(cfg);
-      setTemplates(rows);
-      if (!rows.length) setStatusMsg({ ok: false, text: 'No quotation templates are available in Odoo.' });
-    } catch (error) {
-      setStatusMsg({ ok: false, text: error instanceof Error ? error.message : String(error) });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <OdooDialog
       title="Odoo Addon"
@@ -447,21 +429,6 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
                   Include <strong>Optimised Panels</strong> count-only line (price 0) in new draft quotations
                 </span>
               </label>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <label htmlFor="odoo-default-template">Default quotation template</label>
-                <select id="odoo-default-template" value={cfg.defaultQuotationTemplateId || ''}
-                  onChange={event => updateCfg({ defaultQuotationTemplateId: Number(event.target.value) || undefined })}
-                  className="mc-odoo-button">
-                  <option value="">Use the Odoo default</option>
-                  {cfg.defaultQuotationTemplateId && !templates.some(t => t.id === cfg.defaultQuotationTemplateId) && (
-                    <option value={cfg.defaultQuotationTemplateId}>Saved template #{cfg.defaultQuotationTemplateId}</option>
-                  )}
-                  {templates.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
-                </select>
-                <button type="button" className="mc-odoo-button" disabled={!cfg.serverUrl || !cfg.apiKey}
-                  onClick={() => void handleLoadTemplates()}>Load Quotation Templates</button>
-              </div>
 
               <div className="grid grid-cols-12 items-center gap-2 pt-1">
                 <label className="col-span-3 text-right text-[11px]">Grooving Service Name</label>
