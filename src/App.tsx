@@ -141,7 +141,6 @@ const MainWorkspace: React.FC = () => {
     optimizationResult,
     selectedSheetIndex,
     setSelectedSheetIndex,
-    isOptimizationStale,
     isOptimizing,
     reOptimize,
     exportProjectMc3Xml,
@@ -152,8 +151,6 @@ const MainWorkspace: React.FC = () => {
   const [selectedPanelId, setSelectedPanelId] = useState<string | null>(null);
   const [addPanelModalOpen, setAddPanelModalOpen] = useState(false);
   const [editingPanel, setEditingPanel] = useState<PanelItem | null>(null);
-  const [reOptimizePromptOpen, setReOptimizePromptOpen] = useState(false);
-  const reOptimizePromptDismissedRef = useRef(false);
 
   const [addEdgingModalOpen, setAddEdgingModalOpen] = useState(false);
   const [editingEdgingItem, setEditingEdgingItem] = useState<EdgingInputItem | null>(null);
@@ -1250,42 +1247,6 @@ const MainWorkspace: React.FC = () => {
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [isDirty, panels.length]);
-
-  // Prompt to re-optimize when settings or inputs change while a layout is open
-  useEffect(() => {
-    if (!isOptimizationStale) {
-      reOptimizePromptDismissedRef.current = false;
-      setReOptimizePromptOpen(false);
-      return;
-    }
-    const settingsModalOpen =
-      optimizationMethodModalOpen ||
-      optimizationEngineModalOpen ||
-      wastagePlacementModalOpen ||
-      layoutGroupingModalOpen ||
-      sawKerfModalOpen ||
-      setupWizardModalOpen ||
-      materialsDialogOpen ||
-      Boolean(settingsMode);
-    if (
-      activeTab === 'layout' &&
-      !settingsModalOpen &&
-      !reOptimizePromptDismissedRef.current
-    ) {
-      setReOptimizePromptOpen(true);
-    }
-  }, [
-    isOptimizationStale,
-    activeTab,
-    optimizationMethodModalOpen,
-    optimizationEngineModalOpen,
-    wastagePlacementModalOpen,
-    layoutGroupingModalOpen,
-    sawKerfModalOpen,
-    setupWizardModalOpen,
-    materialsDialogOpen,
-    settingsMode,
-  ]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -2613,34 +2574,6 @@ const MainWorkspace: React.FC = () => {
           reOptimize();
         }}
       />
-
-      {/* Re-Optimization Required Overlay (Matches Real MaxCut Optimized Sheets overlay) */}
-      {reOptimizePromptOpen && activeTab === 'layout' && (
-        <div className="fixed inset-0 top-[112px] z-[45] flex items-center justify-center bg-white/60 select-none font-sans">
-          <div className="w-[clamp(440px,32vw,580px)] max-w-[94vw] max-h-[90vh] border border-[#000] bg-[#efefef] shadow-lg overflow-hidden flex flex-col">
-            <div className="bg-[#cccccc] px-2.5 py-1 border-b border-[#555] text-[12px] text-[#000]">
-              Re-Optimization Required
-            </div>
-            <div className="px-5 pt-4 pb-5 text-[13px] text-[#111] leading-snug">
-              Changes have been made that will effect the optimization layout. Click the button below to re-optimize.
-            </div>
-            <div className="pb-6 flex justify-center">
-              <button
-                type="button"
-                onClick={() => {
-                  reOptimize();
-                  reOptimizePromptDismissedRef.current = false;
-                  setReOptimizePromptOpen(false);
-                }}
-                className="w-[235px] h-[82px] border border-[#e0a800] hover:border-[#c98b00] bg-[linear-gradient(180deg,#ffffff_0%,#f0f0f0_48%,#bdbdbd_50%,#b2b2b2_100%)] hover:brightness-105 flex flex-col items-center justify-center gap-1.5 cursor-pointer shadow-sm"
-              >
-                <img src="/icons/maxcut/optimize.png" alt="" className="w-6 h-6 object-contain" />
-                <span className="text-[13px] font-semibold text-[#000]">Re-Optimize</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* MaxCut Currency Settings Modal (Screenshot media_1793047901559_7b52f421.png) */}
       <CurrencySettingsModal
