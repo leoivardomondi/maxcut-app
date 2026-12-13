@@ -1,0 +1,135 @@
+import type { OdooOrderLinePayload, OdooPdfAttachment, OdooSaleOrderRecord } from './odooClient';
+import { createOdooQuotation, postOdooJobSummary } from './odooClient';
+import type { OdooProductLite } from './odooProductClassifier';
+import type { OdooAddonSettings } from './types';
+
+const QUEUE_STORAGE_KEY = 'maxcut_odoo_offline_queue_v1';
+const PRODUCTS_CACHE_KEY = 'maxcut_odoo_products_cache_v1';
+
+export type QueuedOdooAction =
+  | {
+      id: string;
+      kind: 'create_draft_quotation';
+      createdAt: string;
+      jobLabel: string;
+      partnerId: number;
+      partnerName: string;
+      clientOrderRef?: string;
+      lines: OdooOrderLinePayload[];
+      lastError?: string;
+    }
+  | {
+      id: string;
+      kind: 'send_job_summary';
+      createdAt: string;
+      jobLabel: string;
+      link: { orderId: number; orderName: string };
+      summaryLines: string[];
+      attachment?: OdooPdfAttachment;
+      lastError?: string;
+    };
+
+export function isLikelyOfflineError(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  const msg = (error instanceof Error ? error.message : String(error || '')).toLowerCase();
+  return (
+    /failed to fetch|networkerror|network request failed|err_internet_disconnected|err_name_not_resolved|enotfound|etimedout|econnrefused|econnreset|no such host|remote name could not be resolved|unable to connect|socket|timeout|offline/.test(
+      msg
+    )
+  );
+}
+
+export function loadOdooOfflineQueue(): QueuedOdooAction[] {
+  try {
+    const raw = localStorage.getItem(QUEUE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as QueuedOdooAction[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveOdooOfflineQueue(items: QueuedOdooAction[]): void {
+  try {
+    localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(items));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+export function enqueueOdooOfflineAction(action: QueuedOdooAction): QueuedOdooAction[] {
+  const next = [...loadOdooOfflineQueue(), action];
+  saveOdooOfflineQueue(next);
+  return next;
+}
+
+export function removeOdooOfflineAction(id: string): QueuedOdooAction[] {
+  const next = loadOdooOfflineQueue().filter((item) => item.id !== id);
+  saveOdooOfflineQueue(next);
+  return next;
+}
+
+export function loadCachedOdooProducts(): OdooProductLite[] {
+  try {
+    const raw = localStorage.getItem(PRODUCTS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as OdooProductLite[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCachedOdooProducts(products: OdooProductLite[]): void {
+  try {
+    localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+export interface FlushOdooQueueResult {
+  remaining: QueuedOdooAction[];
+  completedCount: number;
+  createdOrders: OdooSaleOrderRecord[];
+  errors: string[];
+}
+
+export async function flushOdooOfflineQueue(
+  cfg: OdooAddonSettings
+): Promise<FlushOdooQueueResult> {
+  const queue = loadOdooOfflineQueue();
+  if (!queue.length) {
+    return { remaining: [], completedCount: 0, createdOrders: [], errors: [] };
+  }
+
+  const remaining: QueuedOdooAction[] = [];
+  const createdOrders: OdooSaleOrderRecord[] = [];
+  const errors: string[] = [];
+  let completedCount = 0;
+
+  for (const item of queue) {
+    try {
+      if (item.kind === 'create_draft_quotation') {
+        const so = await createOdooQuotation(cfg, {
+          partnerId: item.partnerId,
+          clientOrderRef: item.clientOrderRef,
+          lines: item.lines,
+        });
+        createdOrders.push(so);
+        completedCount++;
+      } else if (item.kind === 'send_job_summary') {
+        await postOdooJobSummary(cfg, item.link, item.summaryLines, item.attachment);
+        completedCount++;
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      errors.push(`${item.jobLabel}: ${msg}`);
+      remaining.push({ ...item, lastError: msg });
+    }
+  }
+
+  saveOdooOfflineQueue(remaining);
+  return { remaining, completedCount, createdOrders, errors };
+}

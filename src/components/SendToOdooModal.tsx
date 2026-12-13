@@ -2,13 +2,16 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Clock,
   Link2,
   Plus,
   RefreshCw,
   Search,
   Send,
   Settings,
+  Trash2,
   Unlink,
+  WifiOff,
 } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
 import { computeJobCosting } from '../core/costingEngine';
@@ -36,6 +39,16 @@ import {
 } from '../core/odooProductClassifier';
 import { DEFAULT_ODOO_ADDON_SETTINGS } from '../core/odooProfile';
 import { buildJobSummaryPdfBase64 } from '../core/jobSummaryPdf';
+import {
+  enqueueOdooOfflineAction,
+  flushOdooOfflineQueue,
+  isLikelyOfflineError,
+  loadCachedOdooProducts,
+  loadOdooOfflineQueue,
+  removeOdooOfflineAction,
+  saveCachedOdooProducts,
+  type QueuedOdooAction,
+} from '../core/odooOfflineQueue';
 import { OdooDialog } from './OdooDialog';
 
 interface SendToOdooModalProps {
@@ -71,6 +84,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     groups,
     materials,
     edgingMaterials,
+    customers,
     jobDetails,
     setJobDetails,
     settings,
@@ -96,11 +110,20 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [catalogError, setCatalogError] = useState<string>();
   const [selectedPartnerId, setSelectedPartnerId] = useState<string>('');
+  const [selectedPartnerName, setSelectedPartnerName] = useState<string>('');
   const [customerSearch, setCustomerSearch] = useState('');
-  const [customerResults, setCustomerResults] = useState<OdooQuotationCustomer[] | null>(null);
+  const [customerResults, setCustomerResults] = useState<OdooQuotationCustomer[]>([]);
+  const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
+  const [highlightedCustomerIdx, setHighlightedCustomerIdx] = useState(0);
   const [customerError, setCustomerError] = useState<string>();
   const [searchingCustomers, setSearchingCustomers] = useState(false);
   const customerRequest = useRef(0);
+  const customerBoxRef = useRef<HTMLDivElement>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
+  const [offlineQueue, setOfflineQueue] = useState<QueuedOdooAction[]>(() => loadOdooOfflineQueue());
+  const [syncingQueue, setSyncingQueue] = useState(false);
   const [deselectedKeys, setDeselectedKeys] = useState<Record<string, boolean>>({});
   const [quantityAudit, setQuantityAudit] = useState<{ key: string; result?: QuantityAuditResult; error?: string } | null>(null);
   const [checkingQuantities, setCheckingQuantities] = useState(false);
@@ -163,31 +186,123 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     return [...requirements.values()];
   }, [costing.materialUtilization, materials, edgingMaterials, optimizationResult.edgingTotalsByMaterial]);
 
+  // Track browser online/offline state and auto-flush queued Odoo actions when internet returns
   useEffect(() => {
-    setCustomerSearch(jobCustomer);
-    setCustomerResults(null);
-    setCustomerError(undefined);
-    setSelectedPartnerId('');
-    setSearchingCustomers(false);
-    return () => { customerRequest.current++; };
-  }, [isOpen, jobCustomer, cfg.serverUrl, cfg.apiKey, cfg.database, cfg.apiMode, cfg.username]);
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  // Close customer type-ahead dropdown on outside click
+  useEffect(() => {
+    const onDocMouseDown = (e: MouseEvent) => {
+      if (customerBoxRef.current && !customerBoxRef.current.contains(e.target as Node)) {
+        setCustomerDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocMouseDown);
+    return () => document.removeEventListener('mousedown', onDocMouseDown);
+  }, []);
+
+  // Local imported Odoo contacts matching the current search text (instant, works offline too)
+  const localCustomerMatches = useMemo<OdooQuotationCustomer[]>(() => {
+    const q = customerSearch.trim().toLowerCase();
+    const synced = customers
+      .filter((c) => typeof c.odooPartnerId === 'number' && c.odooPartnerId > 0)
+      .map((c) => ({ id: c.odooPartnerId!, name: c.name }));
+    if (!q) return synced.slice(0, 15);
+    return synced.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 20);
+  }, [customers, customerSearch]);
+
+  // Combined deduplicated type-ahead suggestions (local instant + remote live Odoo)
+  const combinedCustomerSuggestions = useMemo<OdooQuotationCustomer[]>(() => {
+    const map = new Map<number, OdooQuotationCustomer>();
+    for (const c of localCustomerMatches) map.set(c.id, c);
+    for (const c of customerResults) map.set(c.id, c);
+    return [...map.values()];
+  }, [localCustomerMatches, customerResults]);
 
   useEffect(() => {
-    setOdooProducts([]);
+    setCustomerSearch(jobCustomer);
+    setCustomerResults([]);
+    setCustomerError(undefined);
+    setCustomerDropdownOpen(false);
+    const exactLocal = customers.find(
+      (c) =>
+        typeof c.odooPartnerId === 'number' &&
+        c.odooPartnerId > 0 &&
+        c.name.trim().toLowerCase() === jobCustomer.trim().toLowerCase()
+    );
+    setSelectedPartnerId(exactLocal?.odooPartnerId ? String(exactLocal.odooPartnerId) : '');
+    setSelectedPartnerName(exactLocal?.name || '');
+    setSearchingCustomers(false);
+    setOfflineQueue(loadOdooOfflineQueue());
+    return () => { customerRequest.current++; };
+  }, [isOpen, jobCustomer, customers, cfg.serverUrl, cfg.apiKey, cfg.database, cfg.apiMode, cfg.username]);
+
+  // Live debounced Odoo customer search as the user types
+  useEffect(() => {
+    if (!isOpen || linkedOrder || !configured || !isOnline) return;
+    const q = customerSearch.trim();
+    if (q.length < 2) {
+      setCustomerResults([]);
+      setSearchingCustomers(false);
+      return;
+    }
+    const requestId = ++customerRequest.current;
+    const timer = window.setTimeout(() => {
+      setSearchingCustomers(true);
+      setCustomerError(undefined);
+      void searchOdooQuotationCustomers(cfg, q)
+        .then((results) => {
+          if (customerRequest.current !== requestId) return;
+          setCustomerResults(results);
+        })
+        .catch((error) => {
+          if (customerRequest.current !== requestId) return;
+          if (!isLikelyOfflineError(error)) {
+            setCustomerError(error instanceof Error ? error.message : String(error));
+          }
+        })
+        .finally(() => {
+          if (customerRequest.current === requestId) setSearchingCustomers(false);
+        });
+    }, 240);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, linkedOrder, configured, isOnline, cfg, customerSearch]);
+
+  useEffect(() => {
     setCatalogError(undefined);
     const load = isOpen && configured && !linkedOrder;
-    setLoadingProducts(Boolean(load));
-    if (!load) return;
+    const cached = loadCachedOdooProducts();
+    if (cached.length) setOdooProducts(cached);
+    else setOdooProducts([]);
+    setLoadingProducts(Boolean(load && isOnline));
+    if (!load || !isOnline) return;
     let active = true;
     void fetchOdooProducts(cfg).then(products => {
-      if (active) setOdooProducts(products);
+      if (!active) return;
+      setOdooProducts(products);
+      saveCachedOdooProducts(products);
     }).catch(error => {
-      if (active) setCatalogError(error instanceof Error ? error.message : String(error));
+      if (!active) return;
+      if (isLikelyOfflineError(error) && cached.length > 0) {
+        setCatalogError('Offline — using cached Odoo product catalog. Actions will be queued until internet returns.');
+      } else {
+        setCatalogError(error instanceof Error ? error.message : String(error));
+      }
     }).finally(() => {
       if (active) setLoadingProducts(false);
     });
     return () => { active = false; };
-  }, [isOpen, configured, cfg, linkedOrder]);
+  }, [isOpen, configured, cfg, linkedOrder, isOnline]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -370,7 +485,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
   const blockedOrder = Boolean(currentOrder && (currentOrder.locked === true || currentOrder.state === 'cancel'));
   const ready = !isOptimizing && (!panels.length || (!isOptimizationStale && !optimizationResult.unplacedParts.length));
   const chosen = previewLines.filter(line => line.selected);
-  const canCreate = !linkedOrder && configured && ready && !loadingProducts && !catalogError && chosen.length > 0 &&
+  const canCreate = !linkedOrder && configured && ready && !loadingProducts && (!catalogError || odooProducts.length > 0) && chosen.length > 0 &&
     chosen.every(line => line.matchedProduct && line.qty > 0);
   const canSendSummary = Boolean(linkedOrder && configured && ready && !blockedOrder &&
     (previewLines.length || costing.totalEnabledPanelCount));
@@ -477,8 +592,45 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     }
   };
 
+  const handleSyncOfflineQueue = async () => {
+    if (!configured || syncingQueue || writeInFlight.current || !loadOdooOfflineQueue().length) return;
+    setSyncingQueue(true);
+    try {
+      const res = await flushOdooOfflineQueue(cfg);
+      setOfflineQueue(res.remaining);
+      if (res.createdOrders.length > 0) {
+        setOrders((prev) => [...res.createdOrders, ...prev]);
+        if (!linkedOrder) {
+          applyOrderLink(res.createdOrders[0], '');
+        }
+      }
+      if (res.completedCount > 0) {
+        setStatus({
+          ok: true,
+          text: `Synced ${res.completedCount} queued Odoo action(s)${res.remaining.length ? ` (${res.remaining.length} still pending)` : ''}.`,
+        });
+      } else if (res.errors.length > 0) {
+        setStatus({ ok: false, text: `Could not sync queued actions yet: ${res.errors[0]}` });
+      }
+    } finally {
+      setSyncingQueue(false);
+    }
+  };
+
+  // Auto-flush queued offline actions whenever internet comes back
+  useEffect(() => {
+    if (!isOnline || !configured) return;
+    if (loadOdooOfflineQueue().length > 0) {
+      void handleSyncOfflineQueue();
+    }
+  }, [isOnline, isOpen, configured]);
+
   const handleCreateDraftQuotation = async () => {
-    const customer = customerResults?.find(({ id }) => String(id) === selectedPartnerId);
+    const customer =
+      combinedCustomerSuggestions.find(({ id }) => String(id) === selectedPartnerId) ||
+      (selectedPartnerId && selectedPartnerName
+        ? { id: Number(selectedPartnerId), name: selectedPartnerName }
+        : undefined);
     if (!canCreate || !customer || writeInFlight.current) return;
     const toPayload = (line: PreviewLine): OdooOrderLinePayload => ({
       product_id: line.matchedProduct!.id,
@@ -508,6 +660,30 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
         : []),
       ...otherLines.map(toPayload),
     ];
+    const jobLabel = jobDetails.jobCode || jobDetails.jobName || customer.name;
+    const queueDraft = () => {
+      const next = enqueueOdooOfflineAction({
+        id: `odoo-draft-${Date.now()}`,
+        kind: 'create_draft_quotation',
+        createdAt: new Date().toISOString(),
+        jobLabel,
+        partnerId: customer.id,
+        partnerName: customer.name,
+        clientOrderRef: jobDetails.jobCode || jobDetails.jobName || undefined,
+        lines,
+      });
+      setOfflineQueue(next);
+      setStatus({
+        ok: true,
+        text: `No internet connection — saved draft quotation for "${customer.name}" (${chosen.length} lines). It will be created in Odoo automatically once internet returns.`,
+      });
+    };
+
+    if (!isOnline) {
+      queueDraft();
+      return;
+    }
+
     writeInFlight.current = true;
     setBusy(true);
     setStatus(null);
@@ -521,29 +697,14 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
       applyOrderLink(so, '');
       setStatus({ ok: true, text: `Created draft ${so.name} with ${chosen.length} MaxCut line(s) and linked it to this job.` });
     } catch (error) {
-      setStatus({ ok: false, text: error instanceof Error ? error.message : String(error) });
+      if (isLikelyOfflineError(error)) {
+        queueDraft();
+      } else {
+        setStatus({ ok: false, text: error instanceof Error ? error.message : String(error) });
+      }
     } finally {
       writeInFlight.current = false;
       setBusy(false);
-    }
-  };
-
-  const handleSearchCustomers = async () => {
-    if (searchingCustomers || busy || !configured || customerSearch.trim().length < 2) return;
-    const requestId = ++customerRequest.current;
-    setSearchingCustomers(true);
-    setSelectedPartnerId('');
-    setCustomerResults(null);
-    setCustomerError(undefined);
-    try {
-      const results = await searchOdooQuotationCustomers(cfg, customerSearch);
-      if (customerRequest.current !== requestId) return;
-      setCustomerResults(results);
-      if (results.length === 1) setSelectedPartnerId(String(results[0].id));
-    } catch (error) {
-      if (customerRequest.current === requestId) setCustomerError(error instanceof Error ? error.message : String(error));
-    } finally {
-      if (customerRequest.current === requestId) setSearchingCustomers(false);
     }
   };
 
@@ -597,21 +758,48 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     });
     const safeOrderName = linkedOrder.orderName.replace(/[^\w.-]+/g, '_');
     const pdfFilename = `Job Summary - ${safeOrderName}.pdf`;
+    const attachment = {
+      filename: pdfFilename,
+      base64: pdfBase64,
+      mimetype: 'application/pdf',
+    };
+    const queueSummary = () => {
+      const next = enqueueOdooOfflineAction({
+        id: `odoo-summary-${Date.now()}`,
+        kind: 'send_job_summary',
+        createdAt: new Date().toISOString(),
+        jobLabel,
+        link: { orderId: linkedOrder.orderId, orderName: linkedOrder.orderName },
+        summaryLines: summary,
+        attachment,
+      });
+      setOfflineQueue(next);
+      setStatus({
+        ok: true,
+        text: `No internet connection — saved Job Summary (text + PDF) for ${linkedOrder.orderName}. It will be sent automatically once internet returns.`,
+      });
+    };
+
+    if (!isOnline) {
+      queueSummary();
+      return;
+    }
+
     writeInFlight.current = true;
     setBusy(true);
     setStatus(null);
     try {
-      const order = await postOdooJobSummary(cfg, linkedOrder, summary, {
-        filename: pdfFilename,
-        base64: pdfBase64,
-        mimetype: 'application/pdf',
-      });
+      const order = await postOdooJobSummary(cfg, linkedOrder, summary, attachment);
       setJobDetails(previous => previous.odooLink?.orderId === order.id
         ? { ...previous, odooLink: { ...previous.odooLink, orderState: order.state, lastSyncedAt: new Date().toISOString() } }
         : previous);
       setStatus({ ok: true, text: `Posted the job summary (text + ${pdfFilename}) to ${order.name}.` });
     } catch (error) {
-      setStatus({ ok: false, text: error instanceof Error ? error.message : String(error) });
+      if (isLikelyOfflineError(error)) {
+        queueSummary();
+      } else {
+        setStatus({ ok: false, text: error instanceof Error ? error.message : String(error) });
+      }
     } finally {
       writeInFlight.current = false;
       setBusy(false);
@@ -693,6 +881,50 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
               <AlertTriangle className="w-4 h-4 shrink-0" />
             )}
             <span>{status.text}</span>
+          </div>
+        )}
+
+        {(!isOnline || offlineQueue.length > 0) && (
+          <div className="px-3 py-2 bg-[#f7f2f6] border border-[#714B67] text-[#3d2336] rounded-[3px] space-y-1.5 text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold flex items-center gap-1.5">
+                {!isOnline ? <WifiOff className="w-3.5 h-3.5 text-[#714B67]" /> : <Clock className="w-3.5 h-3.5 text-[#714B67]" />}
+                {!isOnline
+                  ? 'Offline Mode — actions will be saved and sent automatically when internet returns'
+                  : `${offlineQueue.length} queued Odoo action(s) waiting to sync`}
+              </span>
+              {offlineQueue.length > 0 && isOnline && (
+                <button
+                  type="button"
+                  disabled={syncingQueue || busy}
+                  onClick={() => void handleSyncOfflineQueue()}
+                  className="px-2.5 py-0.5 rounded-[2px] bg-[#714B67] hover:bg-[#5f3d56] text-white text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                >
+                  {syncingQueue ? 'Syncing…' : 'Sync Now'}
+                </button>
+              )}
+            </div>
+            {offlineQueue.length > 0 && (
+              <div className="space-y-1 border-t border-[#d9c7d5] pt-1">
+                {offlineQueue.map((item) => (
+                  <div key={item.id} className="flex items-center justify-between gap-2 text-[10.5px]">
+                    <span className="truncate">
+                      {item.kind === 'create_draft_quotation'
+                        ? `Create Draft Quotation for ${item.partnerName} (${item.jobLabel})`
+                        : `Send Job Summary (text + PDF) to ${item.link.orderName}`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setOfflineQueue(removeOdooOfflineAction(item.id))}
+                      title="Remove from queue"
+                      className="text-[#8a2d42] hover:text-[#5c1626] cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -789,62 +1021,113 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
               )}
             </div>
 
-            {!linkedOrder && <div className="space-y-1.5 border border-[#c5c5c5] p-2 sm:col-span-5">
+            {!linkedOrder && <div className="space-y-2 border border-[#c5c5c5] p-2 sm:col-span-5">
               <div className="text-[11px] font-semibold text-[#333]">
                 Or Create New Draft Quotation
               </div>
-              <div className="flex gap-1.5">
+              <div ref={customerBoxRef} className="relative">
                 <input
                   aria-label="Odoo customer name"
                   value={customerSearch}
+                  onFocus={() => setCustomerDropdownOpen(true)}
                   onChange={(event) => {
-                    setCustomerSearch(event.target.value);
+                    const val = event.target.value;
+                    setCustomerSearch(val);
                     setSelectedPartnerId('');
-                    setCustomerResults(null);
+                    setSelectedPartnerName('');
                     setCustomerError(undefined);
+                    setHighlightedCustomerIdx(0);
+                    setCustomerDropdownOpen(true);
                   }}
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
+                    if (!customerDropdownOpen && (event.key === 'ArrowDown' || event.key === 'Enter')) {
+                      setCustomerDropdownOpen(true);
+                      return;
+                    }
+                    if (event.key === 'ArrowDown') {
                       event.preventDefault();
-                      void handleSearchCustomers();
+                      setHighlightedCustomerIdx((i) =>
+                        combinedCustomerSuggestions.length ? (i + 1) % combinedCustomerSuggestions.length : 0
+                      );
+                    } else if (event.key === 'ArrowUp') {
+                      event.preventDefault();
+                      setHighlightedCustomerIdx((i) =>
+                        combinedCustomerSuggestions.length
+                          ? (i - 1 + combinedCustomerSuggestions.length) % combinedCustomerSuggestions.length
+                          : 0
+                      );
+                    } else if (event.key === 'Enter' && customerDropdownOpen && combinedCustomerSuggestions[highlightedCustomerIdx]) {
+                      event.preventDefault();
+                      const chosenCust = combinedCustomerSuggestions[highlightedCustomerIdx];
+                      setSelectedPartnerId(String(chosenCust.id));
+                      setSelectedPartnerName(chosenCust.name);
+                      setCustomerSearch(chosenCust.name);
+                      setCustomerDropdownOpen(false);
+                    } else if (event.key === 'Escape') {
+                      setCustomerDropdownOpen(false);
                     }
                   }}
-                  placeholder="Customer name in Odoo"
-                  disabled={searchingCustomers || busy}
-                  className="min-w-0 flex-1 border border-[#7f9db9] bg-white px-1.5 text-[11px]"
+                  placeholder="Type customer name…"
+                  disabled={busy}
+                  className="w-full h-[25px] border border-[#7f9db9] bg-white px-2 text-[11.5px] focus:border-[#714B67] outline-none"
                 />
-                <button
-                  type="button"
-                  disabled={searchingCustomers || busy || !configured || customerSearch.trim().length < 2}
-                  onClick={() => void handleSearchCustomers()}
-                  className="mc-odoo-button"
-                >
-                  {searchingCustomers ? 'Searching…' : 'Find Customer'}
-                </button>
+                {searchingCustomers && (
+                  <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-[#714B67]">
+                    …
+                  </span>
+                )}
+                {customerDropdownOpen && (
+                  <div className="absolute left-0 right-0 top-[26px] z-30 max-h-[150px] overflow-y-auto border border-[#714B67] bg-white shadow-lg">
+                    {combinedCustomerSuggestions.length === 0 ? (
+                      <div className="px-2 py-1.5 text-[11px] text-[#666] italic">
+                        {searchingCustomers
+                          ? 'Searching Odoo customers…'
+                          : customerSearch.trim().length < 2
+                            ? 'Type at least 2 characters to search…'
+                            : 'No matching customers found'}
+                      </div>
+                    ) : (
+                      combinedCustomerSuggestions.map((customer, idx) => {
+                        const isSelected = String(customer.id) === selectedPartnerId;
+                        const isHighlighted = idx === highlightedCustomerIdx;
+                        return (
+                          <button
+                            key={customer.id}
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              setSelectedPartnerId(String(customer.id));
+                              setSelectedPartnerName(customer.name);
+                              setCustomerSearch(customer.name);
+                              setCustomerDropdownOpen(false);
+                            }}
+                            onMouseEnter={() => setHighlightedCustomerIdx(idx)}
+                            className={`w-full text-left px-2 py-1 text-[11.5px] cursor-pointer flex items-center justify-between ${
+                              isHighlighted
+                                ? 'bg-[#714B67] text-white'
+                                : isSelected
+                                  ? 'bg-[#f2e8f0] text-[#3d2336] font-semibold'
+                                  : 'text-[#111] hover:bg-[#f2e8f0]'
+                            }`}
+                          >
+                            <span className="truncate">{customer.name}</span>
+                            {isSelected && <span className="text-[10px] ml-1 shrink-0">✓</span>}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
               </div>
               {customerError && <p role="alert" className="text-[11px] text-[#991b1b]">{customerError}</p>}
-              <select
-                aria-label="Odoo customer"
-                value={selectedPartnerId}
-                onChange={(e) => setSelectedPartnerId(e.target.value)}
-                disabled={!customerResults?.length || searchingCustomers || busy}
-                className="w-full h-[22px] border border-[#7f9db9] bg-white px-1.5 text-[11px]"
-              >
-                <option value="">{customerResults?.length === 0 ? 'No matching customers' : 'Select an Odoo customer…'}</option>
-                {customerResults?.map((customer) => (
-                  <option key={customer.id} value={String(customer.id)}>
-                    {customer.name}
-                  </option>
-                ))}
-              </select>
               <button
                 type="button"
-                disabled={busy || searchingCustomers || !selectedPartnerId || !canCreate}
+                disabled={busy || !selectedPartnerId || !canCreate}
                 onClick={handleCreateDraftQuotation}
-                className="mc-odoo-button w-full"
+                className="w-full h-[28px] px-3 rounded-[3px] border border-[#5a3952] bg-[#714B67] hover:bg-[#5f3d56] active:bg-[#4e3247] disabled:bg-[#c3b1bf] disabled:border-[#b39fae] disabled:cursor-default text-white text-[11.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition shadow-xs"
               >
-                <Plus className="w-3 h-3" />
-                Create Draft Quotation & Link
+                <Plus className="w-3.5 h-3.5" />
+                {!isOnline ? 'Save Draft Quotation (Offline)' : 'Create Draft Quotation & Link'}
               </button>
             </div>}
           </div>
@@ -1025,14 +1308,14 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
             type="button"
             disabled={busy || checkingQuantities || !canSendSummary}
             onClick={handleSendSummary}
-            className="mc-odoo-button mc-odoo-button-primary min-w-[100px]"
+            className="h-[26px] px-3 rounded-[3px] border border-[#5a3952] bg-[#714B67] hover:bg-[#5f3d56] active:bg-[#4e3247] disabled:bg-[#c3b1bf] disabled:border-[#b39fae] disabled:cursor-default text-white text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition min-w-[120px]"
           >
             {busy ? (
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
             ) : (
               <Send className="w-3.5 h-3.5" />
             )}
-            Send Job Summary
+            {!isOnline ? 'Queue Job Summary (Offline)' : 'Send Job Summary'}
           </button>}
         </div>
       </div>
