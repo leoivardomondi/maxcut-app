@@ -806,9 +806,21 @@ export const ImportItemsCsvMappingModal: React.FC<ImportItemsCsvMappingModalProp
       const matchedMatId = cleanMat
         ? findExactMaterial({id:cleanMat, name:cleanMat}, materials)?.id || referenceId('sheet', cleanMat)
         : defaultMaterialId || referenceId('sheet', '(No material)');
-      const rotationMode: PanelItem['rotationMode'] = ['false','0','no','length'].includes(canRotateVal)
-        ? 'never_rotate' : canRotateVal === 'width' ? 'force_rotated'
-        : ['true','1','yes'].includes(canRotateVal) ? 'always_allow' : 'allow_when_no_grain';
+      const rotCompact = canRotateVal.replace(/[\s_-]+/g, '');
+      const rotationMode: PanelItem['rotationMode'] = [
+        'false',
+        '0',
+        'no',
+        'length',
+        'norotation',
+        'neverrotate',
+      ].includes(rotCompact)
+        ? 'never_rotate'
+        : ['width', 'forcerotated', 'alwaysrotated'].includes(rotCompact)
+          ? 'force_rotated'
+          : ['true', '1', 'yes', 'always', 'alwaysrotate', 'alwaysallow', 'alwaysallowrotation'].includes(rotCompact)
+            ? 'always_allow'
+            : 'allow_when_no_grain';
       const grain = rotationMode === 'force_rotated' ? 'width' : rotationMode === 'always_allow' ? 'none' : 'length';
 
       const rawNote1 = getVal(note1Col).trim();

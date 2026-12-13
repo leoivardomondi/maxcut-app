@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { FileSpreadsheet, FolderOpen, Printer, Save, Settings2, X } from 'lucide-react';
+import { FileSpreadsheet, FolderOpen, HelpCircle, Printer, Save, X } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
 import { edgingPattern, jobEdgingPatternMap, layoutEdges, sheetEdgingIds } from '../core/layoutEdging';
 import { PANEL_TEXT_FONT, placePanelText } from '../core/panelTextLayout';
@@ -159,7 +159,6 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
   useEffect(() => {
     const list = reportListRef.current;
     if (!list || mode !== 'reports' || activeTab !== 'single') return;
-    // Keep the last scroll position aligned to a full report row too.
     const observer = new ResizeObserver(() => setReportListPadding(list.clientHeight % 30));
     observer.observe(list);
     return () => observer.disconnect();
@@ -585,7 +584,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
       ].filter(Boolean);
 
       return `
-        <div class="report-section print-page-break" style="width:210mm;min-height:296mm;padding:12mm 13mm 10mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
+        <div class="report-section print-page-break" style="width:210mm;min-height:294mm;padding:10mm 13mm 9mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
           <div>
             <div style="border:1px solid #000;">
               ${companyLogoHtml}
@@ -778,77 +777,131 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
         (e) => e.rawFeet > 0
       );
 
-      return `
-        <div class="report-section print-page-break" style="width:210mm;min-height:296mm;padding:12mm 13mm 10mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
-          <div>
-            <div style="border:1px solid #000;margin-bottom:10px;">
-              <div style="text-align:center;font-size:15px;font-weight:700;padding:6px;border-bottom:1px solid #000;">Job Summary - ${esc(jobCode)}</div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;padding:8px 14px;line-height:1.55;">
-                <div>
-                  <div>Client Name : ${esc(jobDetails.customerName || '')}</div>
-                  <div>Job Reference : ${esc(jobDetails.jobReference || company.companyName || '')}</div>
-                  <div>Date Required : ${esc(dateReqStr)}</div>
-                  <div>Phone Number : ${esc(jobDetails.phone || '')}</div>
-                  <div>Fax Number : ${esc(jobDetails.faxNo || '')}</div>
-                  <div>Cell No : ${esc(jobDetails.cell || '')}</div>
-                </div>
-                <div>
-                  <div>Optimized Sheets : ${optimizationResult.totalPhysicalSheets}</div>
-                  <div>Total Panels : ${optimizationResult.totalPartsPlaced}</div>
-                  <div>Job Wastage : ${jobWastagePct.toFixed(2)} %</div>
-                  <div>Job Cut Length : ${esc(formatDimension(jobCutLenIn, unit, true))}</div>
-                  <div>Unique Layouts : ${sheets.length}</div>
-                  <div>Materials : ${matGroups.size + edgingList.length}</div>
-                </div>
-              </div>
+      const headerHtml = `
+        <div style="border:1px solid #000;margin-bottom:8px;">
+          <div style="text-align:center;font-size:15px;font-weight:700;padding:5px;border-bottom:1px solid #000;">Job Summary - ${esc(jobCode)}</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;padding:6px 14px;line-height:1.48;">
+            <div>
+              <div>Client Name : ${esc(jobDetails.customerName || '')}</div>
+              <div>Job Reference : ${esc(jobDetails.jobReference || company.companyName || '')}</div>
+              <div>Date Required : ${esc(dateReqStr)}</div>
+              <div>Phone Number : ${esc(jobDetails.phone || '')}</div>
+              <div>Fax Number : ${esc(jobDetails.faxNo || '')}</div>
+              <div>Cell No : ${esc(jobDetails.cell || '')}</div>
             </div>
-
-            <div style="border:1px solid #000;padding:3px 6px;font-size:12.5px;font-weight:700;margin-bottom:8px;">Sheet Materials</div>
-            ${Array.from(matGroups.values())
-              .map((mg) => {
-                const wastePct = mg.totalSqIn > 0 ? Math.max(0, 100 - (mg.usedSqIn / mg.totalSqIn) * 100) : 0;
-                const areaSqM = mg.usedSqIn * 0.00064516;
-                return `<div style="margin:0 0 12px 12px;line-height:1.45;">
-                  <div style="font-weight:700;">${esc(mg.name)}</div>
-                  <div style="margin-left:10px;">
-                    <div>Has Grain : ${mg.hasGrain ? 'Yes' : 'No'}</div>
-                    <div>Thickness : ${esc(formatDimension(mg.thickness, unit, true))}</div>
-                    <div>Sheet Length : ${esc(formatDimension(mg.length, unit, true))}</div>
-                    <div>Sheet Width : ${esc(formatDimension(mg.width, unit, true))}</div>
-                    <div>Material Panels : ${mg.panels}</div>
-                    <div>Sheets : ${mg.sheetsCount}</div>
-                    <div>Material Cut Length : ${esc(formatDimension(mg.cutLenIn, unit, true))}</div>
-                    <div>Material Wastage : ${wastePct.toFixed(2)} %</div>
-                    <div>Area : ${areaSqM.toFixed(3)} m²</div>
-                  </div>
-                </div>`;
-              })
-              .join('')}
-
-            <div style="border:1px solid #000;padding:3px 6px;font-size:12.5px;font-weight:700;margin:10px 0 8px;">Edging Materials</div>
-            ${edgingList
-              .map((et) => {
-                const em = edgingMap[et.edgingId];
-                const lenIn = et.rawFeet * 12;
-                return `<div style="margin:0 0 10px 12px;line-height:1.45;">
-                  <div style="font-weight:700;">${esc(et.name)}</div>
-                  <div style="margin-left:10px;">
-                    <div>Thickness : ${esc(formatDimension(em?.thickness ?? 1 / 25.4, unit, true))}</div>
-                    <div>Length : ${esc(formatDimension(lenIn, unit, true))}</div>
-                    <div>Roll Length : ${esc(formatDimension(em?.rollLength ?? 15000 / 25.4, unit, true))}</div>
-                  </div>
-                </div>`;
-              })
-              .join('')}
-          </div>
-
-          <div style="border-top:1px solid #000;padding:4px 10px;display:flex;justify-content:space-between;align-items:center;font-size:9px;">
-            <span style="flex:1;text-align:center;">${esc(company.companyName || 'MaxCut Business Edition')}</span>
-            <span style="margin-right:20px;">${new Date().toLocaleDateString()}</span>
-            <span>Page &nbsp;1 of 1</span>
+            <div>
+              <div>Optimized Sheets : ${optimizationResult.totalPhysicalSheets}</div>
+              <div>Total Panels : ${optimizationResult.totalPartsPlaced}</div>
+              <div>Job Wastage : ${jobWastagePct.toFixed(2)} %</div>
+              <div>Job Cut Length : ${esc(formatDimension(jobCutLenIn, unit, true))}</div>
+              <div>Unique Layouts : ${sheets.length}</div>
+              <div>Materials : ${matGroups.size + edgingList.length}</div>
+            </div>
           </div>
         </div>
       `;
+
+      const sheetBannerHtml = `<div style="border:1px solid #000;padding:3px 6px;font-size:12.5px;font-weight:700;margin-bottom:6px;">Sheet Materials</div>`;
+      const edgingBannerHtml = `<div style="border:1px solid #000;padding:3px 6px;font-size:12.5px;font-weight:700;margin:6px 0 6px;">Edging Materials</div>`;
+
+      const sheetBlocks = Array.from(matGroups.values()).map((mg) => {
+        const wastePct = mg.totalSqIn > 0 ? Math.max(0, 100 - (mg.usedSqIn / mg.totalSqIn) * 100) : 0;
+        const areaSqM = mg.usedSqIn * 0.00064516;
+        return {
+          heightMm: 39,
+          html: `<div style="margin:0 0 8px 12px;line-height:1.38;break-inside:avoid;page-break-inside:avoid;">
+            <div style="font-weight:700;">${esc(mg.name)}</div>
+            <div style="margin-left:10px;">
+              <div>Has Grain : ${mg.hasGrain ? 'Yes' : 'No'}</div>
+              <div>Thickness : ${esc(formatDimension(mg.thickness, unit, true))}</div>
+              <div>Sheet Length : ${esc(formatDimension(mg.length, unit, true))}</div>
+              <div>Sheet Width : ${esc(formatDimension(mg.width, unit, true))}</div>
+              <div>Material Panels : ${mg.panels}</div>
+              <div>Sheets : ${mg.sheetsCount}</div>
+              <div>Material Cut Length : ${esc(formatDimension(mg.cutLenIn, unit, true))}</div>
+              <div>Material Wastage : ${wastePct.toFixed(2)} %</div>
+              <div>Area : ${areaSqM.toFixed(3)} m²</div>
+            </div>
+          </div>`,
+        };
+      });
+
+      const edgingBlocks = edgingList.map((et) => {
+        const em = edgingMap[et.edgingId];
+        const lenIn = et.rawFeet * 12;
+        return {
+          heightMm: 17,
+          html: `<div style="margin:0 0 7px 12px;line-height:1.38;break-inside:avoid;page-break-inside:avoid;">
+            <div style="font-weight:700;">${esc(et.name)}</div>
+            <div style="margin-left:10px;">
+              <div>Thickness : ${esc(formatDimension(em?.thickness ?? 1 / 25.4, unit, true))}</div>
+              <div>Length : ${esc(formatDimension(lenIn, unit, true))}</div>
+              <div>Roll Length : ${esc(formatDimension(em?.rollLength ?? 15000 / 25.4, unit, true))}</div>
+            </div>
+          </div>`,
+        };
+      });
+
+      // Paginate into exact A4 portrait pages (296mm height) so the footer never orphans onto a blank page
+      const PAGE_BUDGET_MM = 264;
+      const HEADER_MM = 38;
+      const BANNER_MM = 9.5;
+      const pages: string[][] = [[headerHtml]];
+      let usedMm = HEADER_MM;
+
+      const pushPage = () => {
+        pages.push([]);
+        usedMm = 0;
+      };
+
+      const appendSection = (bannerHtml: string, items: { heightMm: number; html: string }[]) => {
+        if (items.length === 0) {
+          if (usedMm + BANNER_MM > PAGE_BUDGET_MM && pages[pages.length - 1].length > 0) {
+            pushPage();
+          }
+          pages[pages.length - 1].push(bannerHtml);
+          usedMm += BANNER_MM;
+          return;
+        }
+        // Keep section banner together with at least its first item
+        if (usedMm + BANNER_MM + items[0].heightMm > PAGE_BUDGET_MM && pages[pages.length - 1].length > 0) {
+          pushPage();
+        }
+        pages[pages.length - 1].push(bannerHtml);
+        usedMm += BANNER_MM;
+
+        for (const item of items) {
+          if (usedMm + item.heightMm > PAGE_BUDGET_MM && pages[pages.length - 1].length > 0) {
+            pushPage();
+          }
+          pages[pages.length - 1].push(item.html);
+          usedMm += item.heightMm;
+        }
+      };
+
+      appendSection(sheetBannerHtml, sheetBlocks);
+      appendSection(edgingBannerHtml, edgingBlocks);
+
+      const totalPages = pages.length;
+      const todayStr = new Date().toLocaleDateString();
+
+      return pages
+        .map(
+          (pageBlocks, pageIdx) => `
+        <div class="report-section mc-layout-page print-page-break" style="width:210mm;height:296mm;max-height:296mm;overflow:hidden;padding:10mm 13mm 9mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
+          <div>
+            ${pageBlocks.join('')}
+          </div>
+
+          <div style="border-top:1px solid #000;padding:4px 10px;display:flex;justify-content:space-between;align-items:center;font-size:9px;flex-shrink:0;">
+            <span style="flex:1;text-align:center;">${esc(company.companyName || 'MaxCut Business Edition')}</span>
+            <span style="margin-right:20px;">${todayStr}</span>
+            <span>Page &nbsp;${pageIdx + 1} of ${totalPages}</span>
+          </div>
+        </div>
+      `
+        )
+        .join('');
     }
 
     // 3b. Job Resources Summary (Authentic MaxCut A4 Landscape Layout)
@@ -865,7 +918,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
         [company.area, company.province, company.country].filter(Boolean).join(', '),
       ].filter(Boolean);
       return `
-        <div class="report-section print-page-break" style="width:297mm;min-height:209mm;padding:12mm 13mm 10mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
+        <div class="report-section print-page-break" style="width:297mm;min-height:207mm;padding:10mm 13mm 9mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
           <div>
             <div style="border:1px solid #000;">
               ${companyLogoHtml}
@@ -968,7 +1021,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
       });
 
       return `
-        <div class="report-section print-page-break" style="width:297mm;min-height:209mm;padding:12mm 13mm 10mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
+        <div class="report-section print-page-break" style="width:297mm;min-height:207mm;padding:10mm 13mm 9mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
           <div>
             <div style="border:1px solid #000;margin-bottom:8px;">
               <div style="text-align:center;font-size:15px;font-weight:700;padding:6px;border-bottom:1px solid #000;">${esc(templateName)}</div>
@@ -1218,7 +1271,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
           });
         });
 
-      return `<div class="report-section print-page-break" style="width:297mm;min-height:209mm;padding:12mm 13mm 10mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
+      return `<div class="report-section print-page-break" style="width:297mm;min-height:207mm;padding:10mm 13mm 9mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
         <div>
           ${renderItemListHeader(`Edging - ${jobCode}`)}
           <table style="width:100%;border-collapse:collapse;font-size:9.5px;border:1px solid #000;border-top:none;">
@@ -1249,7 +1302,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
     }
 
     if (templateName === 'Hardware Item List') {
-      return `<div class="report-section print-page-break" style="width:297mm;min-height:209mm;padding:12mm 13mm 10mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
+      return `<div class="report-section print-page-break" style="width:297mm;min-height:207mm;padding:10mm 13mm 9mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
         <div>
           ${renderItemListHeader(`Hardware - ${jobCode}`)}
           <table style="width:100%;border-collapse:collapse;font-size:9.5px;border:1px solid #000;border-top:none;">
@@ -1284,7 +1337,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
     }
 
     if (templateName === 'Labor Item List' || templateName === 'Labour Item List') {
-      return `<div class="report-section print-page-break" style="width:297mm;min-height:209mm;padding:12mm 13mm 10mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
+      return `<div class="report-section print-page-break" style="width:297mm;min-height:207mm;padding:10mm 13mm 9mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
         <div>
           ${renderItemListHeader(`Labor - ${jobCode}`)}
           <table style="width:100%;border-collapse:collapse;font-size:9.5px;border:1px solid #000;border-top:none;">
@@ -1315,7 +1368,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
     }
 
     if (templateName === 'Input Item Group List') {
-      return `<div class="report-section print-page-break" style="width:297mm;min-height:209mm;padding:12mm 13mm 10mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
+      return `<div class="report-section print-page-break" style="width:297mm;min-height:207mm;padding:10mm 13mm 9mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
         <div>
           ${renderItemListHeader(`Input Item Group List - ${jobCode}`)}
           <table style="width:100%;border-collapse:collapse;font-size:9.5px;border:1px solid #000;border-top:none;">
@@ -1349,7 +1402,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
     }
 
     if (templateName === 'Job Notes') {
-      return `<div class="report-section print-page-break" style="width:210mm;min-height:296mm;padding:12mm 13mm 10mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
+      return `<div class="report-section print-page-break" style="width:210mm;min-height:294mm;padding:10mm 13mm 9mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
         <div>
           <div style="border:1px solid #000;margin-bottom:8px;">
             <div style="text-align:center;font-size:15px;font-weight:700;padding:6px;border-bottom:1px solid #000;">Job Notes</div>
@@ -1379,7 +1432,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
         ['Ctrl+Num + / Ctrl+Num -', 'Group / Ungroup Selected'], ['Shift+Alt+Arrows', 'Move Out / Move Up / Move Down'],
         ['Ctrl+Shift+M', 'Mass Changes'], ['Ctrl+G / Ctrl+Shift+G', 'Match Grain / Manage Grain Match Groups'], ['Ctrl+L', 'Focus Library Search'],
       ];
-      return `<div class="report-section print-page-break" style="width:210mm;min-height:296mm;padding:12mm 13mm 10mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
+      return `<div class="report-section print-page-break" style="width:210mm;min-height:294mm;padding:10mm 13mm 9mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
         <div>
           <div style="border:1px solid #000;text-align:center;font-size:15px;font-weight:700;padding:6px;margin-bottom:8px;">Keyboard Shortcuts</div>
           <table style="width:100%;border-collapse:collapse;font-size:9.5px;border:1px solid #000;">
@@ -1393,7 +1446,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
 
     if (templateName === 'Panel Input Item List') {
       const jobWastagePct = Math.max(0, 100 - (optimizationResult.overallYieldPercent || 0));
-      return `<div class="report-section print-page-break" style="width:297mm;min-height:209mm;padding:12mm 13mm 10mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
+      return `<div class="report-section print-page-break" style="width:297mm;min-height:207mm;padding:10mm 13mm 9mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
         <div>
           <div style="border:1px solid #000;margin-bottom:8px;">
             <div style="text-align:center;font-size:15px;font-weight:700;padding:6px;border-bottom:1px solid #000;">Panel Input Item List</div>
@@ -1503,7 +1556,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
         });
       });
 
-    return `<div class="report-section print-page-break" style="width:297mm;min-height:209mm;padding:12mm 13mm 10mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
+    return `<div class="report-section print-page-break" style="width:297mm;min-height:207mm;padding:10mm 13mm 9mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;margin:0 auto;">
       <div>
         ${renderItemListHeader(`Input Item List - ${jobCode}`, `<div>Quantity : &nbsp;&nbsp;${panels.length}</div>`)}
         <div style="font-weight:700;margin:6px 0 2px;">Panel</div>
@@ -1874,20 +1927,22 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
       const outerFontPt = isExactA421 ? '8pt' : '6.3pt';
       const innerFontPt = isExactA421 ? '7pt' : '6.1pt';
       const innerPad = isExactA421 ? '1.1mm 1.85mm' : '1.2mm 1.5mm';
-      const outerSideW = isExactA421 ? '4.8mm' : '3.2mm';
-      const outerVertH = isExactA421 ? '4.8mm' : '3.2mm';
+      const outerSideOffset = isExactA421 ? '2.3mm' : '0mm';
+      const outerSideW = isExactA421 ? '3.8mm' : '3.2mm';
+      const outerVertOffset = isExactA421 ? '1.3mm' : '0mm';
+      const outerVertH = isExactA421 ? '4.0mm' : '3.2mm';
       const fontFamily = isExactA421
         ? "'Arial Unicode MS',Arial,sans-serif"
         : 'Arial,sans-serif';
       const borderWidth = isExactA421 ? '1.5pt' : '1.5px';
       return `
         <div style="width:${tpl.widthMm}mm;height:${tpl.heightMm}mm;box-sizing:border-box;position:relative;background:#fff;page-break-inside:avoid;font-family:${fontFamily};color:#000;overflow:hidden;">
-          <div style="position:absolute;top:0;left:${insetX};right:${insetX};height:${outerVertH};display:flex;align-items:flex-end;justify-content:center;font-size:${outerFontPt};line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(topTxt)}</div>
-          <div style="position:absolute;bottom:0;left:${insetX};right:${insetX};height:${outerVertH};display:flex;align-items:flex-end;justify-content:center;font-size:${outerFontPt};line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:rotate(180deg);">${esc(botTxt)}</div>
-          <div style="position:absolute;left:0;top:${insetY};bottom:${insetY};width:${outerSideW};display:flex;align-items:center;justify-content:center;">
+          <div style="position:absolute;top:${outerVertOffset};left:${insetX};right:${insetX};height:${outerVertH};display:flex;align-items:flex-end;justify-content:center;font-size:${outerFontPt};line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(topTxt)}</div>
+          <div style="position:absolute;bottom:${outerVertOffset};left:${insetX};right:${insetX};height:${outerVertH};display:flex;align-items:flex-end;justify-content:center;font-size:${outerFontPt};line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:rotate(180deg);">${esc(botTxt)}</div>
+          <div style="position:absolute;left:${outerSideOffset};top:0;bottom:0;width:${outerSideW};display:flex;align-items:center;justify-content:center;">
             <span style="font-size:${outerFontPt};white-space:nowrap;transform:rotate(-90deg);">${esc(leftTxt)}</span>
           </div>
-          <div style="position:absolute;right:0;top:${insetY};bottom:${insetY};width:${outerSideW};display:flex;align-items:center;justify-content:center;">
+          <div style="position:absolute;right:${outerSideOffset};top:0;bottom:0;width:${outerSideW};display:flex;align-items:center;justify-content:center;">
             <span style="font-size:${outerFontPt};white-space:nowrap;transform:rotate(90deg);">${esc(rightTxt)}</span>
           </div>
           <div style="position:absolute;top:${insetY};bottom:${insetY};left:${insetX};right:${insetX};box-sizing:border-box;padding:${innerPad};${rec.edgL1 ? `border-top:${borderWidth} solid #000;` : ''}${rec.edgL2 ? `border-bottom:${borderWidth} solid #000;` : ''}${rec.edgW1 ? `border-left:${borderWidth} solid #000;` : ''}${rec.edgW2 ? `border-right:${borderWidth} solid #000;` : ''}display:flex;flex-direction:column;justify-content:space-between;font-size:${innerFontPt};line-height:1.25;overflow:hidden;">
@@ -2088,10 +2143,11 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
   const currentSelected = mode === 'labels' ? selectedLabel : selectedReport;
   const totalBatchCopies = Object.values(batchCopies).reduce((s, n) => s + (n || 0), 0);
   const reports = mode === 'reports';
-  const reportAction = 'h-9 min-w-[94px] rounded-md border border-slate-300 bg-white px-4 text-[14px] font-medium text-slate-800 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-sky-600';
+  const classicBtn =
+    'h-[24px] min-w-[76px] px-3 border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e5f1fb] hover:to-[#cce4f7] hover:border-[#0078d7] text-[11.5px] text-[#111] rounded-[1px] cursor-pointer';
 
   return (
-    <div className={`fixed inset-0 z-50 flex items-center justify-center p-4 select-none text-[12px] text-[#111] ${reports ? 'bg-slate-950/20' : 'bg-black/40'}`}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 select-none text-[12px] text-[#111]">
       <input
         ref={mcbrsInputRef}
         type="file"
@@ -2100,24 +2156,31 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
         onChange={handleLoadBatchSeries}
       />
 
-      <div role="dialog" aria-modal="true" aria-labelledby="report-print-title" data-report-picker={reports || undefined}
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="report-print-title"
+        data-report-picker={reports || undefined}
         style={reports ? {
-          // WebView2 uses logical pixels. Scale this report window to its
-          // intended screen footprint without changing the rest of the app.
           zoom: 1 / reportDisplayScale,
           maxWidth: `calc(${100 * reportDisplayScale}vw - ${32 * reportDisplayScale}px)`,
           maxHeight: `calc(${100 * reportDisplayScale}dvh - ${32 * reportDisplayScale}px)`,
         } : undefined}
-        className={`max-h-[calc(100dvh-32px)] max-w-[calc(100vw-32px)] border shadow-2xl flex flex-col overflow-hidden ${reports
-          ? 'h-[716px] w-[956px] rounded-xl border-slate-300 bg-white text-[14px] text-slate-900'
-          : 'w-[clamp(740px,62vw,1080px)] h-[clamp(520px,78vh,820px)] bg-[#f0f0f0] border-[#666] rounded-[3px]'}`}>
+        className={`max-h-[90vh] max-w-[94vw] border border-[#707070] bg-[#f0f0f0] shadow-[0_8px_28px_rgba(0,0,0,0.38)] rounded-[4px] flex flex-col overflow-hidden text-[12px] text-[#111] ${
+          reports
+            ? 'w-[956px] h-[716px]'
+            : 'w-[clamp(740px,62vw,1080px)] h-[clamp(520px,78vh,820px)]'
+        }`}
+      >
         {/* Title Bar */}
-        <div className={`flex items-center justify-between shrink-0 ${reports
-          ? 'h-10 border-b border-slate-200 bg-slate-50 px-4'
-          : 'h-[30px] bg-white border-b border-[#dcdcdc] px-3'}`}>
-          <div className="flex items-center gap-2 font-semibold">
-            <MaxCutLogo className="w-4 h-4" />
-            <span id="report-print-title">
+        <div className="h-[28px] bg-white border-b border-[#dcdcdc] px-2.5 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-1.5 font-normal">
+            {reports ? (
+              <img src="/icons/maxcut/sml_report.png" alt="" className="w-3.5 h-3.5 object-contain" />
+            ) : (
+              <MaxCutLogo className="w-4 h-4" />
+            )}
+            <span id="report-print-title" className="text-[12px] text-[#111]">
               {mode === 'labels'
                 ? 'Print Labels & Barcodes (10 Roll & Sheet Templates)'
                 : 'Select a Report to Print'}
@@ -2127,24 +2190,23 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
             type="button"
             aria-label="Close print dialog"
             onClick={onClose}
-            className="w-6 h-5 flex items-center justify-center text-[#444] hover:bg-[#e81123] hover:text-white rounded-[2px]"
+            className="w-6 h-5 flex items-center justify-center text-[#444] hover:bg-[#e81123] hover:text-white rounded-[2px] cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
 
         {/* Mode Tabs: Single vs Batch */}
-        <div className={`flex items-center justify-between shrink-0 ${reports
-          ? 'h-11 border-b border-slate-200 bg-white px-4'
-          : 'bg-[#e6e6e6] border-b border-[#c5c5c5] px-3 pt-1.5'}`}>
-          <div className="flex gap-1">
+        <div className="flex items-center justify-between bg-[#f0f0f0] border-b border-[#bdbdbd] px-2 pt-1.5 shrink-0">
+          <div className="flex gap-0.5">
             <button
               type="button"
               onClick={() => setActiveTab('single')}
               aria-pressed={activeTab === 'single'}
-              className={reports ? `h-11 min-w-[160px] border-b-2 px-5 font-medium ${activeTab === 'single'
-                ? 'border-sky-600 text-sky-800' : 'border-transparent text-slate-600 hover:bg-slate-50'}` : `px-3 py-1 rounded-t-[2px] border border-b-0 ${
-                activeTab === 'single' ? 'bg-[#f0f0f0] border-[#999] font-semibold -mb-[1px]' : 'bg-[#dadada] border-[#bbb]'
+              className={`min-w-[126px] px-4 py-1 text-[12px] rounded-t-[2px] border border-b-0 cursor-pointer ${
+                activeTab === 'single'
+                  ? 'bg-white border-[#a0a0a0] text-[#111] -mb-[1px] z-10'
+                  : 'bg-[#e4e4e4] border-[#bcbcbc] text-[#333] hover:bg-[#ededed]'
               }`}
             >
               Single Print
@@ -2153,12 +2215,13 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
               type="button"
               onClick={() => setActiveTab('batch')}
               aria-pressed={activeTab === 'batch'}
-              className={reports ? `h-11 min-w-[160px] border-b-2 px-5 font-medium ${activeTab === 'batch'
-                ? 'border-sky-600 text-sky-800' : 'border-transparent text-slate-600 hover:bg-slate-50'}` : `px-3 py-1 rounded-t-[2px] border border-b-0 ${
-                activeTab === 'batch' ? 'bg-[#f0f0f0] border-[#999] font-semibold -mb-[1px]' : 'bg-[#dadada] border-[#bbb]'
+              className={`min-w-[126px] px-4 py-1 text-[12px] rounded-t-[2px] border border-b-0 cursor-pointer ${
+                activeTab === 'batch'
+                  ? 'bg-white border-[#a0a0a0] text-[#111] -mb-[1px] z-10'
+                  : 'bg-[#e4e4e4] border-[#bcbcbc] text-[#333] hover:bg-[#ededed]'
               }`}
             >
-              Batch Print{reports && !totalBatchCopies ? '' : ` (${totalBatchCopies} copies queued)`}
+              Batch Print{!reports || totalBatchCopies > 0 ? ` (${totalBatchCopies})` : ''}
             </button>
           </div>
 
@@ -2201,22 +2264,28 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
           </div>
         </div>
 
+        {/* Classic Silver Banner for Reports (Matches Original MaxCut) */}
+        {reports && (
+          <div className="bg-gradient-to-b from-[#e4e4e4] to-[#d0d0d0] px-4 py-2 border-b border-[#bdbdbd] flex items-center justify-between shrink-0 mx-2 mt-2 rounded-t-[2px]">
+            <h2 className="text-[20px] font-normal text-[#111] leading-tight">
+              {activeTab === 'single' ? 'Single Report Print' : 'Batch Report Print'}
+            </h2>
+            <HelpCircle className="w-5 h-5 text-[#1765a6] fill-[#1765a6]/15 shrink-0" />
+          </div>
+        )}
+
         {/* Template List */}
-        <div className={`flex-1 min-h-0 flex flex-col overflow-hidden ${reports
-          ? 'm-3 rounded-lg bg-slate-50 p-3'
-          : 'p-3'}`}>
-          {reports && (
-            <div className="mb-3 flex shrink-0 flex-wrap items-end justify-between gap-2 px-1">
-              <div>
-                <h2 className="text-[26px] leading-tight font-semibold tracking-tight">
-                  {activeTab === 'single' ? 'Single Report Print' : 'Batch Report Print'}
-                </h2>
-                {activeTab === 'single' && <p className="mt-2 text-slate-600">Select the report you want to print.</p>}
-              </div>
-              <label className="flex cursor-pointer items-center gap-2 text-[12px] text-slate-600">
-                <input type="checkbox" checked={showCostOnReports}
-                  onChange={event => setShowCostOnReports(event.target.checked)} />
-                Include cost and profit on internal summaries
+        <div className={`flex-1 min-h-0 flex flex-col overflow-hidden ${reports ? 'mx-2 bg-[#f5f5f5] px-3 pt-2 pb-3 border-x border-b border-[#d4d4d4]' : 'p-3'}`}>
+          {reports && activeTab === 'single' && (
+            <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2 text-[11.5px]">
+              <p className="text-[#111]">Select the report you want to print</p>
+              <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[#333]">
+                <input
+                  type="checkbox"
+                  checked={showCostOnReports}
+                  onChange={(event) => setShowCostOnReports(event.target.checked)}
+                />
+                Include cost &amp; profit
               </label>
             </div>
           )}
@@ -2249,11 +2318,12 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
             </div>
           )}
 
-          <div ref={reportListRef} data-report-list={reports || undefined}
+          <div
+            ref={reportListRef}
+            data-report-list={reports || undefined}
             style={reports && activeTab === 'single' ? { paddingBottom: reportListPadding } : undefined}
-            className={`flex-1 min-h-0 overflow-y-auto bg-white border ${reports
-            ? `rounded-md border-slate-300 ${activeTab === 'single' ? 'snap-y snap-mandatory' : ''}`
-            : 'border-[#a8a8a8] divide-y divide-[#efefef]'}`}>
+            className={`flex-1 min-h-0 overflow-y-auto bg-white border border-[#8e8f8f] ${reports && activeTab === 'single' ? 'snap-y snap-mandatory' : ''}`}
+          >
             {activeList.map((name) => {
               const isSelected = currentSelected === name;
               const copies = batchCopies[name] || 0;
@@ -2272,12 +2342,10 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
                       setPreviewOpen(true);
                     }
                   }}
-                  className={`flex items-center justify-between cursor-pointer ${reports
-                    ? activeTab === 'single' ? 'h-[30px] snap-start px-3 py-1' : 'min-h-[30px] px-3 py-1'
-                    : 'px-3 py-1.5'} ${
+                  className={`flex items-center justify-between cursor-pointer px-2 py-[3px] text-[12px] border-y ${reports && activeTab === 'single' ? 'h-[30px] snap-start' : ''} ${
                     isSelected && activeTab === 'single'
-                      ? reports ? 'border-l-[3px] border-sky-600 bg-sky-100 pl-[9px] font-medium text-sky-950' : 'bg-[#cce8ff] font-semibold'
-                      : 'hover:bg-[#f2f8fe]'
+                      ? 'bg-[#cce8ff] border-[#7eb4ea] text-[#000]'
+                      : 'border-transparent hover:bg-[#e5f3ff]'
                   }`}
                 >
                   <span className="truncate">{name}</span>
@@ -2306,16 +2374,39 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className={`flex items-center justify-between shrink-0 ${reports
-          ? 'gap-2 border-t border-slate-200 bg-white px-4 py-3'
-          : 'px-4 py-2.5 bg-[#e8e8e8] border-t border-[#ccc]'}`}>
-          <button
-            type="button"
-            onClick={() => onOpenPrintSettings?.()}
-            className={reports ? `${reportAction} flex items-center gap-2` : 'text-[#0066cc] hover:underline text-[11.5px] cursor-pointer'}
-          >
-            {reports ? <><Settings2 aria-hidden="true" className="size-4" /> Settings</> : 'Company Logo & Print Settings...'}
-          </button>
+        <div className="flex items-center justify-between px-3 py-2.5 bg-[#f0f0f0] shrink-0">
+          <div className="flex items-center gap-2">
+            {reports && (
+              <span
+                title="Keyboard Shortcuts: Double-click to preview, Esc to close"
+                className="px-1.5 py-0.5 border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] flex items-center justify-center"
+              >
+                <svg viewBox="0 0 18 12" className="w-[15px] h-[10px]">
+                  <rect x="0.5" y="0.5" width="17" height="11" rx="1" fill="#3a3a3a" stroke="#1f1f1f" strokeWidth="1" />
+                  <rect x="2" y="2" width="2" height="1.8" fill="#e8e8e8" />
+                  <rect x="5" y="2" width="2" height="1.8" fill="#e8e8e8" />
+                  <rect x="8" y="2" width="2" height="1.8" fill="#e8e8e8" />
+                  <rect x="11" y="2" width="2" height="1.8" fill="#e8e8e8" />
+                  <rect x="14" y="2" width="2" height="1.8" fill="#e8e8e8" />
+                  <rect x="2" y="5" width="2" height="1.8" fill="#e8e8e8" />
+                  <rect x="5" y="5" width="2" height="1.8" fill="#e8e8e8" />
+                  <rect x="8" y="5" width="2" height="1.8" fill="#e8e8e8" />
+                  <rect x="11" y="5" width="2" height="1.8" fill="#e8e8e8" />
+                  <rect x="14" y="5" width="2" height="1.8" fill="#e8e8e8" />
+                  <rect x="2" y="8" width="2.5" height="1.8" fill="#e8e8e8" />
+                  <rect x="5.5" y="8" width="7" height="1.8" fill="#e8e8e8" />
+                  <rect x="13.5" y="8" width="2.5" height="1.8" fill="#e8e8e8" />
+                </svg>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => onOpenPrintSettings?.()}
+              className={reports ? classicBtn : 'text-[#0066cc] hover:underline text-[11.5px] cursor-pointer'}
+            >
+              {reports ? 'Settings' : 'Company Logo & Print Settings...'}
+            </button>
+          </div>
 
           <div className="flex items-center gap-2">
             <button
@@ -2324,23 +2415,22 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
                 setPreviewHtml(buildCombinedDocumentHtml());
                 setPreviewOpen(true);
               }}
-              className={reports ? reportAction : 'h-[26px] px-4 bg-white border border-[#8e8f8f] hover:bg-[#e5f1fb] rounded-[2px] cursor-pointer'}
+              className={classicBtn}
             >
               Print Preview
             </button>
             <button
               type="button"
               onClick={handlePrintNow}
-              className={reports ? 'flex h-9 items-center gap-2 rounded-md bg-sky-800 px-4 text-white hover:bg-sky-900 focus-visible:outline-2 focus-visible:outline-sky-600'
-                : 'h-[26px] px-4 bg-gradient-to-b from-white to-[#e4e4e4] hover:from-[#e5f1fb] hover:to-[#cce4f7] border border-[#0078d7] rounded-[2px] font-semibold flex items-center gap-1.5 cursor-pointer'}
+              className={`${classicBtn} flex items-center justify-center gap-1.5`}
             >
               <Printer className="w-3.5 h-3.5" />
-              Print / Save PDF
+              Print
             </button>
             <button
               type="button"
               onClick={onClose}
-              className={reports ? reportAction : 'h-[26px] px-4 bg-white border border-[#8e8f8f] hover:bg-[#eee] rounded-[2px] cursor-pointer'}
+              className={classicBtn}
             >
               {reports ? 'Cancel' : 'Close'}
             </button>
