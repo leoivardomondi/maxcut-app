@@ -6,7 +6,11 @@
 
 import { desktopHttpRequest } from './desktopBridge';
 import { CustomerRecord, OdooAddonSettings, SheetMaterial } from './types';
-import { matchBoardToOdooPhysicalBoard, OdooProductLite } from './odooProductClassifier';
+import {
+  matchBoardToOdooCuttingService,
+  matchBoardToOdooPhysicalBoard,
+  OdooProductLite,
+} from './odooProductClassifier';
 
 export interface OdooSaleOrderRecord {
   id: number;
@@ -343,62 +347,273 @@ export async function fetchOdooBoardProducts(cfg: OdooAddonSettings): Promise<Od
 export interface EnsureOdooBoardResult {
   status: 'existing' | 'created';
   product: OdooProductLite;
+  serviceProduct?: OdooProductLite;
+  serviceCreated?: boolean;
+  bomId?: number;
+  bomCreated?: boolean;
+}
+
+function normalizeBoardCreationName(rawName: string): string {
+  return rawName
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/(\d+(?:\.\d+)?)\s+mm\b/gi, '$1mm');
+}
+
+async function resolveValidIds(cfg: OdooAddonSettings, model: string, preferredIds: number[]): Promise<number[]> {
+  if (!preferredIds.length) return [];
+  try {
+    const rows = await odooSearchReadAll<{ id: number }>(
+      cfg,
+      model,
+      [['id', 'in', preferredIds]],
+      ['id']
+    );
+    const found = new Set(rows.map((r) => r.id));
+    return preferredIds.filter((id) => found.has(id));
+  } catch {
+    return [];
+  }
+}
+
+async function resolveUomId(cfg: OdooAddonSettings, name: string, fallbackId: number): Promise<number> {
+  try {
+    const byName = await odooSearchRead<{ id: number; name: string }>(
+      cfg,
+      'uom.uom',
+      [['name', '=ilike', name]],
+      ['id', 'name'],
+      5
+    );
+    if (byName[0]?.id) return byName[0].id;
+    const byId = await odooSearchRead<{ id: number }>(cfg, 'uom.uom', [['id', '=', fallbackId]], ['id'], 1);
+    if (byId[0]?.id) return byId[0].id;
+  } catch {
+    // Fall back to standard Urban Vibe ID if lookup fails.
+  }
+  return fallbackId;
+}
+
+async function resolveCategoryId(cfg: OdooAddonSettings, completeName: string, fallbackId?: number): Promise<number> {
+  const categories = await odooSearchReadAll<{ id: number; complete_name?: string }>(
+    cfg,
+    'product.category',
+    [['complete_name', '=', completeName]],
+    ['id', 'complete_name']
+  );
+  if (categories[0]?.id) return categories[0].id;
+  if (fallbackId) {
+    const byId = await odooSearchRead<{ id: number }>(cfg, 'product.category', [['id', '=', fallbackId]], ['id'], 1);
+    if (byId[0]?.id) return byId[0].id;
+  }
+  throw new Error(`Odoo product category "${completeName}" was not found.`);
+}
+
+async function resolveProductVariantByTemplate(
+  cfg: OdooAddonSettings,
+  templateId: number
+): Promise<OdooProductLite & { product_tmpl_id?: [number, string] | number }> {
+  const rows = await odooSearchRead<OdooProductLite & { product_tmpl_id?: [number, string] | number }>(
+    cfg,
+    'product.product',
+    [['product_tmpl_id', '=', templateId], ['active', 'in', [true, false]]],
+    ['id', 'name', 'default_code', 'list_price', 'standard_price', 'categ_id', 'type', 'product_tmpl_id'],
+    1
+  );
+  if (!rows[0]?.id) {
+    throw new Error(`Odoo created template #${templateId} but its product variant could not be read.`);
+  }
+  return rows[0];
 }
 
 /**
- * Checks whether a MaxCut SheetMaterial already exists in Odoo (Goods / Boards)
- * by color/name, substrate/type, and thickness. Creates it in Odoo only if absent.
+ * Ensures all 3 linked Odoo records exist for a MaxCut SheetMaterial following Urban Vibe rules:
+ * 1. Raw Physical Board (`Goods / Boards`, storable, Piece UoM, Buy + MTO routes)
+ * 2. Matching Cutting Service (`Services / Cutting`, `Cutting <Board Name>`, Panel UoM, KES 200 / 35, Manufacture + MTO)
+ * 3. Strictly 1 active Cutting BoM (`mrp.bom`) linking `Cutting <Board Name>` -> 1 Piece of Raw Board on `Table Saw Area`.
+ * Checks both active and archived records before creating anything so duplicates are never created.
  */
 export async function ensureOdooBoardProduct(
   cfg: OdooAddonSettings,
   material: Pick<SheetMaterial, 'name' | 'code' | 'importCode' | 'thickness' | 'costPerSheet' | 'pricePerSheet'>,
   existingBoards?: OdooProductLite[]
 ): Promise<EnsureOdooBoardResult> {
-  const boards = existingBoards ?? (await fetchOdooBoardProducts(cfg));
+  const canonicalName = normalizeBoardCreationName(material.name);
   const thicknessMm = material.thickness > 0 ? Math.round(material.thickness * 25.4 * 10) / 10 : null;
-  const matched = matchBoardToOdooPhysicalBoard(material.name, thicknessMm, boards);
-  if (matched) {
-    return { status: 'existing', product: matched };
+  const boardsCategoryId = await resolveCategoryId(cfg, 'Goods / Boards', 7);
+
+  // Rule 1: Mandatory duplicate check across BOTH active and archived boards
+  let rawProduct: OdooProductLite | null = existingBoards
+    ? matchBoardToOdooPhysicalBoard(canonicalName, thicknessMm, existingBoards)
+    : null;
+  if (!rawProduct) {
+    const allBoards = await odooSearchReadAll<OdooProductLite>(
+      cfg,
+      'product.product',
+      [['active', 'in', [true, false]], ['categ_id', '=', boardsCategoryId], ['type', 'in', ['consu', 'product']]],
+      ['id', 'name', 'default_code', 'list_price', 'standard_price', 'categ_id', 'type']
+    );
+    rawProduct = matchBoardToOdooPhysicalBoard(canonicalName, thicknessMm, allBoards);
   }
 
-  const categories = await odooSearchReadAll<{ id: number; complete_name?: string }>(
+  const [pieceUomId, panelUomId, cuttingCategoryId, tmplFields] = await Promise.all([
+    resolveUomId(cfg, 'Piece', 31),
+    resolveUomId(cfg, 'Panel', 30),
+    resolveCategoryId(cfg, 'Services / Cutting', 6),
+    odooAvailableFields(cfg, 'product.template', [
+      'is_storable',
+      'tracking',
+      'uom_id',
+      'uom_po_id',
+      'sale_ok',
+      'purchase_ok',
+      'route_ids',
+      'company_id',
+      'taxes_id',
+      'supplier_taxes_id',
+      'default_code',
+    ]),
+  ]);
+
+  let boardStatus: 'existing' | 'created' = 'existing';
+
+  // Rule 3: Create Record 1 — Raw Physical Board (`product.template`)
+  if (!rawProduct) {
+    const validBoardRoutes = await resolveValidIds(cfg, 'stock.route', [26, 22, 1, 18]);
+    const defaultCode = (material.importCode || material.code || '').trim() || false;
+    const rawVals: Record<string, unknown> = {
+      name: canonicalName,
+      categ_id: boardsCategoryId,
+      type: 'consu',
+      ...(tmplFields.has('is_storable') ? { is_storable: true } : {}),
+      ...(tmplFields.has('tracking') ? { tracking: 'none' } : {}),
+      ...(tmplFields.has('uom_id') ? { uom_id: pieceUomId } : {}),
+      ...(tmplFields.has('uom_po_id') ? { uom_po_id: pieceUomId } : {}),
+      ...(tmplFields.has('sale_ok') ? { sale_ok: true } : {}),
+      ...(tmplFields.has('purchase_ok') ? { purchase_ok: true } : {}),
+      ...(tmplFields.has('company_id') ? { company_id: false } : {}),
+      ...(tmplFields.has('taxes_id') ? { taxes_id: [[6, 0, []]] } : {}),
+      ...(tmplFields.has('supplier_taxes_id') ? { supplier_taxes_id: [[6, 0, []]] } : {}),
+      ...(tmplFields.has('route_ids') && validBoardRoutes.length ? { route_ids: [[6, 0, validBoardRoutes]] } : {}),
+      ...(defaultCode && tmplFields.has('default_code') ? { default_code: defaultCode } : {}),
+      standard_price: material.costPerSheet || 0,
+      list_price: material.pricePerSheet || material.costPerSheet || 0,
+    };
+
+    const rawTmplId = await odooCreate(cfg, 'product.template', rawVals);
+    if (!Number.isInteger(rawTmplId) || rawTmplId <= 0) {
+      throw new Error(`Odoo did not return a valid template ID when creating "${canonicalName}".`);
+    }
+    rawProduct = await resolveProductVariantByTemplate(cfg, rawTmplId);
+    boardStatus = 'created';
+  }
+
+  const exactBoardName = normalizeBoardCreationName(rawProduct.name);
+  const cuttingServiceName = `Cutting ${exactBoardName}`;
+
+  // Rule 4: Create Record 2 — Matching Cutting Service (`product.template`)
+  const existingCuttingServices = await odooSearchReadAll<OdooProductLite & { product_tmpl_id?: [number, string] | number }>(
     cfg,
-    'product.category',
-    [['complete_name', '=', 'Goods / Boards']],
-    ['id', 'complete_name']
+    'product.product',
+    [['active', 'in', [true, false]], ['categ_id', '=', cuttingCategoryId]],
+    ['id', 'name', 'default_code', 'list_price', 'standard_price', 'categ_id', 'type', 'product_tmpl_id']
   );
-  const categoryId = categories[0]?.id;
-  if (!categoryId) {
-    throw new Error('Odoo product category "Goods / Boards" was not found.');
+  let cuttingVariant = matchBoardToOdooCuttingService(exactBoardName, existingCuttingServices) as
+    | (OdooProductLite & { product_tmpl_id?: [number, string] | number })
+    | null;
+  let cuttingTmplId: number | undefined = cuttingVariant
+    ? Array.isArray(cuttingVariant.product_tmpl_id)
+      ? cuttingVariant.product_tmpl_id[0]
+      : cuttingVariant.product_tmpl_id
+    : undefined;
+  let serviceCreated = false;
+
+  if (!cuttingVariant) {
+    const validCuttingRoutes = await resolveValidIds(cfg, 'stock.route', [23, 24]);
+    const cuttingVals: Record<string, unknown> = {
+      name: cuttingServiceName,
+      categ_id: cuttingCategoryId,
+      type: 'consu',
+      ...(tmplFields.has('is_storable') ? { is_storable: false } : {}),
+      ...(tmplFields.has('uom_id') ? { uom_id: panelUomId } : {}),
+      ...(tmplFields.has('uom_po_id') ? { uom_po_id: panelUomId } : {}),
+      ...(tmplFields.has('sale_ok') ? { sale_ok: true } : {}),
+      ...(tmplFields.has('purchase_ok') ? { purchase_ok: false } : {}),
+      ...(tmplFields.has('company_id') ? { company_id: false } : {}),
+      ...(tmplFields.has('route_ids') && validCuttingRoutes.length ? { route_ids: [[6, 0, validCuttingRoutes]] } : {}),
+      list_price: 200,
+      standard_price: 35,
+    };
+    const newCuttingTmplId = await odooCreate(cfg, 'product.template', cuttingVals);
+    if (!Number.isInteger(newCuttingTmplId) || newCuttingTmplId <= 0) {
+      throw new Error(`Odoo did not return a valid template ID when creating "${cuttingServiceName}".`);
+    }
+    cuttingTmplId = newCuttingTmplId;
+    cuttingVariant = await resolveProductVariantByTemplate(cfg, newCuttingTmplId);
+    serviceCreated = true;
   }
 
-  const optionalFields = await odooAvailableFields(cfg, 'product.product', ['is_storable']);
-  const defaultCode = (material.importCode || material.code || '').trim() || false;
-  const vals: Record<string, unknown> = {
-    name: material.name.trim(),
-    categ_id: categoryId,
-    type: 'consu',
-    ...(optionalFields.has('is_storable') ? { is_storable: true } : {}),
-    ...(defaultCode ? { default_code: defaultCode } : {}),
-    standard_price: material.costPerSheet || 0,
-    list_price: material.pricePerSheet || material.costPerSheet || 0,
-  };
+  // Rule 5: Create Record 3 — Strictly 1 active Cutting BoM (`mrp.bom`)
+  let bomId: number | undefined;
+  let bomCreated = false;
+  if (cuttingTmplId) {
+    const existingBoms = await odooSearchRead<{ id: number }>(
+      cfg,
+      'mrp.bom',
+      [['product_tmpl_id', '=', cuttingTmplId], ['active', '=', true]],
+      ['id'],
+      1
+    );
+    if (existingBoms[0]?.id) {
+      bomId = existingBoms[0].id;
+    } else {
+      let tableSawWorkcenterId: number | undefined;
+      try {
+        const workcenters = await odooSearchRead<{ id: number; name: string }>(
+          cfg,
+          'mrp.workcenter',
+          [['name', 'ilike', 'Table Saw Area']],
+          ['id', 'name'],
+          5
+        );
+        tableSawWorkcenterId = workcenters[0]?.id;
+      } catch {
+        // Proceed without operation if workcenters are not accessible.
+      }
 
-  const createdId = await odooCreate(cfg, 'product.product', vals);
-  if (!Number.isInteger(createdId) || createdId <= 0) {
-    throw new Error(`Odoo did not return a valid product ID when creating "${material.name}".`);
+      const bomVals: Record<string, unknown> = {
+        product_tmpl_id: cuttingTmplId,
+        type: 'normal',
+        product_qty: 1,
+        product_uom_id: panelUomId,
+        company_id: false,
+        bom_line_ids: [
+          [0, 0, { product_id: rawProduct.id, product_qty: 1, product_uom_id: pieceUomId }],
+        ],
+        ...(tableSawWorkcenterId
+          ? {
+              operation_ids: [
+                [0, 0, { name: cuttingServiceName, workcenter_id: tableSawWorkcenterId, time_cycle_manual: 60 }],
+              ],
+            }
+          : {}),
+      };
+      const createdBomId = await odooCreate(cfg, 'mrp.bom', bomVals);
+      if (Number.isInteger(createdBomId) && createdBomId > 0) {
+        bomId = createdBomId;
+        bomCreated = true;
+      }
+    }
   }
 
-  const createdProduct: OdooProductLite = {
-    id: createdId,
-    name: material.name.trim(),
-    default_code: defaultCode,
-    standard_price: material.costPerSheet || 0,
-    list_price: material.pricePerSheet || material.costPerSheet || 0,
-    categ_id: [categoryId, 'Goods / Boards'],
-    type: 'consu',
+  return {
+    status: boardStatus,
+    product: rawProduct,
+    serviceProduct: cuttingVariant || undefined,
+    serviceCreated,
+    bomId,
+    bomCreated,
   };
-  return { status: 'created', product: createdProduct };
 }
 
 export async function fetchOdooCustomers(cfg: OdooAddonSettings): Promise<CustomerRecord[]> {

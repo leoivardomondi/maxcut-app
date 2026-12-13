@@ -199,28 +199,40 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
       const currentOdooBoards = [...odooProducts];
       let createdCount = 0;
       let linkedCount = 0;
-      const linkedIds = new Map<string, number>();
+      let createdServices = 0;
+      let createdBoms = 0;
+      const linkedIds = new Map<string, { productId: number; serviceId?: number }>();
 
       for (const mat of maxcutBoardsToExport) {
         const res = await ensureOdooBoardProduct(savedCfg, mat, currentOdooBoards);
-        linkedIds.set(mat.id, res.product.id);
+        linkedIds.set(mat.id, { productId: res.product.id, serviceId: res.serviceProduct?.id });
         if (res.status === 'created') {
           createdCount++;
           currentOdooBoards.push(res.product);
         } else {
           linkedCount++;
         }
+        if (res.serviceCreated) createdServices++;
+        if (res.bomCreated) createdBoms++;
       }
 
       setOdooProducts(currentOdooBoards);
       if (linkedIds.size > 0) {
         setMaterials((prev) =>
-          prev.map((m) => (linkedIds.has(m.id) ? { ...m, odooProductId: linkedIds.get(m.id) } : m))
+          prev.map((m) => {
+            const link = linkedIds.get(m.id);
+            if (!link) return m;
+            return {
+              ...m,
+              odooProductId: link.productId,
+              ...(link.serviceId ? { odooServiceProductId: link.serviceId } : {}),
+            };
+          })
         );
       }
       setStatusMsg({
         ok: true,
-        text: `Exported ${createdCount} new board(s) to Odoo (Goods / Boards)${linkedCount > 0 ? ` and linked ${linkedCount} existing match(es)` : ''}.`,
+        text: `Exported ${createdCount} new board(s)${createdServices ? `, ${createdServices} cutting service(s)` : ''}${createdBoms ? `, ${createdBoms} BoM(s)` : ''} to Odoo${linkedCount > 0 ? ` and linked ${linkedCount} existing match(es)` : ''}.`,
       });
     } catch (err) {
       setStatusMsg({

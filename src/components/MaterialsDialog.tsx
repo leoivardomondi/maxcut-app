@@ -688,14 +688,26 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
           .then((res) => {
             duplicatedSheetIdsRef.current.delete(savedSheet.id);
             setMaterials((prev) =>
-              prev.map((m) => (m.id === savedSheet.id ? { ...m, odooProductId: res.product.id } : m))
+              prev.map((m) =>
+                m.id === savedSheet.id
+                  ? {
+                      ...m,
+                      odooProductId: res.product.id,
+                      ...(res.serviceProduct ? { odooServiceProductId: res.serviceProduct.id } : {}),
+                    }
+                  : m
+              )
             );
+            const parts: string[] = [];
+            if (res.status === 'created') parts.push(`Board "${res.product.name}"`);
+            if (res.serviceCreated && res.serviceProduct) parts.push(`Service "${res.serviceProduct.name}"`);
+            if (res.bomCreated) parts.push('Cutting BoM');
             setOdooSyncNotice({
               ok: true,
               text:
-                res.status === 'created'
-                  ? `Created in Odoo (Goods / Boards): ${res.product.name}`
-                  : `Already exists in Odoo: ${res.product.name} — linked without creating a duplicate.`,
+                parts.length > 0
+                  ? `Created in Odoo: ${parts.join(', ')}.`
+                  : `Already exists in Odoo: ${res.product.name} — linked without creating duplicates.`,
             });
           })
           .catch((err) => {
