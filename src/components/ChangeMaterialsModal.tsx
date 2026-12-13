@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { EdgingMaterial, PanelItem, SheetMaterial } from '../core/types';
 import { MaxCutLogo } from './MaxCutLogo';
+import { MaterialSelectorModal, MaterialSelectorTarget } from './MaterialSelectorModal';
 
 interface ChangeMaterialsModalProps {
   isOpen: boolean;
@@ -36,16 +37,20 @@ export const ChangeMaterialsModal: React.FC<ChangeMaterialsModalProps> = ({
 
   // Active replacement selections: Record<originalId, replacementId>
   const [replacements, setReplacements] = useState<Record<string, string>>({});
-  const [activePickerRow, setActivePickerRow] = useState<string | null>(null);
+  const [selectorState, setSelectorState] = useState<{
+    rowId: string;
+    currentSelectedId: string;
+    target: MaterialSelectorTarget;
+  } | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       setReplacements({});
-      setActivePickerRow(null);
+      setSelectorState(null);
     }
   }, [isOpen]);
 
-  // Collect unique Sheet and Edging materials currently used in panels
+  // Collect unique Sheet and Edging materials currently used in panels, sorted by type (Sheet first, then Edging)
   const usedMaterialRows = useMemo<MaterialRowItem[]>(() => {
     const targetPanels =
       scope === 'selected'
@@ -54,7 +59,8 @@ export const ChangeMaterialsModal: React.FC<ChangeMaterialsModalProps> = ({
           : []
         : panels;
 
-    const rows: MaterialRowItem[] = [];
+    const sheetRows: MaterialRowItem[] = [];
+    const edgingRows: MaterialRowItem[] = [];
     const usedSheetIds = new Set<string>();
     const usedEdgingIds = new Set<string>();
 
@@ -62,7 +68,7 @@ export const ChangeMaterialsModal: React.FC<ChangeMaterialsModalProps> = ({
       if (p.materialId && !usedSheetIds.has(p.materialId)) {
         usedSheetIds.add(p.materialId);
         const mat = materials.find((m) => m.id === p.materialId);
-        rows.push({
+        sheetRows.push({
           id: p.materialId,
           originalName: mat?.name || p.materialId,
           type: 'Sheet',
@@ -81,7 +87,7 @@ export const ChangeMaterialsModal: React.FC<ChangeMaterialsModalProps> = ({
         if (!usedEdgingIds.has(eId)) {
           usedEdgingIds.add(eId);
           const ed = edgingMaterials.find((e) => e.id === eId);
-          rows.push({
+          edgingRows.push({
             id: eId,
             originalName: ed?.name || eId,
             type: 'Edging',
@@ -91,7 +97,7 @@ export const ChangeMaterialsModal: React.FC<ChangeMaterialsModalProps> = ({
       }
     }
 
-    return rows;
+    return [...sheetRows, ...edgingRows];
   }, [panels, materials, edgingMaterials, scope, selectedPanelId, replacements]);
 
   if (!isOpen) return null;
@@ -133,112 +139,150 @@ export const ChangeMaterialsModal: React.FC<ChangeMaterialsModalProps> = ({
     onClose();
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 select-none font-sans text-[12px] text-[#111]">
-      <div className="w-[clamp(640px,50vw,900px)] max-w-[95vw] min-h-[400px] max-h-[90vh] rounded-[6px] bg-[#f0f0f0] shadow-2xl border border-[#777] overflow-hidden flex flex-col justify-between">
-        {/* Title Bar (Matches Screenshot with 4-color icon!) */}
-        <div>
-          <div className="flex items-center justify-between bg-white px-2.5 py-1.5 border-b border-[#d0d0d0]">
-            <div className="flex items-center gap-2">
-              <MaxCutLogo className="w-4 h-4 rounded-[1px] border border-[#777]" />
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-5 h-5 flex items-center justify-center hover:bg-[#e81123] hover:text-white rounded-[2px] text-[#555] cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
+  const classicBtn =
+    'h-[28px] min-w-[92px] px-4 border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e5f1fb] hover:to-[#cce4f7] hover:border-[#0078d7] text-[13px] text-[#111] rounded-[1px] cursor-pointer';
 
-          {/* Top Banner */}
-          <div className="bg-gradient-to-b from-[#e8e8e8] to-[#dedede] px-4 py-2.5 border-b border-[#c8c8c8]">
-            <h2 className="text-[20px] font-semibold text-[#111] tracking-tight">
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-3 select-none font-sans text-[13px] text-[#111]">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="change-materials-title"
+        className="w-[clamp(760px,74vw,1160px)] h-[clamp(540px,83vh,840px)] max-w-[95vw] max-h-[92vh] rounded-[4px] bg-white shadow-[0_10px_32px_rgba(0,0,0,0.38)] border border-[#707070] overflow-hidden flex flex-col"
+      >
+        {/* Title Bar */}
+        <div className="h-[30px] flex items-center justify-between bg-white px-2.5 shrink-0">
+          <div className="flex items-center gap-2">
+            <MaxCutLogo className="w-4 h-4 rounded-[1px]" />
+          </div>
+          <button
+            type="button"
+            aria-label="Close Change Materials"
+            onClick={onClose}
+            className="w-7 h-6 flex items-center justify-center hover:bg-[#e81123] hover:text-white rounded-[2px] text-[#444] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Main Grey Panel (Matches Original MaxCut 2.9.6.8) */}
+        <div className="flex-1 min-h-0 mx-3 mt-1 mb-2 bg-[#e6e6e6] rounded-[4px] flex flex-col overflow-hidden">
+          {/* Silver Gradient Header Banner */}
+          <div className="bg-gradient-to-b from-[#d8d8d8] to-[#c4c4c4] px-4 py-2.5 shrink-0">
+            <h2
+              id="change-materials-title"
+              className="text-[22px] font-normal text-[#111] leading-tight"
+            >
               Change Materials
             </h2>
           </div>
 
-          {/* Subheader & Content Area */}
-          <div className="p-4 space-y-3">
-            <p className="text-[12px] text-[#222]">
+          {/* Subheader & Material Rows */}
+          <div className="flex-1 min-h-0 flex flex-col px-4 pt-3 pb-2 overflow-hidden">
+            <p className="text-[13px] text-[#111] mb-4 shrink-0">
               Enter in your replacement materials
             </p>
 
-            {/* Table */}
-            <div className="w-full border-collapse">
-              {/* Header */}
-              <div className="grid grid-cols-12 text-[12px] font-bold text-[#111] pb-2 border-b border-[#c5c5c5]">
-                <div className="col-span-4">Name</div>
-                <div className="col-span-2">Type</div>
-                <div className="col-span-6">Replacement</div>
-              </div>
+            {/* Column Headers */}
+            <div className="grid grid-cols-[minmax(0,3.2fr)_minmax(72px,0.9fr)_minmax(0,5.4fr)] gap-3 text-[13px] font-bold text-[#111] pb-2 shrink-0">
+              <div>Name</div>
+              <div>Type</div>
+              <div>Replacement</div>
+            </div>
 
-              {/* Rows */}
-              <div className="divide-y divide-transparent pt-1 space-y-2 max-h-[220px] overflow-y-auto">
-                {usedMaterialRows.length === 0 ? (
-                  <div className="py-4 text-[#666] italic">
-                    No materials currently in use by panels.
-                  </div>
-                ) : (
-                  usedMaterialRows.map((row) => {
-                    const isSheet = row.type === 'Sheet';
+            {/* Scrollable Rows (Sorted by Type: Sheet first, then Edging) */}
+            <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1">
+              {usedMaterialRows.length === 0 ? (
+                <div className="py-6 text-[13px] text-[#555] italic">
+                  No materials currently in use by panels.
+                </div>
+              ) : (
+                usedMaterialRows.map((row) => {
+                  const isSheet = row.type === 'Sheet';
 
-                    return (
-                      <div
-                        key={row.id}
-                        className="grid grid-cols-12 items-center text-[12px] py-1 gap-2"
-                      >
-                        <div className="col-span-4 text-[#111] font-normal truncate">
-                          {row.originalName}
-                        </div>
-                        <div className="col-span-2 text-[#333]">
-                          {row.type}
-                        </div>
-                        <div className="col-span-6 flex items-center">
-                          <select
-                            value={row.replacementId}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setReplacements((prev) => ({
-                                ...prev,
-                                [row.id]: val,
-                              }));
-                            }}
-                            className="flex-1 border border-[#7f9db9] border-r-0 bg-white px-2 py-0.5 text-[12px] text-[#111] focus:border-[#0078d7] outline-none"
-                          >
-                            {isSheet
-                              ? materials.map((m) => (
-                                  <option key={m.id} value={m.id}>
-                                    {m.name}
-                                  </option>
-                                ))
-                              : edgingMaterials.map((e) => (
-                                  <option key={e.id} value={e.id}>
-                                    {e.name}
-                                  </option>
-                                ))}
-                          </select>
-                          <button
-                            type="button"
-                            onClick={() => setActivePickerRow(activePickerRow === row.id ? null : row.id)}
-                            className="px-2 py-0.5 border border-[#7f9db9] bg-gradient-to-b from-[#f2f2f2] to-[#d6d6d6] hover:bg-[#e0e0e0] font-bold text-[10px] text-[#333] shrink-0 cursor-pointer"
-                          >
-                            ...
-                          </button>
-                        </div>
+                  return (
+                    <div
+                      key={`${row.type}-${row.id}`}
+                      className="grid grid-cols-[minmax(0,3.2fr)_minmax(72px,0.9fr)_minmax(0,5.4fr)] gap-3 items-center text-[13px]"
+                    >
+                      <div className="text-[#111] font-normal truncate" title={row.originalName}>
+                        {row.originalName}
                       </div>
-                    );
-                  })
-                )}
-              </div>
+                      <div className="text-[#111]">{row.type}</div>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <select
+                          value={row.replacementId}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setReplacements((prev) => ({
+                              ...prev,
+                              [row.id]: val,
+                            }));
+                          }}
+                          className="flex-1 min-w-0 h-[28px] border border-[#9e9e9e] bg-white px-2 text-[13px] text-[#111] focus:border-[#0078d7] outline-none"
+                        >
+                          {isSheet
+                            ? materials.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.name}
+                                </option>
+                              ))
+                            : edgingMaterials.map((e) => (
+                                <option key={e.id} value={e.id}>
+                                  {e.name}
+                                </option>
+                              ))}
+                        </select>
+                        <button
+                          type="button"
+                          title={`Select Replacement ${row.type}`}
+                          onClick={() =>
+                            setSelectorState({
+                              rowId: row.id,
+                              currentSelectedId: row.replacementId,
+                              target: isSheet
+                                ? { type: 'sheet', context: `Select Replacement Sheet` }
+                                : { type: 'edging', context: `Select Replacement Edging` },
+                            })
+                          }
+                          className="w-[28px] h-[28px] border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e5f1fb] hover:to-[#cce4f7] hover:border-[#0078d7] text-[12px] text-[#222] shrink-0 flex items-center justify-center rounded-[1px] cursor-pointer"
+                        >
+                          ...
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Filter By (Bottom-Right inside the grey panel, matching Original MaxCut) */}
+            <div className="pt-2 flex items-center justify-end gap-2.5 text-[12.5px] text-[#111] shrink-0">
+              <span>Filter By :</span>
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={filterByName}
+                  onChange={(e) => setFilterByName(e.target.checked)}
+                />
+                <span>Name</span>
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={filterByTag}
+                  onChange={(e) => setFilterByTag(e.target.checked)}
+                />
+                <span>Tag</span>
+              </label>
             </div>
           </div>
         </div>
 
-        {/* Bottom Status / Buttons Bar (Matches Screenshot!) */}
-        <div className="p-3 border-t border-[#d5d5d5] bg-[#ececec] flex items-center justify-between">
+        {/* Bottom White Footer Bar */}
+        <div className="px-3 pb-2.5 pt-1 bg-white flex items-center justify-between shrink-0">
           {/* Scope Radios: (•) All    ( ) Selected */}
-          <div className="flex items-center gap-4 text-[12px] text-[#222]">
+          <div className="flex items-center gap-4 text-[13px] text-[#111]">
             <label className="flex items-center gap-1.5 cursor-pointer">
               <input
                 type="radio"
@@ -259,47 +303,34 @@ export const ChangeMaterialsModal: React.FC<ChangeMaterialsModalProps> = ({
             </label>
           </div>
 
-          {/* Right: Filter By + Update / Cancel */}
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2 text-[12px] text-[#333]">
-              <span>Filter By :</span>
-              <label className="flex items-center gap-1 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={filterByName}
-                  onChange={(e) => setFilterByName(e.target.checked)}
-                />
-                <span>Name</span>
-              </label>
-              <label className="flex items-center gap-1 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={filterByTag}
-                  onChange={(e) => setFilterByTag(e.target.checked)}
-                />
-                <span>Tag</span>
-              </label>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleUpdate}
-                className="w-[85px] py-1 border border-[#707070] bg-[#e1e1e1] hover:bg-[#e5f1fb] hover:border-[#0078d7] text-[12px] text-[#111] shadow-2xs cursor-pointer"
-              >
-                Update
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="w-[85px] py-1 border border-[#707070] bg-[#e1e1e1] hover:bg-[#e5f1fb] text-[12px] text-[#111] shadow-2xs cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
+          {/* Right: Update / Cancel */}
+          <div className="flex items-center gap-2.5">
+            <button type="button" onClick={handleUpdate} className={classicBtn}>
+              Update
+            </button>
+            <button type="button" onClick={onClose} className={classicBtn}>
+              Cancel
+            </button>
           </div>
         </div>
       </div>
+
+      {/* Material Selector Popup when clicking '...' */}
+      <MaterialSelectorModal
+        target={selectorState?.target ?? null}
+        currentSelectedId={selectorState?.currentSelectedId ?? ''}
+        onSelect={(selected) => {
+          if (selectorState && selected) {
+            setReplacements((prev) => ({
+              ...prev,
+              [selectorState.rowId]: selected,
+            }));
+          }
+          setSelectorState(null);
+        }}
+        onClose={() => setSelectorState(null)}
+        onOpenMaterialsManager={() => setSelectorState(null)}
+      />
     </div>
   );
 };
