@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -135,6 +135,8 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
   const [selectedLibraryKey, setSelectedLibraryKey] = useState<string>('*Panel');
 
   const [gridFilter, setGridFilter] = useState('');
+  const [searchBarOpen, setSearchBarOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>('none');
   const [sortAsc, setSortAsc] = useState(true);
 
@@ -154,6 +156,21 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
     };
     window.addEventListener('click', close);
     return () => window.removeEventListener('click', close);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setSearchBarOpen(true);
+        requestAnimationFrame(() => {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   const edgingMap = useMemo(() => {
@@ -392,9 +409,15 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
     const filtered = filterQuery
       ? list.filter((p) => {
           const mat = materials.find((m) => m.id === p.materialId)?.name || '';
+          const dimsText = `${formatDimension(p.length, unit, true)} x ${formatDimension(p.width, unit, true)}`;
+          const edgeNames = [p.edging.length1, p.edging.length2, p.edging.width1, p.edging.width2]
+            .map((id) => (id ? edgingMap[id]?.name || id : '0'))
+            .join(' - ');
           return (
             p.name.toLowerCase().includes(filterQuery) ||
             mat.toLowerCase().includes(filterQuery) ||
+            dimsText.toLowerCase().includes(filterQuery) ||
+            edgeNames.toLowerCase().includes(filterQuery) ||
             (p.groupTag || '').toLowerCase().includes(filterQuery) ||
             (p.notes || '').toLowerCase().includes(filterQuery)
           );
@@ -858,16 +881,38 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
           <span className="font-normal">
             Input Items {selectedIds.length > 1 ? `(${selectedIds.length} selected)` : ''}
           </span>
-          {gridFilter && (
+        </div>
+
+        {/* Built-in Ctrl+F Search Bar (Matches Original MaxCut) */}
+        {searchBarOpen && (
+          <div className="bg-white border-b border-[#d5d5d5] px-2.5 py-2 flex items-center gap-1.5 shrink-0">
             <input
+              ref={searchInputRef}
               type="text"
+              aria-label="Find in Input Items"
               value={gridFilter}
               onChange={(e) => setGridFilter(e.target.value)}
-              placeholder="Filter items..."
-              className="h-[18px] w-36 px-1.5 bg-[#ffffff] border border-[#8e8f8f] text-[11px] text-[#111] focus:outline-none focus:border-[#0078d7]"
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setGridFilter('');
+                  setSearchBarOpen(false);
+                }
+              }}
+              className="w-[220px] h-[24px] border border-[#0078d7] bg-white px-2 text-[12px] text-[#111] focus:outline-none"
             />
-          )}
-        </div>
+            <button
+              type="button"
+              onClick={() => {
+                setGridFilter('');
+                setSearchBarOpen(false);
+              }}
+              className="h-[24px] min-w-[62px] px-3 border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e5f1fb] hover:to-[#cce4f7] hover:border-[#0078d7] text-[12px] text-[#111] rounded-[1px] cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        )}
 
         {/* Main Scrollable Grid (Sticky Headers + Rows with real Horizontal & Vertical Scrollbars) */}
         <div className="flex-1 min-h-0 relative overflow-auto bg-[#ffffff]">
