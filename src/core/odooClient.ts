@@ -661,6 +661,111 @@ export async function fetchOdooCustomers(cfg: OdooAddonSettings): Promise<Custom
   }));
 }
 
+export interface EnsureOdooCustomerResult {
+  status: 'existing' | 'created';
+  partnerId: number;
+  name: string;
+}
+
+/**
+ * Checks whether a MaxCut customer already exists in Odoo (`res.partner`, active or archived)
+ * by exact name, email, or phone/mobile. Creates it in Odoo only if absent.
+ */
+export async function ensureOdooCustomer(
+  cfg: OdooAddonSettings,
+  customer: Pick<
+    CustomerRecord,
+    'name' | 'email' | 'phone' | 'cell' | 'address' | 'deliveryAddress1' | 'deliveryAddress2' | 'areaName' | 'areaCode' | 'taxRegistrationNo'
+  >
+): Promise<EnsureOdooCustomerResult> {
+  const cleanName = customer.name.trim().replace(/\s+/g, ' ');
+  if (!cleanName) throw new Error('Customer name is required.');
+
+  const cleanEmail = (customer.email || '').trim();
+  const cleanPhone = (customer.phone || '').trim();
+  const cleanCell = (customer.cell || '').trim();
+
+  const partnerFields = await odooAvailableFields(cfg, 'res.partner', [
+    'mobile',
+    'customer_rank',
+    'street',
+    'street2',
+    'city',
+    'zip',
+    'vat',
+    'company_id',
+  ]);
+
+  // 1. Existence check across BOTH active and archived partners by exact name
+  const byName = await odooSearchRead<{ id: number; name: string }>(
+    cfg,
+    'res.partner',
+    [['active', 'in', [true, false]], ['name', '=ilike', cleanName]],
+    ['id', 'name'],
+    5
+  );
+  if (byName[0]?.id) {
+    return { status: 'existing', partnerId: byName[0].id, name: byName[0].name };
+  }
+
+  // 2. Check by exact email if provided
+  if (cleanEmail) {
+    const byEmail = await odooSearchRead<{ id: number; name: string }>(
+      cfg,
+      'res.partner',
+      [['active', 'in', [true, false]], ['email', '=ilike', cleanEmail]],
+      ['id', 'name'],
+      5
+    );
+    if (byEmail[0]?.id) {
+      return { status: 'existing', partnerId: byEmail[0].id, name: byEmail[0].name };
+    }
+  }
+
+  // 3. Check by phone / mobile if provided
+  const phoneCandidates = [cleanPhone, cleanCell].filter((v) => v.length >= 6);
+  for (const num of phoneCandidates) {
+    const domain: unknown[] = partnerFields.has('mobile')
+      ? [['active', 'in', [true, false]], '|', ['phone', '=', num], ['mobile', '=', num]]
+      : [['active', 'in', [true, false]], ['phone', '=', num]];
+    const byPhone = await odooSearchRead<{ id: number; name: string }>(
+      cfg,
+      'res.partner',
+      domain,
+      ['id', 'name'],
+      5
+    );
+    if (byPhone[0]?.id) {
+      return { status: 'existing', partnerId: byPhone[0].id, name: byPhone[0].name };
+    }
+  }
+
+  // 4. Not found -> create new customer in Odoo `res.partner`
+  const vals: Record<string, unknown> = {
+    name: cleanName,
+    ...(partnerFields.has('customer_rank') ? { customer_rank: 1 } : {}),
+    ...(cleanEmail ? { email: cleanEmail } : {}),
+    ...(cleanPhone ? { phone: cleanPhone } : {}),
+    ...(cleanCell && partnerFields.has('mobile') ? { mobile: cleanCell } : {}),
+    ...(partnerFields.has('street') && (customer.address || customer.deliveryAddress1)
+      ? { street: (customer.address || customer.deliveryAddress1 || '').trim() }
+      : {}),
+    ...(partnerFields.has('street2') && customer.deliveryAddress2
+      ? { street2: customer.deliveryAddress2.trim() }
+      : {}),
+    ...(partnerFields.has('city') && customer.areaName ? { city: customer.areaName.trim() } : {}),
+    ...(partnerFields.has('zip') && customer.areaCode ? { zip: customer.areaCode.trim() } : {}),
+    ...(partnerFields.has('vat') && customer.taxRegistrationNo ? { vat: customer.taxRegistrationNo.trim() } : {}),
+    ...(partnerFields.has('company_id') ? { company_id: false } : {}),
+  };
+
+  const createdId = await odooCreate(cfg, 'res.partner', vals);
+  if (!Number.isInteger(createdId) || createdId <= 0) {
+    throw new Error(`Odoo did not return a valid partner ID when creating customer "${cleanName}".`);
+  }
+  return { status: 'created', partnerId: createdId, name: cleanName };
+}
+
 /**
  * Search Quotations / Sales Orders in Odoo (sale.order).
  */

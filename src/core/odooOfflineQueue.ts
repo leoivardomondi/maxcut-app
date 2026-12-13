@@ -1,7 +1,7 @@
 import type { OdooOrderLinePayload, OdooPdfAttachment, OdooSaleOrderRecord } from './odooClient';
-import { createOdooQuotation, ensureOdooBoardProduct, postOdooJobSummary } from './odooClient';
+import { createOdooQuotation, ensureOdooBoardProduct, ensureOdooCustomer, postOdooJobSummary } from './odooClient';
 import type { OdooProductLite } from './odooProductClassifier';
-import type { OdooAddonSettings, SheetMaterial } from './types';
+import type { CustomerRecord, OdooAddonSettings, SheetMaterial } from './types';
 
 const QUEUE_STORAGE_KEY = 'maxcut_odoo_offline_queue_v1';
 const PRODUCTS_CACHE_KEY = 'maxcut_odoo_products_cache_v1';
@@ -37,6 +37,18 @@ export type QueuedOdooAction =
       jobLabel: string;
       materialId: string;
       material: Pick<SheetMaterial, 'name' | 'code' | 'importCode' | 'thickness' | 'costPerSheet' | 'pricePerSheet'>;
+      lastError?: string;
+    }
+  | {
+      id: string;
+      kind: 'create_customer';
+      createdAt: string;
+      jobLabel: string;
+      customerId: string;
+      customer: Pick<
+        CustomerRecord,
+        'name' | 'email' | 'phone' | 'cell' | 'address' | 'deliveryAddress1' | 'deliveryAddress2' | 'areaName' | 'areaCode' | 'taxRegistrationNo'
+      >;
       lastError?: string;
     };
 
@@ -105,6 +117,7 @@ export interface FlushOdooQueueResult {
   completedCount: number;
   createdOrders: OdooSaleOrderRecord[];
   syncedBoards: Array<{ materialId: string; productId: number; serviceProductId?: number }>;
+  syncedCustomers: Array<{ customerId: string; partnerId: number }>;
   errors: string[];
 }
 
@@ -113,12 +126,13 @@ export async function flushOdooOfflineQueue(
 ): Promise<FlushOdooQueueResult> {
   const queue = loadOdooOfflineQueue();
   if (!queue.length) {
-    return { remaining: [], completedCount: 0, createdOrders: [], syncedBoards: [], errors: [] };
+    return { remaining: [], completedCount: 0, createdOrders: [], syncedBoards: [], syncedCustomers: [], errors: [] };
   }
 
   const remaining: QueuedOdooAction[] = [];
   const createdOrders: OdooSaleOrderRecord[] = [];
   const syncedBoards: Array<{ materialId: string; productId: number; serviceProductId?: number }> = [];
+  const syncedCustomers: Array<{ customerId: string; partnerId: number }> = [];
   const errors: string[] = [];
   let completedCount = 0;
 
@@ -154,6 +168,13 @@ export async function flushOdooOfflineQueue(
           serviceProductId: res.serviceProduct?.id,
         });
         completedCount++;
+      } else if (item.kind === 'create_customer') {
+        const res = await ensureOdooCustomer(cfg, item.customer);
+        syncedCustomers.push({
+          customerId: item.customerId,
+          partnerId: res.partnerId,
+        });
+        completedCount++;
       }
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -163,5 +184,5 @@ export async function flushOdooOfflineQueue(
   }
 
   saveOdooOfflineQueue(remaining);
-  return { remaining, completedCount, createdOrders, syncedBoards, errors };
+  return { remaining, completedCount, createdOrders, syncedBoards, syncedCustomers, errors };
 }

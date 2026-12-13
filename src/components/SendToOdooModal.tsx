@@ -87,6 +87,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     setMaterials,
     edgingMaterials,
     customers,
+    setCustomers,
     jobDetails,
     setJobDetails,
     settings,
@@ -624,6 +625,12 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
           })
         );
       }
+      if (res.syncedCustomers.length > 0) {
+        const byCustId = new Map(res.syncedCustomers.map((c) => [c.customerId, c.partnerId]));
+        setCustomers((prev) =>
+          prev.map((c) => (byCustId.has(c.id) ? { ...c, odooPartnerId: byCustId.get(c.id) } : c))
+        );
+      }
       if (res.createdOrders.length > 0) {
         setOrders((prev) => [...res.createdOrders, ...prev]);
         if (!linkedOrder) {
@@ -1043,7 +1050,9 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
                         ? `Create Draft Quotation for ${item.partnerName} (${item.jobLabel})`
                         : item.kind === 'create_board_product'
                           ? `Create Board in Odoo: ${item.material.name} (Board + Cutting + BoM)`
-                          : `Send Job Summary (text + PDF) to ${item.link.orderName}`}
+                          : item.kind === 'create_customer'
+                            ? `Create Customer in Odoo: ${item.customer.name}`
+                            : `Send Job Summary (text + PDF) to ${item.link.orderName}`}
                     </span>
                     <button
                       type="button"

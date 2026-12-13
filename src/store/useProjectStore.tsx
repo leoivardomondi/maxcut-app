@@ -30,6 +30,8 @@ import { prepareBoardOptimization } from '../core/prepareBoardOptimization';
 import { WORKSHOP_SHEET_MATERIALS } from './workshopMaterials';
 import { exportProjectToMc3Xml, parseMc3File } from '../core/maxcutProjectFile';
 import { DEFAULT_ODOO_ADDON_SETTINGS, loadOdooProfile, saveOdooProfile, withoutOdooAddon } from '../core/odooProfile';
+import { ensureOdooCustomer } from '../core/odooClient';
+import { enqueueOdooOfflineAction, isLikelyOfflineError } from '../core/odooOfflineQueue';
 
 export type ActiveTab = 'job_details' | 'input' | 'layout' | 'summary';
 
@@ -1154,6 +1156,43 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const addCustomer = (customer: CustomerRecord) => {
     setCustomers((prev) => [customer, ...prev.filter((c) => c.id !== customer.id)]);
+    // Immediately check Odoo for existence and create if absent when Odoo Addon is active
+    if (odooAddon?.enabled && odooAddon.serverUrl?.trim() && odooAddon.apiKey?.trim() && !customer.odooPartnerId) {
+      const queueCustomer = () => {
+        enqueueOdooOfflineAction({
+          id: `odoo-cust-${customer.id}-${Date.now()}`,
+          kind: 'create_customer',
+          createdAt: new Date().toISOString(),
+          jobLabel: customer.name,
+          customerId: customer.id,
+          customer: {
+            name: customer.name,
+            email: customer.email,
+            phone: customer.phone,
+            cell: customer.cell,
+            address: customer.address,
+            deliveryAddress1: customer.deliveryAddress1,
+            deliveryAddress2: customer.deliveryAddress2,
+            areaName: customer.areaName,
+            areaCode: customer.areaCode,
+            taxRegistrationNo: customer.taxRegistrationNo,
+          },
+        });
+      };
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        queueCustomer();
+      } else {
+        void ensureOdooCustomer(odooAddon, customer)
+          .then((res) => {
+            setCustomers((prev) =>
+              prev.map((c) => (c.id === customer.id ? { ...c, odooPartnerId: res.partnerId } : c))
+            );
+          })
+          .catch((err) => {
+            if (isLikelyOfflineError(err)) queueCustomer();
+          });
+      }
+    }
   };
 
   const updateCustomer = (customer: CustomerRecord) => {
