@@ -283,10 +283,11 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
       });
     }
 
-    // 3b. CUTTING+EDGING+GROOVING section -> Edge Banding Service <Color> (metres)
+    // 3b. CUTTING+EDGING+GROOVING section -> Edge Banding Service <Color> (rounded up to nearest whole metre so never less than required)
     for (const ed of Object.values(optimizationResult.edgingTotalsByMaterial)) {
       const totalFeet = ed.withWastageFeet || ed.rawFeet || 0;
-      const meters = Number((totalFeet * 0.3048).toFixed(2));
+      const rawMeters = Number((totalFeet * 0.3048).toFixed(4));
+      const meters = rawMeters > 0 ? Math.ceil(rawMeters) : 0;
       if (meters <= 0) continue;
       const em = edgingMaterials.find((m) => m.id === ed.edgingId);
       const matched =
@@ -308,7 +309,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
       });
     }
 
-    // 3c. CUTTING+EDGING+GROOVING section -> Grooving (metres)
+    // 3c. CUTTING+EDGING+GROOVING section -> Grooving (rounded up to nearest whole metre)
     if (costing.totalGrooveMeters > 0) {
       const svcName = cfg.groovingServiceName || 'Grooving 6mm';
       const matched = matchOdooServiceByName(svcName, odooProducts);
@@ -319,7 +320,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
         category: 'Grooving',
         section: 'CUTTING+EDGING+GROOVING',
         maxcutLabel: `${svcName} (${costing.totalGrooveCount} groove${costing.totalGrooveCount === 1 ? '' : 's'})`,
-        qty: Number(costing.totalGrooveMeters.toFixed(2)),
+        qty: Math.ceil(Number(costing.totalGrooveMeters.toFixed(4))),
         uomLabel: 'm',
         unitPrice: matched?.list_price ?? cfg.groovingPricePerMeter ?? 0,
         matchedProduct: matched,
@@ -812,7 +813,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
               <p className="text-[#555]">
                 {isOptimizationStale || optimizationResult.unplacedParts.length
                   ? 'Complete the current sheet optimization before checking quantities.'
-                  : 'Checks sheets on confirmed POs and edging on the linked SO. Verified board results are logged on eligible POs.'}
+                  : 'Checks boards on confirmed POs (when SO is confirmed with Boards) or on the draft SO, and edging on the linked SO.'}
               </p>
             </div>
             <button
@@ -851,7 +852,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
                     return (
                       <tr key={index} className="border-t border-[#efefef]">
                         <td className="px-2 py-1">{row.name}</td>
-                        <td className="px-2 py-1">{row.kind === 'board' ? 'Purchase orders' : 'Sales order'}</td>
+                        <td className="px-2 py-1">{row.source || (row.kind === 'board' ? 'Purchase orders' : 'Sales order')}</td>
                         <td className="px-2 py-1">{format(row.quantity)}</td>
                         <td className="px-2 py-1">{row.ordered === null ? '—' : format(row.ordered)}</td>
                         <td className="px-2 py-1">{row.difference === null ? '—' : `${row.difference > 0 ? '+' : ''}${format(row.difference)}`}</td>

@@ -25,11 +25,13 @@ export interface QuantityAuditRow extends QuantityRequirement {
   ordered: number | null;
   difference: number | null;
   result: 'pass' | 'short' | 'excess' | 'unverified';
+  source?: string;
   issue?: string;
 }
 
 export interface QuantityAuditResult {
   orderName: string;
+  orderState?: string;
   purchaseOrders: string[];
   rows: QuantityAuditRow[];
   purchaseOrderNotes: Array<{ order: string; status: 'posted' | 'existing' | 'failed'; error?: string }>;
@@ -200,19 +202,24 @@ function productMatch(requirement: QuantityRequirement, product: OdooProductLite
 }
 
 async function readOrderQuantities(
-  cfg: OdooAddonSettings, kind: MaterialKind, requirements: QuantityRequirement[], orderIds: number[]
+  cfg: OdooAddonSettings,
+  kind: MaterialKind,
+  requirements: QuantityRequirement[],
+  orderIds: number[],
+  lineModel: 'purchase.order.line' | 'sale.order.line' = kind === 'board' ? 'purchase.order.line' : 'sale.order.line',
+  sourceLabel?: string
 ): Promise<QuantityAuditRow[]> {
   const totals = requirements.map(() => 0);
   const issues = new Map<number, string>();
+  const qtyField = lineModel === 'purchase.order.line' ? 'product_qty' : 'product_uom_qty';
   if (orderIds.length) {
-    const model = kind === 'board' ? 'purchase.order.line' : 'sale.order.line';
     const options = ['uom_id', 'product_uom_id', 'product_uom'];
-    const fields = await odooAvailableFields(cfg, model, options);
+    const fields = await odooAvailableFields(cfg, lineModel, options);
     const uomField = options.find((field) => fields.has(field));
     if (!uomField) throw new Error('Odoo did not expose the order line units.');
-    const lines = await odooSearchReadAll<OrderLine>(cfg, model, [
+    const lines = await odooSearchReadAll<OrderLine>(cfg, lineModel, [
       ['order_id', 'in', orderIds], ['display_type', '=', false], ['product_id', '!=', false],
-    ], ['id', 'product_id', 'display_type', uomField, kind === 'board' ? 'product_qty' : 'product_uom_qty']);
+    ], ['id', 'product_id', 'display_type', uomField, qtyField]);
     const productIds = [...new Set(lines.flatMap((line) => line.product_id ? [line.product_id[0]] : []))];
     const products = productIds.length ? await odooSearchReadAll<OdooProductLite>(cfg, 'product.product', [
       ['id', 'in', productIds], ['active', 'in', [true, false]],
@@ -235,7 +242,11 @@ async function readOrderQuantities(
       }
       const unit = line.uom_id || line.product_uom_id || line.product_uom || false;
       if (unit && unitMultiplier(kind, unit, new Map()) === undefined) sourceUnits.add(unit[0]);
-      matchedLines.push({ index: matching[0], unit, quantity: kind === 'board' ? line.product_qty : line.product_uom_qty });
+      matchedLines.push({
+        index: matching[0],
+        unit,
+        quantity: lineModel === 'purchase.order.line' ? line.product_qty : line.product_uom_qty,
+      });
     }
 
     const units = new Map<number, Unit>();
@@ -265,33 +276,80 @@ async function readOrderQuantities(
 
   return requirements.map((requirement, index) => {
     const issue = issues.get(index);
-    if (issue) return { ...requirement, ordered: null, difference: null, result: 'unverified', issue };
+    if (issue) return { ...requirement, ordered: null, difference: null, result: 'unverified', source: sourceLabel, issue };
     const ordered = totals[index];
     const delta = ordered - requirement.quantity;
     const difference = Math.abs(delta) < 1e-9 ? 0 : delta;
     const result = difference < 0 ? 'short' : (kind === 'board' && difference > 0 ? 'excess' : 'pass');
-    return { ...requirement, ordered, difference, result };
+    return { ...requirement, ordered, difference, result, source: sourceLabel };
+  });
+}
+
+async function salesOrderHasBoardsCategoryLines(cfg: OdooAddonSettings, orderId: number): Promise<boolean> {
+  const lines = await odooSearchReadAll<{ id: number; product_id: Relation; display_type: string | false }>(
+    cfg, 'sale.order.line',
+    [['order_id', '=', orderId], ['display_type', '=', false], ['product_id', '!=', false]],
+    ['id', 'product_id', 'display_type']
+  );
+  const productIds = [...new Set(lines.flatMap((line) => line.product_id ? [line.product_id[0]] : []))];
+  if (!productIds.length) return false;
+  const products = await odooSearchReadAll<OdooProductLite>(
+    cfg, 'product.product',
+    [['id', 'in', productIds], ['active', 'in', [true, false]]],
+    ['id', 'name', 'type', 'categ_id']
+  );
+  return products.some((product) => {
+    if (product.type === 'service') return false;
+    const category = product.categ_id ? product.categ_id[1] : '';
+    return classifyOdooProduct(product.name, category) === 'physical_board';
   });
 }
 
 export async function auditOdooQuantities(
   cfg: OdooAddonSettings, link: OdooJobLink, requirements: QuantityRequirement[]
 ): Promise<QuantityAuditResult> {
-  const [order] = await odooSearchReadAll<{ id: number; name: string; company_id: Relation }>(
-    cfg, 'sale.order', [['id', '=', link.orderId]], ['id', 'name', 'company_id']
+  const [order] = await odooSearchReadAll<{ id: number; name: string; state?: string; company_id: Relation }>(
+    cfg, 'sale.order', [['id', '=', link.orderId]], ['id', 'name', 'state', 'company_id']
   );
   if (!order || order.name !== link.orderName) throw new Error('The linked Sales Order could not be verified. Link it again.');
+  const isConfirmed = order.state === 'sale' || order.state === 'done';
   const boardRequirements = requirements.filter((row) => row.kind === 'board');
   const edgingRequirements = requirements.filter((row) => row.kind === 'edging');
   let purchaseOrders: PurchaseOrder[] = [];
-  const boardAudit = async () => {
+  let checkedPurchaseOrders = false;
+  const boardAudit = async (): Promise<QuantityAuditRow[]> => {
     if (!boardRequirements.length) return [];
+    // If the Sales Order is still a draft/sent quotation, do NOT check Purchase Orders —
+    // verify board quantities directly against the draft Sales Order lines instead.
+    if (!isConfirmed) {
+      return readOrderQuantities(
+        cfg, 'board', boardRequirements, [order.id], 'sale.order.line', 'Sales order (draft)'
+      );
+    }
+    // When confirmed, only check Purchase Orders if the Sales Order lines contain
+    // physical boards from the Boards category (Goods / Boards).
+    const hasBoardsOnSo = await salesOrderHasBoardsCategoryLines(cfg, order.id);
+    if (!hasBoardsOnSo) {
+      return boardRequirements.map((item) => ({
+        ...item,
+        ordered: null,
+        difference: null,
+        result: 'unverified',
+        source: 'Sales order',
+        issue: 'No Boards category items on Sales Order — Purchase Orders not checked.',
+      }));
+    }
+    checkedPurchaseOrders = true;
     purchaseOrders = await findPurchaseOrders(cfg, order);
-    return readOrderQuantities(cfg, 'board', boardRequirements, purchaseOrders.map((po) => po.id));
+    return readOrderQuantities(
+      cfg, 'board', boardRequirements, purchaseOrders.map((po) => po.id), 'purchase.order.line', 'Purchase orders'
+    );
   };
   const [boards, edging] = await Promise.allSettled([
     boardAudit(),
-    edgingRequirements.length ? readOrderQuantities(cfg, 'edging', edgingRequirements, [order.id]) : [],
+    edgingRequirements.length
+      ? readOrderQuantities(cfg, 'edging', edgingRequirements, [order.id], 'sale.order.line', 'Sales order')
+      : [],
   ]);
   const rowsFor = (result: PromiseSettledResult<QuantityAuditRow[]>, items: QuantityRequirement[]): QuantityAuditRow[] => {
     if (result.status === 'fulfilled') return result.value;
@@ -299,11 +357,12 @@ export async function auditOdooQuantities(
     return items.map((item) => ({ ...item, ordered: null, difference: null, result: 'unverified', issue }));
   };
   const boardRows = rowsFor(boards, boardRequirements);
-  const purchaseOrderNotes = order.company_id && order.company_id[0] !== 3
+  const purchaseOrderNotes = checkedPurchaseOrders && order.company_id && order.company_id[0] !== 3
     ? await recordPurchaseOrderNotes(cfg, order.name, purchaseOrders, boardRows)
     : [];
   return {
     orderName: order.name,
+    orderState: order.state,
     purchaseOrders: purchaseOrders.map((po) => po.name),
     rows: [...boardRows, ...rowsFor(edging, edgingRequirements)],
     purchaseOrderNotes,
