@@ -16,6 +16,7 @@ import {
 import { useProjectStore } from '../store/useProjectStore';
 import { computeJobCosting } from '../core/costingEngine';
 import { formatCurrency } from '../core/currency';
+import { formatDimension } from '../core/units';
 import { auditOdooQuantities, QuantityAuditResult, QuantityRequirement } from '../core/odooQuantityAudit';
 import {
   createOdooQuotation,
@@ -89,6 +90,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     setJobDetails,
     settings,
     setSettings,
+    unit,
     optimizationResult,
     isOptimizationStale,
     isOptimizing,
@@ -625,6 +627,142 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     }
   }, [isOnline, isOpen, configured]);
 
+  // Build authentic MaxCut Reports -> "Job Summary" text + PDF payload
+  const buildReportsJobSummaryPayload = (orderName: string, partnerName?: string) => {
+    const jobLabel = jobDetails.jobCode || jobDetails.jobName || orderName || 'MaxCut Job';
+    const sheets = optimizationResult.sheets;
+    const jobCutLenIn = sheets.reduce(
+      (sum, s) =>
+        sum +
+        s.repeatCount * s.cuts.reduce((cs, c) => cs + Math.hypot(c.x2 - c.x1, c.y2 - c.y1), 0),
+      0
+    );
+    const jobWastagePct = optimizationResult.totalPhysicalSheets
+      ? Math.max(0, 100 - (optimizationResult.overallYieldPercent || 0))
+      : 0;
+
+    // Group sheet summaries by material (matching ReportPrintModal -> Job Summary)
+    const matGroups = new Map<
+      string,
+      {
+        name: string;
+        hasGrain: boolean;
+        thickness: number;
+        length: number;
+        width: number;
+        panels: number;
+        sheetsCount: number;
+        cutLenIn: number;
+        usedSqIn: number;
+        totalSqIn: number;
+      }
+    >();
+    for (const s of sheets) {
+      const mat = materials.find((m) => m.id === s.materialId);
+      const sCut = s.cuts.reduce((cs, c) => cs + Math.hypot(c.x2 - c.x1, c.y2 - c.y1), 0);
+      const cur = matGroups.get(s.materialId) || {
+        name: s.materialName,
+        hasGrain: Boolean(mat?.hasGrain),
+        thickness: mat?.thickness ?? 18 / 25.4,
+        length: s.sheetLength,
+        width: s.sheetWidth,
+        panels: 0,
+        sheetsCount: 0,
+        cutLenIn: 0,
+        usedSqIn: 0,
+        totalSqIn: 0,
+      };
+      cur.panels += s.parts.length * s.repeatCount;
+      cur.sheetsCount += s.repeatCount;
+      cur.cutLenIn += sCut * s.repeatCount;
+      cur.usedSqIn += s.usedAreaSqIn * s.repeatCount;
+      cur.totalSqIn += s.totalSheetAreaSqIn * s.repeatCount;
+      matGroups.set(s.materialId, cur);
+    }
+
+    const edgingList = Object.values(optimizationResult.edgingTotalsByMaterial).filter(
+      (e) => (e.withWastageFeet || e.rawFeet || 0) > 0
+    );
+
+    const summaryLines = [
+      `Job Summary - ${jobLabel}`,
+      ...(partnerName ? [`Client Name : ${partnerName}`] : []),
+      ...(jobDetails.jobReference ? [`Job Reference : ${jobDetails.jobReference}`] : []),
+      `Optimized Sheets : ${optimizationResult.totalPhysicalSheets} · Total Panels : ${optimizationResult.totalPartsPlaced || costing.totalEnabledPanelCount} · Unique Layouts : ${sheets.length}`,
+      `Job Wastage : ${jobWastagePct.toFixed(2)} % · Job Cut Length : ${formatDimension(jobCutLenIn, unit, true)}`,
+      ...(costing.totalGrooveInches > 0
+        ? [`Total Grooving : ${formatDimension(costing.totalGrooveInches, unit, true)} (${costing.totalGrooveMeters.toFixed(2)} m)`]
+        : []),
+      ...(costing.totalHoleCount > 0 ? [`Total Holes : ${costing.totalHoleCount}`] : []),
+      ...Array.from(matGroups.values()).map((mg) => {
+        const wPct = mg.totalSqIn > 0 ? Math.max(0, 100 - (mg.usedSqIn / mg.totalSqIn) * 100) : 0;
+        return `${mg.name} : ${mg.sheetsCount} sheet(s) · ${mg.panels} panels · Wastage ${wPct.toFixed(2)}%`;
+      }),
+      ...edgingList.map((ed) => {
+        const meters = Number(((ed.withWastageFeet || ed.rawFeet || 0) * 0.3048).toFixed(2));
+        return `${ed.name} : ${formatDimension((ed.withWastageFeet || ed.rawFeet) * 12, unit, true)} (${meters} m)`;
+      }),
+    ];
+
+    const pdfBase64 = buildJobSummaryPdfBase64({
+      jobName: jobLabel,
+      jobReference: jobDetails.jobReference || settings.companyProfile?.companyName || undefined,
+      customerName: partnerName || jobDetails.customerName || undefined,
+      dateRequired: jobDetails.dateRequired ? new Date(jobDetails.dateRequired).toLocaleDateString() : undefined,
+      phone: jobDetails.phone || undefined,
+      faxNo: jobDetails.faxNo || undefined,
+      cell: jobDetails.cell || undefined,
+      orderName,
+      totalPanels: optimizationResult.totalPartsPlaced || costing.totalEnabledPanelCount,
+      totalSheets: optimizationResult.totalPhysicalSheets,
+      uniqueLayouts: sheets.length,
+      overallWastePercent: jobWastagePct,
+      jobCutLengthLabel: formatDimension(jobCutLenIn, unit, true),
+      sheets: Array.from(matGroups.values()).map((mg) => {
+        const wastePct = mg.totalSqIn > 0 ? Math.max(0, 100 - (mg.usedSqIn / mg.totalSqIn) * 100) : 0;
+        return {
+          materialName: mg.name,
+          hasGrain: mg.hasGrain,
+          thicknessLabel: formatDimension(mg.thickness, unit, true),
+          sheetLengthLabel: formatDimension(mg.length, unit, true),
+          sheetWidthLabel: formatDimension(mg.width, unit, true),
+          panels: mg.panels,
+          sheets: mg.sheetsCount,
+          cutLengthLabel: formatDimension(mg.cutLenIn, unit, true),
+          wastePercent: wastePct,
+          areaSqM: mg.usedSqIn * 0.00064516,
+        };
+      }),
+      edging: edgingList.map((ed) => {
+        const em = edgingMaterials.find((m) => m.id === ed.edgingId);
+        const lenIn = (ed.withWastageFeet || ed.rawFeet) * 12;
+        const requiredMeters = Number(((ed.withWastageFeet || ed.rawFeet || 0) * 0.3048).toFixed(3));
+        return {
+          name: ed.name,
+          thicknessLabel: formatDimension(em?.thickness ?? 1 / 25.4, unit, true),
+          lengthLabel: formatDimension(lenIn, unit, true),
+          rollLengthLabel: formatDimension(em?.rollLength ?? 15000 / 25.4, unit, true),
+          requiredMeters,
+          roundedMeters: requiredMeters > 0 ? Math.ceil(Number(requiredMeters.toFixed(4))) : 0,
+        };
+      }),
+      totalGrooveLabel: costing.totalGrooveInches > 0 ? formatDimension(costing.totalGrooveInches, unit, true) : undefined,
+      totalGrooveMeters: costing.totalGrooveMeters,
+      totalGrooveCount: costing.totalGrooveCount,
+      totalHoleCount: costing.totalHoleCount,
+    });
+
+    const safeOrderName = (orderName || jobLabel).replace(/[^\w.-]+/g, '_');
+    return {
+      summaryLines,
+      attachment: {
+        filename: `Job Summary - ${safeOrderName}.pdf`,
+        base64: pdfBase64,
+        mimetype: 'application/pdf',
+      },
+    };
+  };
+
   const handleCreateDraftQuotation = async () => {
     const customer =
       combinedCustomerSuggestions.find(({ id }) => String(id) === selectedPartnerId) ||
@@ -662,6 +800,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     ];
     const jobLabel = jobDetails.jobCode || jobDetails.jobName || customer.name;
     const queueDraft = () => {
+      const autoSummary = buildReportsJobSummaryPayload(jobLabel, customer.name);
       const next = enqueueOdooOfflineAction({
         id: `odoo-draft-${Date.now()}`,
         kind: 'create_draft_quotation',
@@ -671,11 +810,13 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
         partnerName: customer.name,
         clientOrderRef: jobDetails.jobCode || jobDetails.jobName || undefined,
         lines,
+        autoSummaryLines: autoSummary.summaryLines,
+        autoSummaryAttachment: autoSummary.attachment,
       });
       setOfflineQueue(next);
       setStatus({
         ok: true,
-        text: `No internet connection — saved draft quotation for "${customer.name}" (${chosen.length} lines). It will be created in Odoo automatically once internet returns.`,
+        text: `No internet connection — saved draft quotation + Job Summary for "${customer.name}". Will send automatically once internet returns.`,
       });
     };
 
@@ -695,7 +836,26 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
       });
       setOrders(previous => [so, ...previous]);
       applyOrderLink(so, '');
-      setStatus({ ok: true, text: `Created draft ${so.name} with ${chosen.length} MaxCut line(s) and linked it to this job.` });
+      // Automatically send the authentic Reports-format Job Summary (text + PDF) to the new draft
+      let summaryNote = '';
+      try {
+        const autoPayload = buildReportsJobSummaryPayload(so.name, customer.name);
+        await postOdooJobSummary(
+          cfg,
+          { orderId: so.id, orderName: so.name },
+          autoPayload.summaryLines,
+          autoPayload.attachment
+        );
+        setJobDetails((prev) =>
+          prev.odooLink?.orderId === so.id
+            ? { ...prev, odooLink: { ...prev.odooLink, lastSyncedAt: new Date().toISOString() } }
+            : prev
+        );
+        summaryNote = ` and sent ${autoPayload.attachment.filename}`;
+      } catch (summaryErr) {
+        summaryNote = ` (draft linked, but auto Job Summary failed: ${summaryErr instanceof Error ? summaryErr.message : String(summaryErr)})`;
+      }
+      setStatus({ ok: true, text: `Created draft ${so.name} with ${chosen.length} MaxCut line(s)${summaryNote}.` });
     } catch (error) {
       if (isLikelyOfflineError(error)) {
         queueDraft();
@@ -711,58 +871,11 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
   const handleSendSummary = async () => {
     if (!canSendSummary || !linkedOrder || writeInFlight.current) return;
     const jobLabel = jobDetails.jobCode || jobDetails.jobName || 'MaxCut job';
-    const summary = [
-      `Job: ${jobLabel}`,
-      ...(jobDetails.jobReference ? [`Job reference: ${jobDetails.jobReference}`] : []),
-      `Panels: ${costing.totalEnabledPanelCount} · Sheets: ${optimizationResult.totalPhysicalSheets} · Layouts: ${optimizationResult.sheets.length}`,
-      ...(optimizationResult.totalPhysicalSheets ? [`Sheet waste: ${(100 - optimizationResult.overallYieldPercent).toFixed(2)}%`] : []),
-      ...costing.materialUtilization.filter(row => row.physicalSheets > 0).map(row => `${row.materialName}: ${row.physicalSheets} sheets`),
-      ...previewLines.filter(line => line.category !== 'Panels' && line.category !== 'Board' && line.category !== 'Cutting')
-        .map(line => `${line.maxcutLabel}: ${line.qty} ${line.uomLabel}`),
-    ];
-    const pdfBase64 = buildJobSummaryPdfBase64({
-      jobName: jobLabel,
-      jobReference: jobDetails.jobReference || undefined,
-      customerName: linkedOrder.partnerName || jobDetails.customerName || undefined,
-      orderName: linkedOrder.orderName,
-      totalPanels: costing.totalEnabledPanelCount,
-      totalSheets: optimizationResult.totalPhysicalSheets,
-      uniqueLayouts: optimizationResult.sheets.length,
-      overallWastePercent: optimizationResult.totalPhysicalSheets ? 100 - optimizationResult.overallYieldPercent : 0,
-      sheets: costing.materialUtilization
-        .filter((row) => row.physicalSheets > 0)
-        .map((row) => {
-          const mat = materials.find((m) => m.id === row.materialId);
-          const lMm = mat ? Math.round(mat.length * 25.4) : 0;
-          const wMm = mat ? Math.round(mat.width * 25.4) : 0;
-          return {
-            materialName: row.materialName,
-            sheetSizeLabel: lMm && wMm ? `${lMm} x ${wMm} mm` : '-',
-            sheets: row.physicalSheets,
-            wastePercent: row.wastePercent,
-          };
-        }),
-      edging: Object.values(optimizationResult.edgingTotalsByMaterial)
-        .map((ed) => {
-          const requiredMeters = Number(((ed.withWastageFeet || ed.rawFeet || 0) * 0.3048).toFixed(3));
-          return {
-            name: ed.name,
-            requiredMeters,
-            roundedMeters: requiredMeters > 0 ? Math.ceil(Number(requiredMeters.toFixed(4))) : 0,
-          };
-        })
-        .filter((ed) => ed.requiredMeters > 0),
-      totalGrooveMeters: costing.totalGrooveMeters,
-      totalGrooveCount: costing.totalGrooveCount,
-      totalHoleCount: costing.totalHoleCount,
-    });
-    const safeOrderName = linkedOrder.orderName.replace(/[^\w.-]+/g, '_');
-    const pdfFilename = `Job Summary - ${safeOrderName}.pdf`;
-    const attachment = {
-      filename: pdfFilename,
-      base64: pdfBase64,
-      mimetype: 'application/pdf',
-    };
+    const { summaryLines: summary, attachment } = buildReportsJobSummaryPayload(
+      linkedOrder.orderName,
+      linkedOrder.partnerName || jobDetails.customerName || undefined
+    );
+    const pdfFilename = attachment.filename;
     const queueSummary = () => {
       const next = enqueueOdooOfflineAction({
         id: `odoo-summary-${Date.now()}`,

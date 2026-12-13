@@ -16,6 +16,8 @@ export type QueuedOdooAction =
       partnerName: string;
       clientOrderRef?: string;
       lines: OdooOrderLinePayload[];
+      autoSummaryLines?: string[];
+      autoSummaryAttachment?: OdooPdfAttachment;
       lastError?: string;
     }
   | {
@@ -117,6 +119,17 @@ export async function flushOdooOfflineQueue(
           clientOrderRef: item.clientOrderRef,
           lines: item.lines,
         });
+        if (item.autoSummaryLines?.length) {
+          try {
+            const safeOrderName = so.name.replace(/[^\w.-]+/g, '_');
+            const att = item.autoSummaryAttachment
+              ? { ...item.autoSummaryAttachment, filename: `Job Summary - ${safeOrderName}.pdf` }
+              : undefined;
+            await postOdooJobSummary(cfg, { orderId: so.id, orderName: so.name }, item.autoSummaryLines, att);
+          } catch {
+            // Keep the created quotation even if chatter summary needs a manual retry.
+          }
+        }
         createdOrders.push(so);
         completedCount++;
       } else if (item.kind === 'send_job_summary') {

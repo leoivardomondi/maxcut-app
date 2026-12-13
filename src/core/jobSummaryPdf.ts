@@ -1,18 +1,28 @@
 /**
- * Pure TypeScript A4 PDF 1.4 generator for the MaxCut Job Summary.
- * Produces a crisp, multi-page A4 PDF (base64) with zero external dependencies
- * so Send to Odoo can attach a real Job Summary PDF alongside the text note.
+ * Pure TypeScript A4 PDF 1.4 generator matching the exact MaxCut Reports -> "Job Summary" format.
+ * Produces a crisp, multi-page A4 PDF (base64) with zero external dependencies so both
+ * "Create Draft Quotation & Link" and "Send Job Summary" attach the authentic Job Summary PDF.
  */
 
 export interface JobSummaryPdfSheetRow {
   materialName: string;
-  sheetSizeLabel: string;
+  hasGrain?: boolean;
+  thicknessLabel?: string;
+  sheetLengthLabel?: string;
+  sheetWidthLabel?: string;
+  sheetSizeLabel?: string;
+  panels?: number;
   sheets: number;
+  cutLengthLabel?: string;
   wastePercent: number;
+  areaSqM?: number;
 }
 
 export interface JobSummaryPdfEdgingRow {
   name: string;
+  thicknessLabel?: string;
+  lengthLabel?: string;
+  rollLengthLabel?: string;
   requiredMeters: number;
   roundedMeters: number;
 }
@@ -21,14 +31,20 @@ export interface JobSummaryPdfInput {
   jobName: string;
   jobReference?: string;
   customerName?: string;
+  dateRequired?: string;
+  phone?: string;
+  faxNo?: string;
+  cell?: string;
   orderName?: string;
   dateLabel?: string;
   totalPanels: number;
   totalSheets: number;
   uniqueLayouts: number;
   overallWastePercent: number;
+  jobCutLengthLabel?: string;
   sheets: JobSummaryPdfSheetRow[];
   edging: JobSummaryPdfEdgingRow[];
+  totalGrooveLabel?: string;
   totalGrooveMeters?: number;
   totalGrooveCount?: number;
   totalHoleCount?: number;
@@ -36,9 +52,9 @@ export interface JobSummaryPdfInput {
 
 const PAGE_W = 595.28; // A4 width in pt (210mm)
 const PAGE_H = 841.89; // A4 height in pt (297mm)
-const MARGIN_X = 36;
-const MARGIN_TOP = 38;
-const MARGIN_BOTTOM = 42;
+const MARGIN_X = 34;
+const MARGIN_TOP = 34;
+const MARGIN_BOTTOM = 40;
 const CONTENT_W = PAGE_W - MARGIN_X * 2;
 
 function sanitizeAscii(text: string): string {
@@ -48,6 +64,7 @@ function sanitizeAscii(text: string): string {
     .replace(/[\u201C\u201D]/g, '"')
     .replace(/\u00D7/g, 'x')
     .replace(/\u00B7/g, '|')
+    .replace(/\u00B2/g, '2')
     .replace(/[^\x20-\x7E]/g, ' ');
 }
 
@@ -58,16 +75,11 @@ function pdfEscape(text: string): string {
     .replace(/\)/g, '\\)');
 }
 
-function truncateToWidth(text: string, maxChars: number): string {
-  const clean = sanitizeAscii(text).trim();
-  if (clean.length <= maxChars) return clean;
-  return `${clean.slice(0, Math.max(1, maxChars - 3))}...`;
-}
-
 function toBase64(binary: string): string {
   if (typeof btoa === 'function') return btoa(binary);
-  // Node.js / Vitest fallback
-  const g = globalThis as unknown as { Buffer?: { from: (s: string, enc: string) => { toString: (enc: string) => string } } };
+  const g = globalThis as unknown as {
+    Buffer?: { from: (s: string, enc: string) => { toString: (enc: string) => string } };
+  };
   if (g.Buffer) return g.Buffer.from(binary, 'latin1').toString('base64');
   throw new Error('Base64 encoding is unavailable in this environment.');
 }
@@ -95,7 +107,7 @@ export function buildJobSummaryPdfBase64(input: JobSummaryPdfInput): string {
     yPos: number,
     size: number,
     bold = false,
-    gray = 0.08
+    gray = 0.0
   ) => {
     const font = bold ? '/F2' : '/F1';
     ops.push(
@@ -103,180 +115,157 @@ export function buildJobSummaryPdfBase64(input: JobSummaryPdfInput): string {
     );
   };
 
-  const drawRightText = (
-    text: string,
-    rightX: number,
-    yPos: number,
-    size: number,
-    bold = false,
-    gray = 0.08
-  ) => {
+  const drawCenteredText = (text: string, centerX: number, yPos: number, size: number, bold = false) => {
     const clean = sanitizeAscii(text);
-    // Approximate average character width for Helvetica (~0.52 * fontSize)
-    const approxWidth = clean.length * size * (bold ? 0.55 : 0.51);
-    drawText(clean, Math.max(MARGIN_X, rightX - approxWidth), yPos, size, bold, gray);
+    const approxWidth = clean.length * size * (bold ? 0.54 : 0.50);
+    drawText(clean, Math.max(MARGIN_X, centerX - approxWidth / 2), yPos, size, bold, 0.0);
   };
 
-  const fillRect = (x: number, yBottom: number, w: number, h: number, gray: number) => {
-    ops.push(`${gray.toFixed(2)} g ${x.toFixed(2)} ${yBottom.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`);
-  };
-
-  const strokeRect = (x: number, yBottom: number, w: number, h: number, gray = 0.65, lineWidth = 0.6) => {
+  const strokeRect = (x: number, yBottom: number, w: number, h: number, lineWidth = 0.75) => {
     ops.push(
-      `${lineWidth.toFixed(2)} w ${gray.toFixed(2)} G ${x.toFixed(2)} ${yBottom.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re S`
+      `${lineWidth.toFixed(2)} w 0.00 G ${x.toFixed(2)} ${yBottom.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re S`
     );
   };
 
-  const drawHLine = (x1: number, x2: number, yPos: number, gray = 0.78, lineWidth = 0.5) => {
+  const drawHLine = (x1: number, x2: number, yPos: number, lineWidth = 0.75) => {
     ops.push(
-      `${lineWidth.toFixed(2)} w ${gray.toFixed(2)} G ${x1.toFixed(2)} ${yPos.toFixed(2)} m ${x2.toFixed(2)} ${yPos.toFixed(2)} l S`
+      `${lineWidth.toFixed(2)} w 0.00 G ${x1.toFixed(2)} ${yPos.toFixed(2)} m ${x2.toFixed(2)} ${yPos.toFixed(2)} l S`
     );
+  };
+
+  const drawSectionBanner = (title: string, firstItemHeightPt: number) => {
+    const bannerH = 20;
+    ensureSpace(bannerH + 6 + firstItemHeightPt);
+    strokeRect(MARGIN_X, y - bannerH, CONTENT_W, bannerH, 0.75);
+    drawText(title, MARGIN_X + 6, y - 13.5, 10.5, true);
+    y -= bannerH + 8;
   };
 
   startPage();
 
-  // Header Banner
-  fillRect(MARGIN_X, y - 28, CONTENT_W, 28, 0.92);
-  strokeRect(MARGIN_X, y - 28, CONTENT_W, 28, 0.72, 0.7);
-  drawText('MaxCut Job Summary', MARGIN_X + 10, y - 19, 15, true, 0.08);
-  const dateText = input.dateLabel || new Date().toLocaleDateString('en-GB');
-  drawRightText(dateText, MARGIN_X + CONTENT_W - 10, y - 18, 9.5, false, 0.3);
-  y -= 42;
-
-  // Job Metadata Block
-  const metaRows: Array<[string, string]> = [
-    ['Job:', input.jobName || 'MaxCut Job'],
-    ...(input.customerName ? [['Customer:', input.customerName] as [string, string]] : []),
-    ...(input.orderName ? [['Odoo Order:', input.orderName] as [string, string]] : []),
-    ...(input.jobReference ? [['Reference:', input.jobReference] as [string, string]] : []),
+  // =========================================================================
+  // 1. Authentic MaxCut "Job Summary - <JobCode>" Bordered Header Box
+  // =========================================================================
+  const leftLines: string[] = [
+    `Client Name : ${input.customerName || ''}`,
+    `Job Reference : ${input.jobReference || ''}`,
+    `Date Required : ${input.dateRequired || ''}`,
+    `Phone Number : ${input.phone || ''}`,
+    `Fax Number : ${input.faxNo || ''}`,
+    `Cell No : ${input.cell || ''}`,
   ];
-  const metaHeight = metaRows.length * 15 + 12;
-  strokeRect(MARGIN_X, y - metaHeight, CONTENT_W, metaHeight, 0.78, 0.5);
-  let metaY = y - 16;
-  for (const [label, value] of metaRows) {
-    drawText(label, MARGIN_X + 10, metaY, 9.5, true, 0.25);
-    drawText(truncateToWidth(value, 76), MARGIN_X + 86, metaY, 9.5, false, 0.08);
-    metaY -= 15;
+
+  const rightLines: string[] = [
+    `Optimized Sheets : ${input.totalSheets}`,
+    `Total Panels : ${input.totalPanels}`,
+    `Job Wastage : ${input.overallWastePercent.toFixed(2)} %`,
+    `Job Cut Length : ${input.jobCutLengthLabel || '-'}`,
+    `Unique Layouts : ${input.uniqueLayouts}`,
+    `Materials : ${input.sheets.length + input.edging.length}`,
+  ];
+  if ((input.totalGrooveMeters ?? 0) > 0) {
+    const m = (input.totalGrooveMeters ?? 0).toFixed(2);
+    rightLines.push(
+      input.totalGrooveLabel
+        ? `Total Grooving : ${input.totalGrooveLabel} (${m} m)`
+        : `Total Grooving : ${m} m`
+    );
   }
-  y -= metaHeight + 14;
+  if ((input.totalHoleCount ?? 0) > 0) {
+    rightLines.push(`Total Holes : ${input.totalHoleCount}`);
+  }
 
-  // Overview KPI Strip
-  const kpiHeight = 36;
-  fillRect(MARGIN_X, y - kpiHeight, CONTENT_W, kpiHeight, 0.96);
-  strokeRect(MARGIN_X, y - kpiHeight, CONTENT_W, kpiHeight, 0.78, 0.5);
-  const kpis: Array<[string, string]> = [
-    ['Optimised Panels', String(input.totalPanels)],
-    ['Total Sheets', String(input.totalSheets)],
-    ['Unique Layouts', String(input.uniqueLayouts)],
-    ['Overall Waste', `${input.overallWastePercent.toFixed(2)}%`],
-  ];
-  const colW = CONTENT_W / kpis.length;
-  kpis.forEach(([label, val], idx) => {
-    const cx = MARGIN_X + idx * colW + 10;
-    drawText(label, cx, y - 13, 8, false, 0.35);
-    drawText(val, cx, y - 28, 12, true, 0.05);
-  });
-  y -= kpiHeight + 18;
+  const titleH = 22;
+  const lineH = 12.5;
+  const bodyRows = Math.max(leftLines.length, rightLines.length);
+  const bodyH = bodyRows * lineH + 10;
+  const headerH = titleH + bodyH;
 
-  // Section 1: Sheet Materials
-  if (input.sheets.length > 0) {
-    ensureSpace(50);
-    drawText('BOARDS / SHEET MATERIALS', MARGIN_X, y, 10.5, true, 0.1);
-    y -= 6;
-    fillRect(MARGIN_X, y - 18, CONTENT_W, 18, 0.9);
-    strokeRect(MARGIN_X, y - 18, CONTENT_W, 18, 0.72, 0.5);
-    drawText('Material', MARGIN_X + 8, y - 12.5, 9, true, 0.15);
-    drawText('Sheet Size', MARGIN_X + 270, y - 12.5, 9, true, 0.15);
-    drawRightText('Sheets', MARGIN_X + 430, y - 12.5, 9, true, 0.15);
-    drawRightText('Waste %', MARGIN_X + CONTENT_W - 8, y - 12.5, 9, true, 0.15);
-    y -= 18;
+  strokeRect(MARGIN_X, y - headerH, CONTENT_W, headerH, 0.8);
+  drawHLine(MARGIN_X, MARGIN_X + CONTENT_W, y - titleH, 0.8);
+  drawCenteredText(`Job Summary - ${input.jobName || input.orderName || 'MaxCut Job'}`, PAGE_W / 2, y - 15, 12.5, true);
 
-    for (const row of input.sheets) {
-      ensureSpace(20);
-      const rowH = 18;
-      drawText(truncateToWidth(row.materialName, 44), MARGIN_X + 8, y - 12.5, 9, false, 0.08);
-      drawText(truncateToWidth(row.sheetSizeLabel, 22), MARGIN_X + 270, y - 12.5, 9, false, 0.25);
-      drawRightText(String(row.sheets), MARGIN_X + 430, y - 12.5, 9, true, 0.08);
-      drawRightText(`${row.wastePercent.toFixed(2)}%`, MARGIN_X + CONTENT_W - 8, y - 12.5, 9, false, 0.2);
-      drawHLine(MARGIN_X, MARGIN_X + CONTENT_W, y - rowH, 0.86, 0.4);
-      y -= rowH;
+  const leftX = MARGIN_X + 12;
+  const rightX = MARGIN_X + CONTENT_W / 2 + 6;
+  let rowY = y - titleH - 13;
+  for (let i = 0; i < bodyRows; i++) {
+    if (leftLines[i]) drawText(leftLines[i], leftX, rowY, 9.0, false);
+    if (rightLines[i]) drawText(rightLines[i], rightX, rowY, 9.0, false);
+    rowY -= lineH;
+  }
+  y -= headerH + 10;
+
+  // =========================================================================
+  // 2. Sheet Materials Section (Exact MaxCut Reports Format)
+  // =========================================================================
+  const sheetBlockH = 10 * 11.5 + 8;
+  drawSectionBanner('Sheet Materials', input.sheets.length > 0 ? sheetBlockH : 0);
+
+  for (const row of input.sheets) {
+    const details: string[] = [
+      `Has Grain : ${row.hasGrain ? 'Yes' : 'No'}`,
+      ...(row.thicknessLabel ? [`Thickness : ${row.thicknessLabel}`] : []),
+      ...(row.sheetLengthLabel ? [`Sheet Length : ${row.sheetLengthLabel}`] : []),
+      ...(row.sheetWidthLabel ? [`Sheet Width : ${row.sheetWidthLabel}`] : []),
+      ...(!row.sheetLengthLabel && row.sheetSizeLabel ? [`Sheet Size : ${row.sheetSizeLabel}`] : []),
+      ...(row.panels !== undefined ? [`Material Panels : ${row.panels}`] : []),
+      `Sheets : ${row.sheets}`,
+      ...(row.cutLengthLabel ? [`Material Cut Length : ${row.cutLengthLabel}`] : []),
+      `Material Wastage : ${row.wastePercent.toFixed(2)} %`,
+      ...(row.areaSqM !== undefined ? [`Area : ${row.areaSqM.toFixed(3)} m2`] : []),
+    ];
+    const blockH = (details.length + 1) * 11.5 + 8;
+    ensureSpace(blockH);
+    drawText(row.materialName, MARGIN_X + 12, y - 10, 9.2, true);
+    let dy = y - 22;
+    for (const line of details) {
+      drawText(line, MARGIN_X + 22, dy, 8.8, false);
+      dy -= 11.5;
     }
-    y -= 14;
+    y -= blockH;
   }
 
-  // Section 2: Edging Materials
+  // =========================================================================
+  // 3. Edging Materials Section (Exact MaxCut Reports Format)
+  // =========================================================================
   if (input.edging.length > 0) {
-    ensureSpace(50);
-    drawText('EDGING MATERIALS', MARGIN_X, y, 10.5, true, 0.1);
-    y -= 6;
-    fillRect(MARGIN_X, y - 18, CONTENT_W, 18, 0.9);
-    strokeRect(MARGIN_X, y - 18, CONTENT_W, 18, 0.72, 0.5);
-    drawText('Edging Material', MARGIN_X + 8, y - 12.5, 9, true, 0.15);
-    drawRightText('Required (m)', MARGIN_X + 410, y - 12.5, 9, true, 0.15);
-    drawRightText('Order Qty (m)', MARGIN_X + CONTENT_W - 8, y - 12.5, 9, true, 0.15);
-    y -= 18;
-
-    for (const row of input.edging) {
-      ensureSpace(20);
-      const rowH = 18;
-      drawText(truncateToWidth(row.name, 52), MARGIN_X + 8, y - 12.5, 9, false, 0.08);
-      drawRightText(`${row.requiredMeters.toFixed(3)} m`, MARGIN_X + 410, y - 12.5, 9, false, 0.25);
-      drawRightText(`${row.roundedMeters} m`, MARGIN_X + CONTENT_W - 8, y - 12.5, 9, true, 0.08);
-      drawHLine(MARGIN_X, MARGIN_X + CONTENT_W, y - rowH, 0.86, 0.4);
-      y -= rowH;
+    const edgingBlockH = 4 * 11.5 + 8;
+    drawSectionBanner('Edging Materials', edgingBlockH);
+    for (const ed of input.edging) {
+      const details: string[] = [
+        ...(ed.thicknessLabel ? [`Thickness : ${ed.thicknessLabel}`] : []),
+        `Length : ${ed.lengthLabel || `${Math.round(ed.requiredMeters * 1000)} mm`} (${ed.requiredMeters.toFixed(2)} m)`,
+        ...(ed.rollLengthLabel ? [`Roll Length : ${ed.rollLengthLabel}`] : []),
+      ];
+      const blockH = (details.length + 1) * 11.5 + 8;
+      ensureSpace(blockH);
+      drawText(ed.name, MARGIN_X + 12, y - 10, 9.2, true);
+      let dy = y - 22;
+      for (const line of details) {
+        drawText(line, MARGIN_X + 22, dy, 8.8, false);
+        dy -= 11.5;
+      }
+      y -= blockH;
     }
-    y -= 14;
   }
 
-  // Section 3: Machining (Grooving & Holes)
-  const hasGrooving = (input.totalGrooveMeters ?? 0) > 0;
-  const hasHoles = (input.totalHoleCount ?? 0) > 0;
-  if (hasGrooving || hasHoles) {
-    ensureSpace(48);
-    drawText('MACHINING SUMMARY', MARGIN_X, y, 10.5, true, 0.1);
-    y -= 6;
-    const rows: Array<[string, string]> = [];
-    if (hasGrooving) {
-      const m = input.totalGrooveMeters ?? 0;
-      const cnt = input.totalGrooveCount ?? 0;
-      rows.push([
-        'Total Grooving',
-        `${m.toFixed(2)} m (Order: ${Math.ceil(Number(m.toFixed(4)))} m${cnt ? ` | ${cnt} groove${cnt === 1 ? '' : 's'}` : ''})`,
-      ]);
-    }
-    if (hasHoles) {
-      rows.push(['Total Holes', String(input.totalHoleCount)]);
-    }
-    const boxH = rows.length * 18 + 8;
-    strokeRect(MARGIN_X, y - boxH, CONTENT_W, boxH, 0.78, 0.5);
-    let my = y - 15;
-    for (const [label, val] of rows) {
-      drawText(label, MARGIN_X + 10, my, 9, true, 0.2);
-      drawText(val, MARGIN_X + 140, my, 9, false, 0.08);
-      my -= 18;
-    }
-    y -= boxH + 10;
-  }
-
-  // Footers on every page
+  // =========================================================================
+  // 4. Page Footers (Page X of Y)
+  // =========================================================================
   const totalPages = pages.length;
   pages.forEach((pageOps, idx) => {
-    const fy = 22;
-    pageOps.push(
-      `0.50 w 0.80 G ${MARGIN_X.toFixed(2)} ${(fy + 10).toFixed(2)} m ${(MARGIN_X + CONTENT_W).toFixed(2)} ${(fy + 10).toFixed(2)} l S`
-    );
-    pageOps.push(
-      `BT /F1 8.0 Tf 0.40 g 1 0 0 1 ${MARGIN_X.toFixed(2)} ${fy.toFixed(2)} Tm (${pdfEscape('Generated by MaxCut')}) Tj ET`
-    );
+    const fy = 20;
     const pageLabel = `Page ${idx + 1} of ${totalPages}`;
-    const labelX = PAGE_W - MARGIN_X - pageLabel.length * 4.2;
+    const labelX = PAGE_W - MARGIN_X - pageLabel.length * 4.3;
     pageOps.push(
-      `BT /F1 8.0 Tf 0.40 g 1 0 0 1 ${labelX.toFixed(2)} ${fy.toFixed(2)} Tm (${pdfEscape(pageLabel)}) Tj ET`
+      `BT /F1 8.5 Tf 0.25 g 1 0 0 1 ${MARGIN_X.toFixed(2)} ${fy.toFixed(2)} Tm (${pdfEscape(input.dateLabel || new Date().toLocaleDateString('en-GB'))}) Tj ET`
+    );
+    pageOps.push(
+      `BT /F1 8.5 Tf 0.25 g 1 0 0 1 ${labelX.toFixed(2)} ${fy.toFixed(2)} Tm (${pdfEscape(pageLabel)}) Tj ET`
     );
   });
 
-  // Assemble PDF 1.4 objects
-  // 1: Catalog, 2: Pages, 3: Helvetica, 4: Helvetica-Bold, then per-page [PageObj, ContentObj]
+  // Assemble PDF 1.4
   const objects: string[] = [];
   const pageObjNums: number[] = [];
   for (let i = 0; i < totalPages; i++) {
