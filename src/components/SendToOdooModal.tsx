@@ -84,6 +84,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     labour,
     groups,
     materials,
+    setMaterials,
     edgingMaterials,
     customers,
     jobDetails,
@@ -609,6 +610,20 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     try {
       const res = await flushOdooOfflineQueue(cfg);
       setOfflineQueue(res.remaining);
+      if (res.syncedBoards.length > 0) {
+        const byMatId = new Map(res.syncedBoards.map((b) => [b.materialId, b]));
+        setMaterials((prev) =>
+          prev.map((m) => {
+            const link = byMatId.get(m.id);
+            if (!link) return m;
+            return {
+              ...m,
+              odooProductId: link.productId,
+              ...(link.serviceProductId ? { odooServiceProductId: link.serviceProductId } : {}),
+            };
+          })
+        );
+      }
       if (res.createdOrders.length > 0) {
         setOrders((prev) => [...res.createdOrders, ...prev]);
         if (!linkedOrder) {
@@ -1026,7 +1041,9 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
                     <span className="truncate">
                       {item.kind === 'create_draft_quotation'
                         ? `Create Draft Quotation for ${item.partnerName} (${item.jobLabel})`
-                        : `Send Job Summary (text + PDF) to ${item.link.orderName}`}
+                        : item.kind === 'create_board_product'
+                          ? `Create Board in Odoo: ${item.material.name} (Board + Cutting + BoM)`
+                          : `Send Job Summary (text + PDF) to ${item.link.orderName}`}
                     </span>
                     <button
                       type="button"

@@ -1,7 +1,7 @@
 import type { OdooOrderLinePayload, OdooPdfAttachment, OdooSaleOrderRecord } from './odooClient';
-import { createOdooQuotation, postOdooJobSummary } from './odooClient';
+import { createOdooQuotation, ensureOdooBoardProduct, postOdooJobSummary } from './odooClient';
 import type { OdooProductLite } from './odooProductClassifier';
-import type { OdooAddonSettings } from './types';
+import type { OdooAddonSettings, SheetMaterial } from './types';
 
 const QUEUE_STORAGE_KEY = 'maxcut_odoo_offline_queue_v1';
 const PRODUCTS_CACHE_KEY = 'maxcut_odoo_products_cache_v1';
@@ -28,6 +28,15 @@ export type QueuedOdooAction =
       link: { orderId: number; orderName: string };
       summaryLines: string[];
       attachment?: OdooPdfAttachment;
+      lastError?: string;
+    }
+  | {
+      id: string;
+      kind: 'create_board_product';
+      createdAt: string;
+      jobLabel: string;
+      materialId: string;
+      material: Pick<SheetMaterial, 'name' | 'code' | 'importCode' | 'thickness' | 'costPerSheet' | 'pricePerSheet'>;
       lastError?: string;
     };
 
@@ -95,6 +104,7 @@ export interface FlushOdooQueueResult {
   remaining: QueuedOdooAction[];
   completedCount: number;
   createdOrders: OdooSaleOrderRecord[];
+  syncedBoards: Array<{ materialId: string; productId: number; serviceProductId?: number }>;
   errors: string[];
 }
 
@@ -103,11 +113,12 @@ export async function flushOdooOfflineQueue(
 ): Promise<FlushOdooQueueResult> {
   const queue = loadOdooOfflineQueue();
   if (!queue.length) {
-    return { remaining: [], completedCount: 0, createdOrders: [], errors: [] };
+    return { remaining: [], completedCount: 0, createdOrders: [], syncedBoards: [], errors: [] };
   }
 
   const remaining: QueuedOdooAction[] = [];
   const createdOrders: OdooSaleOrderRecord[] = [];
+  const syncedBoards: Array<{ materialId: string; productId: number; serviceProductId?: number }> = [];
   const errors: string[] = [];
   let completedCount = 0;
 
@@ -135,6 +146,14 @@ export async function flushOdooOfflineQueue(
       } else if (item.kind === 'send_job_summary') {
         await postOdooJobSummary(cfg, item.link, item.summaryLines, item.attachment);
         completedCount++;
+      } else if (item.kind === 'create_board_product') {
+        const res = await ensureOdooBoardProduct(cfg, item.material);
+        syncedBoards.push({
+          materialId: item.materialId,
+          productId: res.product.id,
+          serviceProductId: res.serviceProduct?.id,
+        });
+        completedCount++;
       }
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -144,5 +163,5 @@ export async function flushOdooOfflineQueue(
   }
 
   saveOdooOfflineQueue(remaining);
-  return { remaining, completedCount, createdOrders, errors };
+  return { remaining, completedCount, createdOrders, syncedBoards, errors };
 }

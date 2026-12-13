@@ -21,6 +21,12 @@ import { ExportCsvModal } from './ExportCsvModal';
 import { ImportCsvModal } from './ImportCsvModal';
 import { exportMaterialsToCsv, importMaterialsFromCsv } from '../core/maxcutCsv';
 import { ensureOdooBoardProduct } from '../core/odooClient';
+import {
+  enqueueOdooOfflineAction,
+  isLikelyOfflineError,
+  loadCachedOdooProducts,
+  saveCachedOdooProducts,
+} from '../core/odooOfflineQueue';
 
 export type MaterialDialogSection = 'sheets' | 'edging' | 'hardware' | 'labour' | 'settings';
 
@@ -683,7 +689,32 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
       const syncBoardToOdoo = (savedSheet: SheetMaterial) => {
         if (!odooCfg?.enabled || !odooCfg.serverUrl?.trim() || !odooCfg.apiKey?.trim()) return;
         if (/\(copy\)\s*$/i.test(savedSheet.name)) return;
-        setOdooSyncNotice({ ok: true, text: `Checking Odoo for "${savedSheet.name}"...` });
+        const queueBoard = () => {
+          enqueueOdooOfflineAction({
+            id: `odoo-board-${savedSheet.id}-${Date.now()}`,
+            kind: 'create_board_product',
+            createdAt: new Date().toISOString(),
+            jobLabel: savedSheet.name,
+            materialId: savedSheet.id,
+            material: {
+              name: savedSheet.name,
+              code: savedSheet.code,
+              importCode: savedSheet.importCode,
+              thickness: savedSheet.thickness,
+              costPerSheet: savedSheet.costPerSheet,
+              pricePerSheet: savedSheet.pricePerSheet,
+            },
+          });
+          setOdooSyncNotice({
+            ok: true,
+            text: `Offline — queued "${savedSheet.name}" to be created in Odoo (Board + Cutting Service + BoM) once internet returns.`,
+          });
+        };
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          queueBoard();
+          return;
+        }
+        setOdooSyncNotice({ ok: true, text: `Creating / checking "${savedSheet.name}" in Odoo...` });
         void ensureOdooBoardProduct(odooCfg, savedSheet)
           .then((res) => {
             duplicatedSheetIdsRef.current.delete(savedSheet.id);
@@ -698,6 +729,16 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
                   : m
               )
             );
+            // Update local cached Odoo catalog so Send to Odoo sees the newly created board & cutting service immediately
+            const cached = loadCachedOdooProducts();
+            if (cached.length > 0) {
+              const nextCache = [...cached];
+              if (!nextCache.some((p) => p.id === res.product.id)) nextCache.push(res.product);
+              if (res.serviceProduct && !nextCache.some((p) => p.id === res.serviceProduct!.id)) {
+                nextCache.push(res.serviceProduct);
+              }
+              saveCachedOdooProducts(nextCache);
+            }
             const parts: string[] = [];
             if (res.status === 'created') parts.push(`Board "${res.product.name}"`);
             if (res.serviceCreated && res.serviceProduct) parts.push(`Service "${res.serviceProduct.name}"`);
@@ -711,10 +752,14 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
             });
           })
           .catch((err) => {
-            setOdooSyncNotice({
-              ok: false,
-              text: `Saved in MaxCut, but Odoo board sync failed: ${err instanceof Error ? err.message : String(err)}`,
-            });
+            if (isLikelyOfflineError(err)) {
+              queueBoard();
+            } else {
+              setOdooSyncNotice({
+                ok: false,
+                text: `Saved in MaxCut, but Odoo board sync failed: ${err instanceof Error ? err.message : String(err)}`,
+              });
+            }
           });
       };
 
@@ -930,11 +975,55 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
       if (section === 'sheets') {
         const imported = importMaterialsFromCsv(cleanText, delimiter, qualifier);
         if (imported.length > 0) {
-          setMaterials((prev) => {
-            const existing = new Set(prev.map((m) => m.name.toLowerCase()));
-            const additions = imported.filter((m) => !existing.has(m.name.toLowerCase()));
-            return [...prev, ...additions];
-          });
+          const existingNames = new Set(materials.map((m) => m.name.toLowerCase()));
+          const additions = imported.filter((m) => !existingNames.has(m.name.toLowerCase()));
+          if (additions.length > 0) {
+            setMaterials((prev) => {
+              const existing = new Set(prev.map((m) => m.name.toLowerCase()));
+              const unique = imported.filter((m) => !existing.has(m.name.toLowerCase()));
+              return [...prev, ...unique];
+            });
+            // Immediately sync newly imported boards to Odoo when Odoo Addon is enabled
+            const odooCfg = settings.odooAddon;
+            if (odooCfg?.enabled && odooCfg.serverUrl?.trim() && odooCfg.apiKey?.trim()) {
+              void (async () => {
+                for (const board of additions) {
+                  try {
+                    const res = await ensureOdooBoardProduct(odooCfg, board);
+                    setMaterials((prev) =>
+                      prev.map((m) =>
+                        m.id === board.id
+                          ? {
+                              ...m,
+                              odooProductId: res.product.id,
+                              ...(res.serviceProduct ? { odooServiceProductId: res.serviceProduct.id } : {}),
+                            }
+                          : m
+                      )
+                    );
+                  } catch (err) {
+                    if (isLikelyOfflineError(err)) {
+                      enqueueOdooOfflineAction({
+                        id: `odoo-board-${board.id}-${Date.now()}`,
+                        kind: 'create_board_product',
+                        createdAt: new Date().toISOString(),
+                        jobLabel: board.name,
+                        materialId: board.id,
+                        material: {
+                          name: board.name,
+                          code: board.code,
+                          importCode: board.importCode,
+                          thickness: board.thickness,
+                          costPerSheet: board.costPerSheet,
+                          pricePerSheet: board.pricePerSheet,
+                        },
+                      });
+                    }
+                  }
+                }
+              })();
+            }
+          }
         }
       } else if (section === 'edging') {
         const lines = cleanText.split(/\r?\n/).filter((l) => l.trim().length > 0);
