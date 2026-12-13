@@ -570,7 +570,13 @@ export async function createOdooQuotation(
 ): Promise<OdooSaleOrderRecord> {
   if (!Number.isInteger(params.partnerId) || params.partnerId <= 0) throw new Error('Select an Odoo customer.');
   for (const line of params.lines || []) {
-    if (!Number.isInteger(line.product_id) || Number(line.product_id) < 1 || line.display_type ||
+    if (line.display_type === 'line_section' || line.display_type === 'line_note') {
+      if (!line.name?.trim()) {
+        throw new Error('Section and note lines must have a name.');
+      }
+      continue;
+    }
+    if (!Number.isInteger(line.product_id) || Number(line.product_id) < 1 ||
         !Number.isFinite(line.product_uom_qty) || Number(line.product_uom_qty.toFixed(3)) <= 0 ||
         (line.price_unit !== undefined && !Number.isFinite(line.price_unit))) {
       throw new Error('Select matched Odoo products with positive quantities and valid prices.');
@@ -585,15 +591,26 @@ export async function createOdooQuotation(
     const orderLines: unknown[][] = [];
     if (params.lines?.length) {
       let sequence = 0;
-      orderLines.push([0, 0, { display_type: 'line_section', name: 'MaxCut Job Summary', sequence: (sequence += 10) }]);
+      const hasExplicitSections = params.lines.some((line) => line.display_type === 'line_section');
+      if (!hasExplicitSections) {
+        orderLines.push([0, 0, { display_type: 'line_section', name: 'MaxCut Job Summary', sequence: (sequence += 10) }]);
+      }
       for (const line of params.lines) {
-        orderLines.push([0, 0, {
-          product_id: line.product_id,
-          name: line.name,
-          sequence: (sequence += 10),
-          product_uom_qty: Number(line.product_uom_qty.toFixed(3)),
-          ...(line.price_unit === undefined ? {} : { price_unit: Number(line.price_unit.toFixed(2)) }),
-        }]);
+        if (line.display_type === 'line_section' || line.display_type === 'line_note') {
+          orderLines.push([0, 0, {
+            display_type: line.display_type,
+            name: line.name,
+            sequence: (sequence += 10),
+          }]);
+        } else {
+          orderLines.push([0, 0, {
+            product_id: line.product_id,
+            name: line.name,
+            sequence: (sequence += 10),
+            product_uom_qty: Number(line.product_uom_qty.toFixed(3)),
+            ...(line.price_unit === undefined ? {} : { price_unit: Number(line.price_unit.toFixed(2)) }),
+          }]);
+        }
       }
     }
     const saveValues: Record<string, unknown> = {
@@ -651,14 +668,21 @@ export async function createOdooQuotation(
   if (params.lines?.length) {
     const templateValues = lines.map(command => command[2] as { product_id?: number; sequence?: number });
     const templateProducts = new Set(templateValues.map(line => line.product_id));
-    const overlaps = params.lines.filter(line => templateProducts.has(line.product_id));
+    const overlaps = params.lines.filter(line => !line.display_type && templateProducts.has(line.product_id));
     if (overlaps.length) throw new Error(`The default template already includes ${[...new Set(overlaps.map(line => line.name))].join(', ')}. Deselect those MaxCut lines before creating the quotation.`);
     let sequence = Math.max(0, ...templateValues.map(line => line.sequence || 0));
-    lines.push([0, 0, { display_type: 'line_section', name: 'MaxCut Job Summary', sequence: (sequence += 10) }]);
+    const hasExplicitSections = params.lines.some((line) => line.display_type === 'line_section');
+    if (!hasExplicitSections) {
+      lines.push([0, 0, { display_type: 'line_section', name: 'MaxCut Job Summary', sequence: (sequence += 10) }]);
+    }
     for (const line of params.lines) {
-      lines.push([0, 0, { product_id: line.product_id, name: line.name, sequence: (sequence += 10),
-        product_uom_qty: Number(line.product_uom_qty.toFixed(3)),
-        ...(line.price_unit === undefined ? {} : { price_unit: Number(line.price_unit.toFixed(2)) }) }]);
+      if (line.display_type === 'line_section' || line.display_type === 'line_note') {
+        lines.push([0, 0, { display_type: line.display_type, name: line.name, sequence: (sequence += 10) }]);
+      } else {
+        lines.push([0, 0, { product_id: line.product_id, name: line.name, sequence: (sequence += 10),
+          product_uom_qty: Number(line.product_uom_qty.toFixed(3)),
+          ...(line.price_unit === undefined ? {} : { price_unit: Number(line.price_unit.toFixed(2)) }) }]);
+      }
     }
   }
   const options = prepareTemplateCommands(prepared.value.sale_order_option_ids);

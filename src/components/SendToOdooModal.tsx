@@ -27,6 +27,7 @@ import {
 import {
   formatOdooAutoSaveJobName,
   matchBoardToOdooCuttingService,
+  matchBoardToOdooPhysicalBoard,
   matchEdgingToOdooService,
   matchOdooServiceByName,
   normalizeOdooText,
@@ -45,7 +46,8 @@ interface SendToOdooModalProps {
 interface PreviewLine {
   key: string;
   selected: boolean;
-  category: 'Cutting' | 'Edging' | 'Grooving' | 'Panels' | 'Hardware' | 'Labour';
+  category: 'Panels' | 'Board' | 'Cutting' | 'Edging' | 'Grooving' | 'Hardware' | 'Labour';
+  section?: 'BOARDS' | 'CUTTING+EDGING+GROOVING';
   maxcutLabel: string;
   qty: number;
   uomLabel: string;
@@ -209,74 +211,15 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     return () => { orderRequest.current++; };
   }, [isOpen, configured, cfg, jobCustomer]);
 
-  // Build preview order lines from MaxCut Job Summary following exact Odoo mapping spec
+  // Build preview order lines in Odoo quotation order:
+  // 1. Optimised Panels (top line before any section)
+  // 2. Section: BOARDS -> Physical board products
+  // 3. Section: CUTTING+EDGING+GROOVING -> Cutting, Edge Banding, Grooving services
+  // 4. Hardware & Labour (if any)
   const previewLines = useMemo<PreviewLine[]>(() => {
     const out: PreviewLine[] = [];
 
-    // 1. Sheet Materials -> Cutting <Board Name> (qty = physical sheets)
-    for (const stat of costing.materialUtilization) {
-      if (stat.physicalSheets <= 0) continue;
-      const mat = materials.find((m) => m.id === stat.materialId);
-      const matched =
-        (mat?.odooServiceProductId
-          ? odooProducts.find((p) => p.id === mat.odooServiceProductId) ?? null
-          : null) ?? matchBoardToOdooCuttingService(stat.materialName, odooProducts);
-      const price = matched?.list_price ?? mat?.pricePerSheet ?? 0;
-      const key = `cut-${stat.materialId}`;
-      out.push({
-        key,
-        selected: !deselectedKeys[key],
-        category: 'Cutting',
-        maxcutLabel: `Cutting ${stat.materialName}`,
-        qty: stat.physicalSheets,
-        uomLabel: 'Sheets',
-        unitPrice: price,
-        matchedProduct: matched,
-      });
-    }
-
-    // 2. Edging Materials -> Edge Banding Service <Color> (mm / 1000 = metres)
-    for (const ed of Object.values(optimizationResult.edgingTotalsByMaterial)) {
-      const totalFeet = ed.withWastageFeet || ed.rawFeet || 0;
-      const meters = Number((totalFeet * 0.3048).toFixed(2));
-      if (meters <= 0) continue;
-      const em = edgingMaterials.find((m) => m.id === ed.edgingId);
-      const matched =
-        (em?.odooServiceProductId
-          ? odooProducts.find((p) => p.id === em.odooServiceProductId) ?? null
-          : null) ?? matchEdgingToOdooService(ed.name, odooProducts);
-      const price = matched?.list_price ?? em?.pricePerMeter ?? 0;
-      const key = `edge-${ed.edgingId}`;
-      out.push({
-        key,
-        selected: !deselectedKeys[key],
-        category: 'Edging',
-        maxcutLabel: ed.name,
-        qty: meters,
-        uomLabel: 'm',
-        unitPrice: price,
-        matchedProduct: matched,
-      });
-    }
-
-    // 3. Total Groove Length -> Grooving 6mm (metres)
-    if (costing.totalGrooveMeters > 0) {
-      const svcName = cfg.groovingServiceName || 'Grooving 6mm';
-      const matched = matchOdooServiceByName(svcName, odooProducts);
-      const key = 'grooving-total';
-      out.push({
-        key,
-        selected: !deselectedKeys[key],
-        category: 'Grooving',
-        maxcutLabel: `${svcName} (${costing.totalGrooveCount} groove${costing.totalGrooveCount === 1 ? '' : 's'})`,
-        qty: Number(costing.totalGrooveMeters.toFixed(2)),
-        uomLabel: 'm',
-        unitPrice: matched?.list_price ?? cfg.groovingPricePerMeter ?? 0,
-        matchedProduct: matched,
-      });
-    }
-
-    // 4. Optimised Panels (count-only, KES 0)
+    // 1. Optimised Panels (count-only, KES 0 — appears at very top before sections)
     if (cfg.includeOptimisedPanelsLine && costing.totalEnabledPanelCount > 0) {
       const matched = matchOdooServiceByName('Optimised Panels', odooProducts);
       const key = 'optimised-panels';
@@ -292,7 +235,97 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
       });
     }
 
-    // 5. Hardware & Labour lines
+    // 2. BOARDS section -> Physical Board products (qty = physical sheets)
+    for (const stat of costing.materialUtilization) {
+      if (stat.physicalSheets <= 0) continue;
+      const mat = materials.find((m) => m.id === stat.materialId);
+      const thicknessMm = mat && mat.thickness > 0 ? Math.round(mat.thickness * 25.4 * 10) / 10 : null;
+      const matched =
+        (mat?.odooProductId
+          ? odooProducts.find((p) => p.id === mat.odooProductId) ?? null
+          : null) ?? matchBoardToOdooPhysicalBoard(stat.materialName, thicknessMm, odooProducts);
+      const price = matched?.list_price ?? mat?.pricePerSheet ?? 0;
+      const key = `board-${stat.materialId}`;
+      out.push({
+        key,
+        selected: !deselectedKeys[key],
+        category: 'Board',
+        section: 'BOARDS',
+        maxcutLabel: stat.materialName,
+        qty: stat.physicalSheets,
+        uomLabel: 'Sheets',
+        unitPrice: price,
+        matchedProduct: matched,
+      });
+    }
+
+    // 3a. CUTTING+EDGING+GROOVING section -> Cutting <Board Name> (qty = physical sheets)
+    for (const stat of costing.materialUtilization) {
+      if (stat.physicalSheets <= 0) continue;
+      const mat = materials.find((m) => m.id === stat.materialId);
+      const matched =
+        (mat?.odooServiceProductId
+          ? odooProducts.find((p) => p.id === mat.odooServiceProductId) ?? null
+          : null) ?? matchBoardToOdooCuttingService(stat.materialName, odooProducts);
+      const price = matched?.list_price ?? mat?.cuttingPricePerSheet ?? 0;
+      const key = `cut-${stat.materialId}`;
+      out.push({
+        key,
+        selected: !deselectedKeys[key],
+        category: 'Cutting',
+        section: 'CUTTING+EDGING+GROOVING',
+        maxcutLabel: `Cutting ${stat.materialName}`,
+        qty: stat.physicalSheets,
+        uomLabel: 'Sheets',
+        unitPrice: price,
+        matchedProduct: matched,
+      });
+    }
+
+    // 3b. CUTTING+EDGING+GROOVING section -> Edge Banding Service <Color> (metres)
+    for (const ed of Object.values(optimizationResult.edgingTotalsByMaterial)) {
+      const totalFeet = ed.withWastageFeet || ed.rawFeet || 0;
+      const meters = Number((totalFeet * 0.3048).toFixed(2));
+      if (meters <= 0) continue;
+      const em = edgingMaterials.find((m) => m.id === ed.edgingId);
+      const matched =
+        (em?.odooServiceProductId
+          ? odooProducts.find((p) => p.id === em.odooServiceProductId) ?? null
+          : null) ?? matchEdgingToOdooService(ed.name, odooProducts);
+      const price = matched?.list_price ?? em?.pricePerMeter ?? 0;
+      const key = `edge-${ed.edgingId}`;
+      out.push({
+        key,
+        selected: !deselectedKeys[key],
+        category: 'Edging',
+        section: 'CUTTING+EDGING+GROOVING',
+        maxcutLabel: ed.name,
+        qty: meters,
+        uomLabel: 'm',
+        unitPrice: price,
+        matchedProduct: matched,
+      });
+    }
+
+    // 3c. CUTTING+EDGING+GROOVING section -> Grooving (metres)
+    if (costing.totalGrooveMeters > 0) {
+      const svcName = cfg.groovingServiceName || 'Grooving 6mm';
+      const matched = matchOdooServiceByName(svcName, odooProducts);
+      const key = 'grooving-total';
+      out.push({
+        key,
+        selected: !deselectedKeys[key],
+        category: 'Grooving',
+        section: 'CUTTING+EDGING+GROOVING',
+        maxcutLabel: `${svcName} (${costing.totalGrooveCount} groove${costing.totalGrooveCount === 1 ? '' : 's'})`,
+        qty: Number(costing.totalGrooveMeters.toFixed(2)),
+        uomLabel: 'm',
+        unitPrice: matched?.list_price ?? cfg.groovingPricePerMeter ?? 0,
+        matchedProduct: matched,
+      });
+    }
+
+    // 4. Hardware & Labour lines
     for (const line of costing.lines) {
       if (line.category !== 'hardware' && line.category !== 'labour') continue;
       const normName = normalizeOdooText(line.name);
@@ -426,12 +459,34 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
   const handleCreateDraftQuotation = async () => {
     const customer = customerResults?.find(({ id }) => String(id) === selectedPartnerId);
     if (!canCreate || !customer || writeInFlight.current) return;
-    const lines: OdooOrderLinePayload[] = chosen.map(line => ({
+    const toPayload = (line: PreviewLine): OdooOrderLinePayload => ({
       product_id: line.matchedProduct!.id,
       name: line.matchedProduct!.name,
       product_uom_qty: line.qty,
       price_unit: line.unitPrice,
-    }));
+    });
+    const panelLines = chosen.filter((l) => l.category === 'Panels');
+    const boardLines = chosen.filter((l) => l.category === 'Board');
+    const serviceLines = chosen.filter(
+      (l) => l.category === 'Cutting' || l.category === 'Edging' || l.category === 'Grooving'
+    );
+    const otherLines = chosen.filter((l) => l.category === 'Hardware' || l.category === 'Labour');
+    const lines: OdooOrderLinePayload[] = [
+      ...panelLines.map(toPayload),
+      ...(boardLines.length
+        ? [
+            { display_type: 'line_section' as const, name: 'BOARDS', product_uom_qty: 0 },
+            ...boardLines.map(toPayload),
+          ]
+        : []),
+      ...(serviceLines.length
+        ? [
+            { display_type: 'line_section' as const, name: 'CUTTING+EDGING+GROOVING', product_uom_qty: 0 },
+            ...serviceLines.map(toPayload),
+          ]
+        : []),
+      ...otherLines.map(toPayload),
+    ];
     writeInFlight.current = true;
     setBusy(true);
     setStatus(null);
@@ -443,7 +498,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
       });
       setOrders(previous => [so, ...previous]);
       applyOrderLink(so, '');
-      setStatus({ ok: true, text: `Created draft ${so.name} with ${lines.length} MaxCut line(s) and linked it to this job.` });
+      setStatus({ ok: true, text: `Created draft ${so.name} with ${chosen.length} MaxCut line(s) and linked it to this job.` });
     } catch (error) {
       setStatus({ ok: false, text: error instanceof Error ? error.message : String(error) });
     } finally {
@@ -479,7 +534,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
       `Panels: ${costing.totalEnabledPanelCount} · Sheets: ${optimizationResult.totalPhysicalSheets} · Layouts: ${optimizationResult.sheets.length}`,
       ...(optimizationResult.totalPhysicalSheets ? [`Sheet waste: ${(100 - optimizationResult.overallYieldPercent).toFixed(2)}%`] : []),
       ...costing.materialUtilization.filter(row => row.physicalSheets > 0).map(row => `${row.materialName}: ${row.physicalSheets} sheets`),
-      ...previewLines.filter(line => line.category !== 'Panels' && line.category !== 'Cutting')
+      ...previewLines.filter(line => line.category !== 'Panels' && line.category !== 'Board' && line.category !== 'Cutting')
         .map(line => `${line.maxcutLabel}: ${line.qty} ${line.uomLabel}`),
     ];
     writeInFlight.current = true;
@@ -801,41 +856,54 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  previewLines.map((line) => (
-                    <tr key={line.key} className="border-b border-[#efefef] hover:bg-[#f9fafb]">
-                      <td className="px-1.5 py-1 text-center">
-                        <input
-                          type="checkbox"
-                          checked={line.selected}
-                          onChange={() =>
-                            setDeselectedKeys((prev) => ({
-                              ...prev,
-                              [line.key]: !prev[line.key],
-                            }))
-                          }
-                        />
-                      </td>
-                      <td className="px-2 py-1 font-medium text-[#444]">{line.category}</td>
-                      <td className="px-2 py-1">{line.maxcutLabel}</td>
-                      <td className="px-2 py-1">
-                        {line.matchedProduct ? (
-                          <span className="text-[#15803d] font-medium">
-                            {line.matchedProduct.name} (#{line.matchedProduct.id})
-                          </span>
-                        ) : (
-                          <span className="text-[#b45309]">
-                            Unmatched — deselect or sync the product first
-                          </span>
+                  previewLines.map((line, index) => {
+                    const prevSection = index > 0 ? previewLines[index - 1].section : undefined;
+                    const showSectionHeader = line.section && line.section !== prevSection;
+                    return (
+                      <React.Fragment key={line.key}>
+                        {showSectionHeader && (
+                          <tr className="bg-[#eef1f5] border-y border-[#cfd6df]">
+                            <td colSpan={6} className="px-2 py-1 font-bold text-[11px] text-[#1f2937] tracking-wide">
+                              {line.section}
+                            </td>
+                          </tr>
                         )}
-                      </td>
-                      <td className="px-2 py-1 text-right">
-                        {line.qty} {line.uomLabel}
-                      </td>
-                      <td className="px-2 py-1 text-right">
-                        {formatCurrency(line.unitPrice, settings)}
-                      </td>
-                    </tr>
-                  ))
+                        <tr className="border-b border-[#efefef] hover:bg-[#f9fafb]">
+                          <td className="px-1.5 py-1 text-center">
+                            <input
+                              type="checkbox"
+                              checked={line.selected}
+                              onChange={() =>
+                                setDeselectedKeys((prev) => ({
+                                  ...prev,
+                                  [line.key]: !prev[line.key],
+                                }))
+                              }
+                            />
+                          </td>
+                          <td className="px-2 py-1 font-medium text-[#444]">{line.category}</td>
+                          <td className="px-2 py-1">{line.maxcutLabel}</td>
+                          <td className="px-2 py-1">
+                            {line.matchedProduct ? (
+                              <span className="text-[#15803d] font-medium">
+                                {line.matchedProduct.name} (#{line.matchedProduct.id})
+                              </span>
+                            ) : (
+                              <span className="text-[#b45309]">
+                                Unmatched — deselect or sync the product first
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-2 py-1 text-right">
+                            {line.qty} {line.uomLabel}
+                          </td>
+                          <td className="px-2 py-1 text-right">
+                            {formatCurrency(line.unitPrice, settings)}
+                          </td>
+                        </tr>
+                      </React.Fragment>
+                    );
+                  })
                 )}
               </tbody>
             </table>
