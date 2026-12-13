@@ -310,6 +310,16 @@ namespace MaxCutStudio
                 object actObj;
                 string action = msg.TryGetValue("action", out actObj) && actObj != null ? actObj.ToString() : "";
 
+                if (action == "outputReport")
+                {
+                    var response = await ReportOutput.RunAsync(webView.CoreWebView2.Environment,
+                        Convert.ToString(msg["content"]), Convert.ToString(msg["defaultFileName"]),
+                        object.Equals(msg["savePdf"], true));
+                    response["requestId"] = requestId;
+                    PostResponse(response);
+                    return;
+                }
+
                 if (action == "readOriginalMaxCut")
                 {
                     string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),

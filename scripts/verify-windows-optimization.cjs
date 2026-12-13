@@ -63,6 +63,20 @@ async function main() {
     async function evaluate(expression) {
       return (await request('Runtime.evaluate', { expression, returnByValue: true })).result.value;
     }
+    if (process.env.MAXCUT_TEST_MISSING_MATERIALS === '1') {
+      const modal = "document.querySelector('[aria-label=\"Missing Materials\"]')";
+      await wait(() => evaluate(`!!${modal}`), 'missing materials prompt');
+      const click = label => evaluate(`[...${modal}.querySelectorAll('button')].find(button =>
+        button.textContent.trim() === ${JSON.stringify(label)}).click()`);
+      assert.ok(await evaluate(`${modal}.querySelectorAll('tbody tr').length > 0`));
+      await click('Update');
+      await wait(() => evaluate(`${modal}.querySelector('[role=alert]')?.textContent.includes('replacement')`),
+        'replacement validation');
+      await click('Cancel');
+      await wait(() => evaluate(`!${modal}`), 'missing materials prompt dismissal');
+      console.log('Verified the missing materials prompt, replacement validation, and cancellation');
+      return;
+    }
     if (process.env.MAXCUT_TEST_ORIGINAL_IMPORT === '1') {
       const fileMenu = "[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'File')";
       await wait(() => evaluate(`!!(${fileMenu})`), 'File menu');
@@ -90,6 +104,29 @@ async function main() {
       JSON.parse(sessionStorage.getItem('maxcut_window_project') || '{}')
         .panels?.reduce((total, panel) => total + panel.quantity, 0) === 375`).catch(() => false), 'job inputs');
     assert.equal(await evaluate("sessionStorage.getItem('maxcut_active_tab')"), 'input');
+    await evaluate(`document.body.dispatchEvent(new KeyboardEvent('keydown', {key:'1', ctrlKey:true, bubbles:true, cancelable:true}))`);
+    const jobLabels = "document.querySelectorAll('label[for^=\"job-details-\"]')";
+    await wait(() => evaluate(`${jobLabels}.length === 21`), 'Job Details fields');
+    for (const [width, deviceScaleFactor] of [[1280, 1], [900, 1.5], [480, 2]]) {
+      await request('Emulation.setDeviceMetricsOverride', { width, height: 820, deviceScaleFactor, mobile: false });
+      const fields = await evaluate(`[...${jobLabels}].map(label => {
+        const labelBounds = label.getBoundingClientRect();
+        const inputBounds = label.control.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(label);
+        const textBounds = text.getBoundingClientRect();
+        const oneLine = [...text.getClientRects()].every(rect => Math.abs(rect.top - textBounds.top) < 1);
+        return { name: label.textContent, aligned: oneLine &&
+          textBounds.left >= labelBounds.left - 1 && textBounds.right <= inputBounds.left + 1 &&
+          Math.abs((labelBounds.top + labelBounds.bottom) - (inputBounds.top + inputBounds.bottom)) < 2 &&
+          inputBounds.width > 100 && inputBounds.right <= innerWidth };
+      })`);
+      assert.deepEqual(fields.filter(field => !field.aligned), [], `single-line job fields at ${width}px and ${deviceScaleFactor * 100}% scaling`);
+    }
+    await request('Emulation.clearDeviceMetricsOverride');
+    await evaluate(`document.body.dispatchEvent(new KeyboardEvent('keydown', {key:'2', ctrlKey:true, bubbles:true, cancelable:true}))`);
+    await wait(() => evaluate("sessionStorage.getItem('maxcut_active_tab') === 'input'"), 'return to Input Items');
+    console.log('Verified all 21 Job Details labels and fields at 100%, 150%, and 200% scaling');
     const forceFallback = process.env.MAXCUT_TEST_WORKER_FAILURE === '1';
     await evaluate(`(() => {
       window.optimizationProbe = [];
@@ -222,15 +259,59 @@ async function main() {
     await evaluate(`[...${reports}.querySelectorAll('button')].find(button => button.textContent.trim().startsWith('Batch Print')).click()`);
     await wait(() => evaluate(`${reports}?.querySelector('h2')?.textContent === 'Batch Report Print'`), 'batch report tab');
     await evaluate(`[...${reports}.querySelectorAll('button')].find(button => button.textContent.trim() === 'Single Print').click()`);
-    await evaluate(`[...${reports}.querySelectorAll('button')].find(button => button.textContent.trim() === 'Print Preview').click()`);
-    await wait(() => evaluate(`document.querySelector('iframe[title="MaxCut Print Preview"]')?.srcdoc.includes('mc-layout-page')`), 'report preview');
+    const outputButtons = `${reports}.querySelectorAll('[data-report-output-buttons] button')`;
+    assert.deepEqual(await evaluate(`[...${outputButtons}].map(button => button.textContent.trim())`),
+      ['Save PDF', 'Print', 'Cancel']);
+    const capturePdfRequest = (buttons) => evaluate(`(() => {
+      const bridge = window.chrome.webview;
+      const send = bridge.postMessage;
+      window.capturedReport = null;
+      bridge.postMessage = function (message) {
+        const output = JSON.parse(message);
+        if (output.action === 'outputReport') {
+          window.capturedReport = output;
+          bridge.postMessage = send;
+          // Complete the UI request without opening a viewer or writing a file during the regression suite.
+          return send.call(this, JSON.stringify({requestId: output.requestId, action: 'saveFile'}));
+        }
+        return send.call(this, message);
+      };
+      ${buttons}[0].click();
+    })()`);
+    await capturePdfRequest(outputButtons);
+    await wait(() => evaluate(`window.capturedReport?.content.includes('mc-layout-page')`), 'Job Layout PDF request');
+    await wait(() => evaluate(`!${outputButtons}[0].disabled`), 'report output request completed');
+    assert.equal(await evaluate('window.capturedReport.savePdf'), true);
+    assert.equal(await evaluate(`!!document.querySelector('iframe[title="MaxCut Print Preview"]')`), false);
     assert.equal(await evaluate(`(() => {
-      const html = document.querySelector('iframe[title="MaxCut Print Preview"]').srcdoc;
+      const html = window.capturedReport.content;
       return ['3 3', '1 1', '5 2 1 2 1 2'].every(dash => html.includes('stroke-dasharray="' + dash + '"'));
     })()`), true);
-    await evaluate(`[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Close Preview').click()`);
+    assert.equal(await evaluate(`(() => {
+      const html = window.capturedReport.content;
+      const pages = new DOMParser().parseFromString(html, 'text/html').querySelectorAll('.mc-layout-page');
+      const diagram = pages[16].querySelector('svg:has(line[data-panel-edging])');
+      const rip = [...diagram.querySelectorAll('line[data-saw-cut]')].find(line =>
+        Math.abs(Number(line.getAttribute('x1')) * 25.4 - 612) < 0.01 &&
+        line.getAttribute('x1') === line.getAttribute('x2'));
+      return !!rip && !rip.hasAttribute('stroke-dasharray') &&
+        Number(rip.getAttribute('stroke-opacity')) < 1 &&
+        [...diagram.querySelectorAll('line[stroke-dasharray]')].every(line => line.hasAttribute('data-panel-edging'));
+    })()`), true, 'page 17 rip guide must be visually distinct from the panel edging');
     await evaluate(`[...${reports}.querySelectorAll('button')].find(button => button.textContent.trim() === 'Cancel').click()`);
-    console.log('Verified report picker size, report list, batch tab, and Job Layout preview');
+    console.log('Verified report picker size, report list, batch tab, and Job Layout PDF output');
+    await evaluate(`document.querySelector('button.mc-ribbon-btn:has(img[src="/icons/maxcut/label.png"])').click()`);
+    const labelButtons = "document.querySelectorAll('[data-report-output-buttons] button')";
+    await wait(() => evaluate(`${labelButtons}.length === 3`), 'labels picker output buttons');
+    assert.deepEqual(await evaluate(`[...${labelButtons}].map(button => button.textContent.trim())`),
+      ['Save PDF', 'Print', 'Cancel']);
+    await capturePdfRequest(labelButtons);
+    await wait(() => evaluate(`window.capturedReport?.content.includes('height:297mm')`), 'A4 label PDF request');
+    assert.equal(await evaluate(`new DOMParser().parseFromString(window.capturedReport.content, 'text/html')
+      .querySelectorAll('.print-page-break').length`), Math.ceil(375 / 21));
+    assert.equal(await evaluate(`!!document.querySelector('iframe[title="MaxCut Print Preview"]')`), false);
+    await evaluate(`${labelButtons}[2].click()`);
+    console.log('Verified the labels picker generates the A4 label packet directly from Save PDF');
     await evaluate(`${trigger}.click()`);
     const materialName = await evaluate(`[...${menu}.querySelectorAll('[title]')].at(-1).title`);
     await evaluate(`[...${menu}.querySelectorAll('button')]

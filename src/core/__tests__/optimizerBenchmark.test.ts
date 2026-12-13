@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { runOptimization } from '../guillotineOptimizer';
-import { initializeBoardPatternSolver } from '../boardPatternSelection';
+import { initializeBoardPatternSolver, selectStripItems } from '../boardPatternSelection';
 import { computePanelDimensions } from '../panelMath';
 import { edgingPattern, jobEdgingPatternMap, sheetEdgingIds } from '../layoutEdging';
 import type { EdgingMaterial, OptimizationSettings, PanelItem, SheetMaterial } from '../types';
@@ -16,6 +16,12 @@ const job = JSON.parse(readFileSync(new URL('./fixtures/smart-class-375.json', i
 const tolerance = 1e-5;
 
 describe('375-panel production benchmark', () => {
+  it('keeps both distinct pieces when the later piece replaces a shorter strip score', () => {
+    const first = { size: 20, value: 1 };
+    const second = { size: 20, value: 2 };
+    expect(selectStripItems([first, second], new Float64Array(41), item => item.value)).toEqual([second, first]);
+  });
+
   it('repeats the same initial result with the same seed', () => {
     const run = () => runOptimization(job.panels, job.materials, job.edgingMaterials, job.settings);
     expect(run()).toEqual(run());

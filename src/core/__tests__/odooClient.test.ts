@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { desktopHttpRequest } from '../desktopBridge';
-import { createOdooQuotation, fetchOdooQuotationTemplates, normalizeOdooConnection, pushOdooOrderLines, searchOdooQuotationCustomers, testOdooConnection } from '../odooClient';
+import { createOdooQuotation, fetchDefaultOdooQuotationTemplate, fetchOdooBoardProducts, fetchOdooCustomers,
+  fetchOdooQuotationTemplates, normalizeOdooConnection, postOdooJobSummary, searchOdooQuotationCustomers,
+  searchOdooSaleOrders, testOdooConnection } from '../odooClient';
 import type { OdooAddonSettings } from '../types';
 
 vi.mock('../desktopBridge', () => ({ desktopHttpRequest: vi.fn() }));
@@ -60,7 +62,7 @@ describe('Odoo quotation templates', () => {
     expect(query.domain).toEqual([['template_type', '=', 'quotation'], '|', ['company_id', '=', false], ['company_id', '=', 2]]);
   });
 
-  it('saves native template lines on the draft without overwriting Odoo terms or totals', async () => {
+  it('creates a new draft with the native template and selected MaxCut lines in one save', async () => {
     request.mockReset().mockImplementation(async (url, _, __, body) => {
       const args = JSON.parse(body || '{}');
       if (url.endsWith('/sale.order.line/fields_get')) return response({ product_id: {}, tax_ids: {}, sequence: {}, name: {}, display_type: {} });
@@ -73,15 +75,19 @@ describe('Odoo quotation templates', () => {
         ] } });
       }
       if (url.endsWith('/sale.order/web_save')) {
+        expect(args.ids).toEqual([]);
         expect(args.vals).toEqual({ partner_id: 12, sale_order_template_id: 5, client_order_ref: 'MC-01', order_line: [
           [0, 0, { display_type: 'line_section', name: 'Template items', sequence: -99 }],
           [0, 0, { product_id: 7, tax_ids: [[6, 0, [3]]], sequence: 20 }],
+          [0, 0, { display_type: 'line_section', name: 'MaxCut Job Summary', sequence: 30 }],
+          [0, 0, { product_id: 8, name: 'Cutting', product_uom_qty: 4, price_unit: 500, sequence: 40 }],
         ] });
         return response([{ id: 29, name: 'S00029', state: 'draft', partner_id: { id: 12, display_name: 'Customer' } }]);
       }
       throw new Error(`Unexpected request: ${url}`);
     });
-    const order = await createOdooQuotation(cfg, { partnerId: 12, template, clientOrderRef: 'MC-01' });
+    const order = await createOdooQuotation(cfg, { partnerId: 12, template, clientOrderRef: 'MC-01',
+      lines: [{ product_id: 8, name: 'Cutting', product_uom_qty: 4, price_unit: 500 }] });
     expect(order).toMatchObject({ id: 29, name: 'S00029', templateName: template.name, state: 'draft' });
   });
 
@@ -92,27 +98,73 @@ describe('Odoo quotation templates', () => {
     expect(request.mock.calls.some(([url]) => url.endsWith('/web_save'))).toBe(false);
   });
 
-  it('adds or replaces only the MaxCut section on a template quotation', async () => {
-    request.mockReset().mockResolvedValueOnce(response([{ id: 4, sequence: 20, product_id: [7, 'Template product'] }, { id: 5, sequence: 30 }]))
-      .mockResolvedValueOnce(response(true)).mockResolvedValueOnce(response([{ id: 4 }, { id: 6 }, { id: 7 }]));
-    const result = await pushOdooOrderLines(cfg, {
-      orderId: 29, lines: [{ product_id: 8, name: 'Cutting', product_uom_qty: 4 }],
-      replaceLineIds: [5], templateSection: { knownMaxCutLineIds: [5] },
-    });
-    expect(JSON.parse(request.mock.calls[1][3] || '{}').vals.order_line).toEqual([
-      [2, 5, 0],
-      [0, 0, { display_type: 'line_section', name: 'MaxCut Job Summary', sequence: 40 }],
-      [0, 0, { name: 'Cutting', product_id: 8, product_uom_qty: 4, sequence: 50 }],
-    ]);
-    expect(result.createdLineIds).toEqual([6, 7]);
+  it('resolves the configured default template instead of choosing the first result', async () => {
+    request.mockReset().mockResolvedValueOnce(response({ template_type: {} }))
+      .mockResolvedValueOnce(response({ company_id: 2 }))
+      .mockResolvedValueOnce(response([{ ...template, id: 4 }, template]));
+    expect(await fetchDefaultOdooQuotationTemplate({ ...cfg, defaultQuotationTemplateId: 5 })).toEqual(template);
   });
 
-  it('asks for review before sending a product already on a template or manual line', async () => {
-    request.mockReset().mockResolvedValueOnce(response([{ id: 4, sequence: 20, product_id: [7, 'Cutting'] }]));
-    await expect(pushOdooOrderLines(cfg, {
-      orderId: 29, lines: [{ product_id: 7, name: 'Cutting', product_uom_qty: 4 }],
-      templateSection: { knownMaxCutLineIds: [] },
-    })).rejects.toThrow('The quotation already contains Cutting');
+  it('uses the default configured for the active Odoo company where available', async () => {
+    request.mockReset().mockResolvedValueOnce(response({}))
+      .mockResolvedValueOnce(response({ company_id: 2 })).mockResolvedValueOnce(response([template]))
+      .mockResolvedValueOnce(response({ company_id: 2 })).mockResolvedValueOnce(response({ sale_order_template_id: {} }))
+      .mockResolvedValueOnce(response([{ sale_order_template_id: [5, template.name] }]));
+    expect(await fetchDefaultOdooQuotationTemplate(cfg)).toEqual(template);
+  });
+
+  it('imports goods from the exact Boards category, excluding descendants, services and unrelated categories', async () => {
+    request.mockReset().mockResolvedValueOnce(response([{ id: 7 }])).mockResolvedValueOnce(response([
+      { id: 19, name: 'Plain white', type: 'consu', categ_id: [7, 'Goods / Boards'] },
+      { id: 20, name: 'MDF 18mm', type: 'consu', categ_id: [8, 'Goods / Boards / MDF'] },
+      { id: 21, name: 'Cutting', type: 'service', categ_id: [7, 'Goods / Boards'] },
+      { id: 22, name: 'Edging', type: 'consu', categ_id: [9, 'Goods / Edging'] },
+    ]));
+    expect((await fetchOdooBoardProducts(cfg)).map(product => product.id)).toEqual([19]);
+    expect(JSON.parse(request.mock.calls[0][3] || '{}').domain).toEqual([['complete_name', '=', 'Goods / Boards']]);
+    expect(JSON.parse(request.mock.calls[1][3] || '{}').domain).toContainEqual(['categ_id', 'in', [7]]);
+  });
+
+  it('imports active customers with their Odoo identity and contact details', async () => {
+    request.mockReset().mockResolvedValueOnce(response({ mobile: {} })).mockResolvedValueOnce(response([
+      { id: 21, name: 'Example Customer', email: 'example@example.test', phone: '123', mobile: '456',
+        street: '12 Main Street', city: 'Nairobi', zip: '00100', vat: 'P100', country_id: [1, 'Kenya'] },
+    ]));
+    expect(await fetchOdooCustomers(cfg)).toMatchObject([{ id: 'customer-odoo-21', odooPartnerId: 21,
+      name: 'Example Customer', email: 'example@example.test', cell: '456', country: 'Kenya' }]);
+    expect(JSON.parse(request.mock.calls[1][3] || '{}').domain).toEqual([['active', '=', true], ['customer_rank', '>', 0]]);
+  });
+
+  it('uses customer names for automatic candidates and order numbers for manual search', async () => {
+    request.mockReset().mockResolvedValue(response([]));
+    await searchOdooSaleOrders(cfg, 'Example Customer', 'customer');
+    await searchOdooSaleOrders(cfg, 'S00029');
+    expect(request.mock.calls.map(call => JSON.parse(call[3] || '{}').domain)).toEqual([
+      [['partner_id.name', 'ilike', 'Example Customer']], [['name', 'ilike', 'S00029']],
+    ]);
+  });
+
+  const linked = { orderId: 29, orderName: 'S00029' };
+  const sale = { id: 29, name: 'S00029', state: 'sale', partner_id: [21, 'Example Customer'] };
+  it('posts a summary to the chatter of an unlocked confirmed order without editing order lines', async () => {
+    request.mockReset().mockResolvedValueOnce(response([{ ...sale, locked: false }])).mockResolvedValueOnce(response(100));
+    await expect(postOdooJobSummary(cfg, linked, ['Board <Sample>: 4 sheets'])).resolves.toMatchObject({ id: 29 });
+    expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(['/json/2/sale.order/search_read', '/json/2/sale.order/message_post']);
+    expect(JSON.parse(request.mock.calls[1][3] || '{}')).toMatchObject({ ids: [29], subtype_xmlid: 'mail.mt_note',
+      body: '<p>Board &lt;Sample&gt;: 4 sheets</p>' });
+  });
+
+  it.each([{ ...sale, locked: true }, sale, { ...sale, state: 'cancel', locked: false }])(
+    'refuses a locked, unverified, or cancelled record', async (order) => {
+      request.mockReset().mockResolvedValueOnce(response([order]));
+      await expect(postOdooJobSummary(cfg, linked, ['4 sheets'])).rejects.toThrow('must be unlocked and active');
+      expect(request).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('requires re-linking if the saved order number no longer matches', async () => {
+    request.mockReset().mockResolvedValueOnce(response([{ ...sale, name: 'S00030', locked: false }]));
+    await expect(postOdooJobSummary(cfg, linked, ['4 sheets'])).rejects.toThrow('could not be verified');
     expect(request).toHaveBeenCalledTimes(1);
   });
 });

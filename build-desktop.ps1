@@ -54,6 +54,7 @@ $cscArgs = @(
     "/r:$wvWinForms",
     "/out:$outExe",
     "$srcCs",
+    (Join-Path $root 'desktop-bin\ReportOutput.cs'),
     (Join-Path $root 'desktop-bin\DesktopUpdate.cs'),
     (Join-Path $root 'desktop-bin\AddonProfile.cs'),
     $versionSource.FullName

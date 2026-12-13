@@ -37,6 +37,9 @@ export const JobDetailsTab: React.FC<JobDetailsTabProps> = ({
 
   const datePickerRef = useRef<HTMLInputElement | null>(null);
   const currencySymbol = getCurrencyConfig(settings).symbol;
+  const fieldPair = 'grid grid-cols-1 items-center gap-x-4 gap-y-1 min-[640px]:grid-cols-2';
+  const fieldLabel = 'w-36 shrink-0 whitespace-nowrap pr-2 text-right text-[#111]';
+  const leftFieldLabel = `${fieldLabel} min-[640px]:w-[116px]`;
 
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[#ffffff] text-[#000] font-sans text-[12px] select-none p-[4px] gap-[5px] overflow-y-auto">
@@ -76,25 +79,27 @@ export const JobDetailsTab: React.FC<JobDetailsTabProps> = ({
         </div>
         <div className="px-3 py-1.5 space-y-1 text-[12px]">
           {/* Row 1: Job Code | Date Required */}
-          <div className="grid grid-cols-2 gap-4 items-center">
-            <div className="flex items-center">
-              <label className="w-24 text-right pr-2 text-[#111] shrink-0">Job Code</label>
+          <div className={fieldPair}>
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-job-code" className={leftFieldLabel}>Job Code</label>
               <input
+                id="job-details-job-code"
                 type="text"
                 value={jobDetails.jobCode ?? jobDetails.jobName ?? ''}
                 onChange={(e) => updateField('jobCode', e.target.value)}
-                className="flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
               />
             </div>
-            <div className="flex items-center">
-              <label className="w-28 text-right pr-2 text-[#111] shrink-0">Date Required</label>
-              <div className="flex-1 flex items-center">
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-date-required" className={fieldLabel}>Date Required</label>
+              <div className="flex min-w-0 flex-1 items-center">
                 <input
+                  id="job-details-date-required"
                   type="text"
                   value={jobDetails.dateRequired ?? ''}
                   onChange={(e) => updateField('dateRequired', e.target.value)}
                   placeholder="YYYY-MM-DD"
-                  className="flex-1 h-[21px] border border-[#7f9db9] border-r-0 bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                  className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] border-r-0 bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
                 />
                 <input
                   ref={datePickerRef}
@@ -129,35 +134,38 @@ export const JobDetailsTab: React.FC<JobDetailsTabProps> = ({
           </div>
 
           {/* Row 2: Quote Number | Invoice Number */}
-          <div className="grid grid-cols-2 gap-4 items-center">
-            <div className="flex items-center">
-              <label className="w-24 text-right pr-2 text-[#111] shrink-0">Quote Number</label>
+          <div className={fieldPair}>
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-quote-number" className={leftFieldLabel}>Quote Number</label>
               <input
+                id="job-details-quote-number"
                 type="text"
                 value={jobDetails.quoteNumber ?? ''}
                 onChange={(e) => updateField('quoteNumber', e.target.value)}
-                className="flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
               />
             </div>
-            <div className="flex items-center">
-              <label className="w-28 text-right pr-2 text-[#111] shrink-0">Invoice Number</label>
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-invoice-number" className={fieldLabel}>Invoice Number</label>
               <input
+                id="job-details-invoice-number"
                 type="text"
                 value={jobDetails.invoiceNumber ?? ''}
                 onChange={(e) => updateField('invoiceNumber', e.target.value)}
-                className="flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
               />
             </div>
           </div>
 
           {/* Row 3: Job Reference (Full Width) */}
-          <div className="flex items-center">
-            <label className="w-24 text-right pr-2 text-[#111] shrink-0">Job Reference</label>
+          <div className="flex min-w-0 items-center">
+            <label htmlFor="job-details-job-reference" className={leftFieldLabel}>Job Reference</label>
             <input
+              id="job-details-job-reference"
               type="text"
               value={jobDetails.jobReference ?? ''}
               onChange={(e) => updateField('jobReference', e.target.value)}
-              className="flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+              className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
             />
           </div>
         </div>
@@ -170,15 +178,16 @@ export const JobDetailsTab: React.FC<JobDetailsTabProps> = ({
         </div>
         <div className="px-3 py-1.5 space-y-1 text-[12px]">
           {/* Row 1: Customer [...] | Tax Registration No */}
-          <div className="grid grid-cols-2 gap-4 items-center">
-            <div className="flex items-center">
-              <label className="w-24 text-right pr-2 text-[#111] shrink-0">Customer</label>
-              <div className="flex-1 flex items-center">
+          <div className={fieldPair}>
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-customer-name" className={leftFieldLabel}>Customer</label>
+              <div className="flex min-w-0 flex-1 items-center">
                 <input
+                  id="job-details-customer-name"
                   type="text"
                   value={jobDetails.customerName ?? ''}
                   onChange={(e) => updateField('customerName', e.target.value)}
-                  className="flex-1 h-[21px] border border-[#7f9db9] border-r-0 bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                  className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] border-r-0 bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
                 />
                 <button
                   type="button"
@@ -190,79 +199,86 @@ export const JobDetailsTab: React.FC<JobDetailsTabProps> = ({
                 </button>
               </div>
             </div>
-            <div className="flex items-center">
-              <label className="w-36 text-right pr-2 text-[#111] shrink-0">Tax Registration No</label>
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-tax-registration-no" className={fieldLabel}>Tax Registration No</label>
               <input
+                id="job-details-tax-registration-no"
                 type="text"
                 value={jobDetails.taxRegistrationNo ?? ''}
                 onChange={(e) => updateField('taxRegistrationNo', e.target.value)}
-                className="flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
               />
             </div>
           </div>
 
           {/* Row 2: Client Name | Cell */}
-          <div className="grid grid-cols-2 gap-4 items-center">
-            <div className="flex items-center">
-              <label className="w-24 text-right pr-2 text-[#111] shrink-0">Client Name</label>
+          <div className={fieldPair}>
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-contact-person" className={leftFieldLabel}>Client Name</label>
               <input
+                id="job-details-contact-person"
                 type="text"
                 value={jobDetails.contactPerson ?? ''}
                 onChange={(e) => updateField('contactPerson', e.target.value)}
-                className="flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
               />
             </div>
-            <div className="flex items-center">
-              <label className="w-36 text-right pr-2 text-[#111] shrink-0">Cell</label>
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-cell" className={fieldLabel}>Cell</label>
               <input
+                id="job-details-cell"
                 type="text"
                 value={jobDetails.cell ?? ''}
                 onChange={(e) => updateField('cell', e.target.value)}
-                className="flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
               />
             </div>
           </div>
 
           {/* Row 3: Address | Phone No */}
-          <div className="grid grid-cols-2 gap-4 items-center">
-            <div className="flex items-center">
-              <label className="w-24 text-right pr-2 text-[#111] shrink-0">Address</label>
+          <div className={fieldPair}>
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-address" className={leftFieldLabel}>Address</label>
               <input
+                id="job-details-address"
                 type="text"
                 value={jobDetails.address ?? ''}
                 onChange={(e) => updateField('address', e.target.value)}
-                className="flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
               />
             </div>
-            <div className="flex items-center">
-              <label className="w-36 text-right pr-2 text-[#111] shrink-0">Phone No</label>
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-phone" className={fieldLabel}>Phone No</label>
               <input
+                id="job-details-phone"
                 type="text"
                 value={jobDetails.phone ?? ''}
                 onChange={(e) => updateField('phone', e.target.value)}
-                className="flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
               />
             </div>
           </div>
 
           {/* Row 4: Email | Fax No */}
-          <div className="grid grid-cols-2 gap-4 items-center">
-            <div className="flex items-center">
-              <label className="w-24 text-right pr-2 text-[#111] shrink-0">Email</label>
+          <div className={fieldPair}>
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-email" className={leftFieldLabel}>Email</label>
               <input
+                id="job-details-email"
                 type="text"
                 value={jobDetails.email ?? ''}
                 onChange={(e) => updateField('email', e.target.value)}
-                className="flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
               />
             </div>
-            <div className="flex items-center">
-              <label className="w-36 text-right pr-2 text-[#111] shrink-0">Fax No</label>
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-fax-no" className={fieldLabel}>Fax No</label>
               <input
+                id="job-details-fax-no"
                 type="text"
                 value={jobDetails.faxNo ?? ''}
                 onChange={(e) => updateField('faxNo', e.target.value)}
-                className="flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
               />
             </div>
           </div>
@@ -276,86 +292,94 @@ export const JobDetailsTab: React.FC<JobDetailsTabProps> = ({
         </div>
         <div className="px-3 py-1.5 space-y-1 text-[12px]">
           {/* Row 1: Address 1 | Province */}
-          <div className="grid grid-cols-2 gap-4 items-center">
-            <div className="flex items-center">
-              <label className="w-24 text-right pr-2 text-[#111] shrink-0">Address 1</label>
+          <div className={fieldPair}>
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-delivery-address1" className={leftFieldLabel}>Address 1</label>
               <input
+                id="job-details-delivery-address1"
                 type="text"
                 value={jobDetails.deliveryAddress1 ?? ''}
                 onChange={(e) => updateField('deliveryAddress1', e.target.value)}
-                className="flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
               />
             </div>
-            <div className="flex items-center">
-              <label className="w-28 text-right pr-2 text-[#111] shrink-0">Province</label>
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-province" className={fieldLabel}>Province</label>
               <input
+                id="job-details-province"
                 type="text"
                 value={jobDetails.province ?? ''}
                 onChange={(e) => updateField('province', e.target.value)}
-                className="flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
               />
             </div>
           </div>
 
           {/* Row 2: Address 2 | Country */}
-          <div className="grid grid-cols-2 gap-4 items-center">
-            <div className="flex items-center">
-              <label className="w-24 text-right pr-2 text-[#111] shrink-0">Address 2</label>
+          <div className={fieldPair}>
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-delivery-address2" className={leftFieldLabel}>Address 2</label>
               <input
+                id="job-details-delivery-address2"
                 type="text"
                 value={jobDetails.deliveryAddress2 ?? ''}
                 onChange={(e) => updateField('deliveryAddress2', e.target.value)}
-                className="flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
               />
             </div>
-            <div className="flex items-center">
-              <label className="w-28 text-right pr-2 text-[#111] shrink-0">Country</label>
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-country" className={fieldLabel}>Country</label>
               <input
+                id="job-details-country"
                 type="text"
                 value={jobDetails.country ?? ''}
                 onChange={(e) => updateField('country', e.target.value)}
-                className="flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
               />
             </div>
           </div>
 
           {/* Row 3: Area Name | GPS Co-ords */}
-          <div className="grid grid-cols-2 gap-4 items-center">
-            <div className="flex items-center">
-              <label className="w-24 text-right pr-2 text-[#111] shrink-0">Area Name</label>
+          <div className={fieldPair}>
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-area-name" className={leftFieldLabel}>Area Name</label>
               <input
+                id="job-details-area-name"
                 type="text"
                 value={jobDetails.areaName ?? ''}
                 onChange={(e) => updateField('areaName', e.target.value)}
-                className="flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
               />
             </div>
-            <div className="flex items-center">
-              <label className="w-28 text-right pr-2 text-[#111] shrink-0">GPS Co-ords</label>
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-gps-coords" className={fieldLabel}>GPS Co-ords</label>
               <input
+                id="job-details-gps-coords"
                 type="text"
                 value={jobDetails.gpsCoords ?? ''}
                 onChange={(e) => updateField('gpsCoords', e.target.value)}
-                className="flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
               />
             </div>
           </div>
 
           {/* Row 4: Area Code | Charge */}
-          <div className="grid grid-cols-2 gap-4 items-center">
-            <div className="flex items-center">
-              <label className="w-24 text-right pr-2 text-[#111] shrink-0">Area Code</label>
+          <div className={fieldPair}>
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-area-code" className={leftFieldLabel}>Area Code</label>
               <input
+                id="job-details-area-code"
                 type="text"
                 value={jobDetails.areaCode ?? ''}
                 onChange={(e) => updateField('areaCode', e.target.value)}
-                className="flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
               />
             </div>
-            <div className="flex items-center">
-              <label className="w-28 text-right pr-2 text-[#111] shrink-0">Charge ({currencySymbol})</label>
-              <div className="flex-1 flex items-center">
+            <div className="flex min-w-0 items-center">
+              <label htmlFor="job-details-delivery-charge" className={fieldLabel}>Charge ({currencySymbol})</label>
+              <div className="flex min-w-0 flex-1 items-center">
                 <input
+                  id="job-details-delivery-charge"
                   type="number"
                   step="10"
                   min={0}
@@ -364,7 +388,7 @@ export const JobDetailsTab: React.FC<JobDetailsTabProps> = ({
                     const num = parseFloat(e.target.value);
                     updateField('deliveryCharge', Number.isFinite(num) && num >= 0 ? num : 0);
                   }}
-                  className="flex-1 h-[21px] border border-[#7f9db9] border-r-0 bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                  className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] border-r-0 bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
                 />
                 <div className="flex flex-col border border-[#7f9db9] bg-gradient-to-b from-[#f2f2f2] to-[#dcdcdc] w-[16px] h-[21px] shrink-0 divide-y divide-[#a0a0a0]">
                   <button

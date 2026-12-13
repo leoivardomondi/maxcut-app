@@ -5,7 +5,7 @@
  */
 
 import { desktopHttpRequest } from './desktopBridge';
-import { OdooAddonSettings } from './types';
+import { CustomerRecord, OdooAddonSettings } from './types';
 import { OdooProductLite } from './odooProductClassifier';
 
 export interface OdooSaleOrderRecord {
@@ -13,6 +13,7 @@ export interface OdooSaleOrderRecord {
   name: string;
   partner_id: [number, string] | false;
   state: string;
+  locked?: boolean;
   date_order?: string;
   amount_total?: number;
   client_order_ref?: string | false;
@@ -325,26 +326,80 @@ export async function fetchOdooProducts(
   );
 }
 
+export async function fetchOdooBoardProducts(cfg: OdooAddonSettings): Promise<OdooProductLite[]> {
+  const categories = await odooSearchReadAll<{ id: number }>(
+    cfg, 'product.category', [['complete_name', '=', 'Goods / Boards']], ['id']
+  );
+  const ids = new Set(categories.map(({ id }) => id));
+  if (!ids.size) return [];
+  const goodsTypes = ['consu', 'product'];
+  const products = await odooSearchReadAll<OdooProductLite>(
+    cfg, 'product.product', [['active', '=', true], ['categ_id', 'in', [...ids]], ['type', 'in', goodsTypes]],
+    ['id', 'name', 'default_code', 'list_price', 'standard_price', 'categ_id', 'type']
+  );
+  return products.filter(p => p.categ_id && ids.has(p.categ_id[0]) && goodsTypes.includes(p.type || ''));
+}
+
+export async function fetchOdooCustomers(cfg: OdooAddonSettings): Promise<CustomerRecord[]> {
+  type Partner = { id: number; name: string; email: string | false; phone: string | false; mobile?: string | false;
+    street: string | false; street2: string | false; city: string | false; zip: string | false;
+    vat: string | false; state_id: [number, string] | false; country_id: [number, string] | false };
+  const mobile = await odooAvailableFields(cfg, 'res.partner', ['mobile']);
+  const partners = await odooSearchReadAll<Partner>(cfg, 'res.partner', [['active', '=', true], ['customer_rank', '>', 0]],
+    ['id', 'name', 'email', 'phone', 'street', 'street2', 'city', 'zip', 'vat', 'state_id', 'country_id', ...mobile]);
+  return partners.filter(partner => partner.name?.trim()).map(partner => ({
+    id: `customer-odoo-${partner.id}`,
+    odooPartnerId: partner.id,
+    name: partner.name.trim(),
+    email: partner.email || '',
+    phone: partner.phone || '',
+    cell: partner.mobile || '',
+    address: [partner.street, partner.street2, partner.city, partner.zip].filter(Boolean).join(', '),
+    taxRegistrationNo: partner.vat || '',
+    areaName: partner.city || '',
+    areaCode: partner.zip || '',
+    province: partner.state_id ? partner.state_id[1] : '',
+    country: partner.country_id ? partner.country_id[1] : '',
+  }));
+}
+
 /**
  * Search Quotations / Sales Orders in Odoo (sale.order).
  */
 export async function searchOdooSaleOrders(
   cfg: OdooAddonSettings,
-  query = '',
-  limit = 40
+  query: string,
+  by: 'customer' | 'number' = 'number'
 ): Promise<OdooSaleOrderRecord[]> {
   const q = query.trim();
-  const domain: unknown[] = q
-    ? ['|', ['name', 'ilike', q], ['partner_id.name', 'ilike', q]]
-    : [];
+  if (!q) return [];
   return odooSearchRead<OdooSaleOrderRecord>(
-    cfg,
-    'sale.order',
-    domain,
-    ['id', 'name', 'partner_id', 'state', 'date_order', 'amount_total', 'client_order_ref'],
-    limit,
-    'id desc'
+    cfg, 'sale.order', [[by === 'customer' ? 'partner_id.name' : 'name', 'ilike', q]],
+    ['id', 'name', 'partner_id', 'state', 'locked', 'date_order'], 40, 'id desc'
   );
+}
+
+export async function postOdooJobSummary(cfg: OdooAddonSettings, link: { orderId: number; orderName: string },
+  lines: readonly string[]): Promise<OdooSaleOrderRecord> {
+  if (!Number.isInteger(link.orderId) || link.orderId < 1 || !link.orderName.trim()) throw new Error('Link an Odoo order first.');
+  if (!lines.some(line => line.trim())) throw new Error('The job summary is empty.');
+  const [order] = await odooSearchRead<OdooSaleOrderRecord>(cfg, 'sale.order',
+    [['id', '=', link.orderId], ['name', '=', link.orderName]], ['id', 'name', 'partner_id', 'state', 'locked'], 1);
+  if (!order || order.id !== link.orderId || order.name !== link.orderName) throw new Error('The linked order could not be verified. Search and link it again.');
+  if (order.locked !== false || !['draft', 'sent', 'sale'].includes(order.state)) {
+    throw new Error(`${order.name} must be unlocked and active in Odoo before sending a summary.`);
+  }
+  const body = lines.map(line => `<p>${line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`).join('');
+  const values = {
+    subject: 'MaxCut Job Summary', body, body_is_html: true, message_type: 'comment', subtype_xmlid: 'mail.mt_note',
+    context: { mail_post_autofollow: false, mail_post_autofollow_author_skip: true },
+  };
+  const result = cfg.apiMode === 'jsonrpc'
+    ? await callOdooJsonRpc<number | number[]>(cfg, 'sale.order', 'message_post', [[order.id]], values)
+    : await callOdooJson2<number | number[]>(cfg, 'sale.order', 'message_post', { ids: [order.id], ...values });
+  const id = Array.isArray(result) ? result[0] : result;
+  if (!Number.isInteger(id) || id <= 0) throw new Error('Odoo did not confirm the note. Check the order chatter before sending again.');
+  return order;
 }
 
 export async function fetchOdooQuotationTemplates(cfg: OdooAddonSettings): Promise<OdooQuotationTemplate[]> {
@@ -358,6 +413,24 @@ export async function fetchOdooQuotationTemplates(cfg: OdooAddonSettings): Promi
   const domain: unknown[] = templateFields.has('template_type') ? [['template_type', '=', 'quotation']] : [];
   if (defaults.company_id) domain.push('|', ['company_id', '=', false], ['company_id', '=', defaults.company_id]);
   return odooSearchReadAll<OdooQuotationTemplate>(cfg, templateModel, domain, ['id', 'name', 'sale_order_template_line_ids']);
+}
+
+export async function fetchDefaultOdooQuotationTemplate(cfg: OdooAddonSettings): Promise<OdooQuotationTemplate | null> {
+  const templates = await fetchOdooQuotationTemplates(cfg);
+  if (cfg.defaultQuotationTemplateId) return templates.find(t => t.id === cfg.defaultQuotationTemplateId) ?? null;
+  if (!templates.length) return null;
+  const fields = ['company_id', 'sale_order_template_id'];
+  const defaults = cfg.apiMode === 'jsonrpc'
+    ? await callOdooJsonRpc<{ company_id?: number; sale_order_template_id?: number }>(cfg, 'sale.order', 'default_get', [fields])
+    : await callOdooJson2<{ company_id?: number; sale_order_template_id?: number }>(cfg, 'sale.order', 'default_get', { fields_list: fields });
+  let id = defaults.sale_order_template_id;
+  if (!id && defaults.company_id && (await odooAvailableFields(cfg, 'res.company', ['sale_order_template_id'])).has('sale_order_template_id')) {
+    const [company] = await odooSearchRead<{ sale_order_template_id: [number, string] | false }>(
+      cfg, 'res.company', [['id', '=', defaults.company_id]], ['sale_order_template_id'], 1
+    );
+    if (company?.sale_order_template_id) id = company.sale_order_template_id[0];
+  }
+  return templates.find(template => template.id === id) ?? null;
 }
 
 // Odoo's form onchange returns relation objects and virtual line IDs. A create
@@ -410,10 +483,17 @@ function prepareTemplateCommands(value: unknown): unknown[][] {
  */
 export async function createOdooQuotation(
   cfg: OdooAddonSettings,
-  params: { partnerId: number; template: OdooQuotationTemplate; clientOrderRef?: string }
+  params: { partnerId: number; template: OdooQuotationTemplate; clientOrderRef?: string; lines?: readonly OdooOrderLinePayload[] }
 ): Promise<OdooSaleOrderRecord> {
   if (!Number.isInteger(params.partnerId) || params.partnerId <= 0) throw new Error('Select an Odoo customer.');
   if (!Number.isInteger(params.template?.id) || params.template.id <= 0) throw new Error('Select an Odoo quotation template.');
+  for (const line of params.lines || []) {
+    if (!Number.isInteger(line.product_id) || Number(line.product_id) < 1 || line.display_type ||
+        !Number.isFinite(line.product_uom_qty) || Number(line.product_uom_qty.toFixed(3)) <= 0 ||
+        (line.price_unit !== undefined && !Number.isFinite(line.price_unit))) {
+      throw new Error('Select matched Odoo products with positive quantities and valid prices.');
+    }
+  }
   const vals: Record<string, unknown> = {
     partner_id: params.partnerId,
     sale_order_template_id: params.template.id,
@@ -450,6 +530,19 @@ export async function createOdooQuotation(
   if (!prepared?.value || lines.length < params.template.sale_order_template_line_ids.length) {
     throw new Error('Odoo did not apply all template lines. Create the quotation in Odoo and link it in MaxCut.');
   }
+  if (params.lines?.length) {
+    const templateValues = lines.map(command => command[2] as { product_id?: number; sequence?: number });
+    const templateProducts = new Set(templateValues.map(line => line.product_id));
+    const overlaps = params.lines.filter(line => templateProducts.has(line.product_id));
+    if (overlaps.length) throw new Error(`The default template already includes ${[...new Set(overlaps.map(line => line.name))].join(', ')}. Deselect those MaxCut lines before creating the quotation.`);
+    let sequence = Math.max(0, ...templateValues.map(line => line.sequence || 0));
+    lines.push([0, 0, { display_type: 'line_section', name: 'MaxCut Job Summary', sequence: (sequence += 10) }]);
+    for (const line of params.lines) {
+      lines.push([0, 0, { product_id: line.product_id, name: line.name, sequence: (sequence += 10),
+        product_uom_qty: Number(line.product_uom_qty.toFixed(3)),
+        ...(line.price_unit === undefined ? {} : { price_unit: Number(line.price_unit.toFixed(2)) }) }]);
+    }
+  }
   const options = prepareTemplateCommands(prepared.value.sale_order_option_ids);
   const saveValues = { ...vals, order_line: lines, ...(options.length ? { sale_order_option_ids: options } : {}) };
   const specification = { name: {}, state: {}, partner_id: { fields: { display_name: {} } } };
@@ -458,83 +551,8 @@ export async function createOdooQuotation(
     ? await callOdooJsonRpc<SavedDraft[]>(cfg, 'sale.order', 'web_save', [[], saveValues, specification])
     : await callOdooJson2<SavedDraft[]>(cfg, 'sale.order', 'web_save', { ids: [], vals: saveValues, specification });
   const draft = rows?.[0];
-  if (!draft?.id || !draft.name || !draft.partner_id) {
+  if (!draft?.id || !draft.name || !draft.partner_id || draft.state !== 'draft') {
     throw new Error('Odoo did not return the saved quotation. Search for it before trying to create it again.');
   }
   return { ...draft, partner_id: [draft.partner_id.id, draft.partner_id.display_name], templateName: params.template.name };
-}
-
-/**
- * Push MaxCut Job Summary order lines to a linked Odoo Quotation/Sales Order.
- */
-export async function pushOdooOrderLines(
-  cfg: OdooAddonSettings,
-  params: {
-    orderId: number;
-    lines: OdooOrderLinePayload[];
-    replaceLineIds?: number[];
-    templateSection?: { knownMaxCutLineIds: number[] };
-  }
-): Promise<{ createdLineIds: number[] }> {
-  if (!Number.isInteger(params.orderId) || params.orderId <= 0) throw new Error('Invalid Odoo order.');
-  if (!params.lines.length) throw new Error('Select at least one order line.');
-  for (const line of params.lines) {
-    if (!line.display_type && (!line.product_id || !Number.isFinite(line.product_uom_qty) ||
-        line.product_uom_qty <= 0 || (line.price_unit !== undefined && !Number.isFinite(line.price_unit)))) {
-      throw new Error('Every billable line needs a matched Odoo product, positive quantity, and valid price.');
-    }
-  }
-  const before = await odooSearchReadAll<{ id: number; sequence?: number; product_id?: [number, string] | false }>(
-    cfg, 'sale.order.line', [['order_id', '=', params.orderId]],
-    params.templateSection ? ['id', 'sequence', 'product_id'] : ['id'], 500
-  );
-  const existingIds = new Set(before.map((line) => line.id));
-  const commands: unknown[][] = [...new Set(params.replaceLineIds || [])]
-    .filter((id) => existingIds.has(id))
-    .map((id) => [2, id, 0]);
-  let sequence = 0;
-  if (params.templateSection) {
-    const known = new Set(params.templateSection.knownMaxCutLineIds);
-    const outgoingProducts = new Set(params.lines.map((line) => line.product_id));
-    const overlaps = before.filter((line) => line.product_id && !known.has(line.id) && outgoingProducts.has(line.product_id[0]));
-    if (overlaps.length) {
-      const names = [...new Set(overlaps.flatMap((line) => line.product_id ? [line.product_id[1]] : []))];
-      throw new Error(`The quotation already contains ${names.join(', ')}. Review those Odoo lines and deselect the matching MaxCut rows before sending.`);
-    }
-    sequence = before.reduce((max, line) => Math.max(max, line.sequence ?? 0), 0) + 10;
-    commands.push([0, 0, { display_type: 'line_section', name: 'MaxCut Job Summary', sequence }]);
-  }
-  for (const line of params.lines) {
-    const vals: Record<string, unknown> = {
-      name: line.name,
-    };
-    if (params.templateSection) vals.sequence = (sequence += 10);
-    if (line.display_type) {
-      vals.display_type = line.display_type;
-    } else {
-      if (line.product_id) vals.product_id = line.product_id;
-      vals.product_uom_qty = Number(line.product_uom_qty.toFixed(3));
-      if (line.price_unit !== undefined) {
-        vals.price_unit = Number(line.price_unit.toFixed(2));
-      }
-    }
-    commands.push([0, 0, vals]);
-  }
-  // Odoo applies all one2many commands in the same transaction. A failed
-  // creation rolls back deletions too; never clear unrelated order lines.
-  const vals = { order_line: commands };
-  const written = cfg.apiMode === 'jsonrpc'
-    ? await callOdooJsonRpc<boolean>(cfg, 'sale.order', 'write', [[params.orderId], vals])
-    : await callOdooJson2<boolean>(cfg, 'sale.order', 'write', { ids: [params.orderId], vals });
-  if (!written) throw new Error('Odoo did not accept the order update.');
-  try {
-    const after = await odooSearchReadAll<{ id: number }>(cfg, 'sale.order.line',
-      [['order_id', '=', params.orderId]], ['id'], 500);
-    const createdLineIds = after.map((line) => line.id).filter((id) => !existingIds.has(id));
-    const createdCount = params.lines.length + (params.templateSection ? 1 : 0);
-    if (createdLineIds.length !== createdCount) throw new Error('Concurrent order changes detected.');
-    return { createdLineIds };
-  } catch {
-    throw new Error('Odoo accepted the lines, but their IDs could not be verified. Review the order before sending again.');
-  }
 }

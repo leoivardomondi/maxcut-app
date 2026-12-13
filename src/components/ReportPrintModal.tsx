@@ -11,6 +11,7 @@ import { generateCode39Svg, generateQrMatrixSvg } from '../core/barcodes';
 import { exportLabelsToXlsx } from '../core/excelIo';
 import { EdgingMaterial, OptimizedSheet } from '../core/types';
 import { MaxCutLogo } from './MaxCutLogo';
+import { desktopOutputReport, isDesktopHost } from '../core/desktopBridge';
 
 export type ReportPrintModalMode = 'labels' | 'reports' | null;
 
@@ -51,7 +52,7 @@ const LABEL_TEMPLATES: LabelTemplateSpec[] = [
   { name: '60 mm x 40 mm : Layout 1', variant: '60x40_layout1', pageType: 'roll', cols: 1, rows: 1, widthMm: 60, heightMm: 40, visualEdging: false, expandedSizes: false, barcode: false, qrNote: false },
   { name: '60 mm x 40 mm : Layout 2', variant: '60x40_layout2', pageType: 'roll', cols: 1, rows: 1, widthMm: 60, heightMm: 40, visualEdging: false, expandedSizes: false, barcode: false, qrNote: false },
   { name: '60 mm x 40 mm : with Visual Edging', variant: '60x40_visual', pageType: 'roll', cols: 1, rows: 1, widthMm: 60, heightMm: 40, visualEdging: true, expandedSizes: false, barcode: false, qrNote: false },
-  { name: '63.5 mm x 38 mm : A4 Page , 21 Labels with Visual Edging', variant: 'a4_21_visual', pageType: 'a4', cols: 3, rows: 7, widthMm: 63.5, heightMm: 38, visualEdging: true, expandedSizes: false, barcode: false, qrNote: false },
+  { name: '63.5 mm x 38 mm : A4 Page , 21 Labels with Visual Edging', variant: 'a4_21_visual', pageType: 'a4', cols: 3, rows: 7, widthMm: 63.5, heightMm: 38.1, visualEdging: true, expandedSizes: false, barcode: false, qrNote: false },
   { name: '66.7 mm x 25.4 mm : Letter , 30 Labels Avery 5160', variant: 'letter_30', pageType: 'letter', cols: 3, rows: 10, widthMm: 66.7, heightMm: 25.4, visualEdging: false, expandedSizes: false, barcode: false, qrNote: false },
   { name: '70 mm x 25.4 mm : A4 Page , 33 Labels', variant: 'a4_33', pageType: 'a4', cols: 3, rows: 11, widthMm: 70, heightMm: 25.4, visualEdging: false, expandedSizes: false, barcode: false, qrNote: false },
   { name: '70 mm x 37 mm : A4 Page , 24 Labels with Expanded Sizes', variant: 'a4_24_expanded', pageType: 'a4', cols: 3, rows: 8, widthMm: 70, heightMm: 37, visualEdging: true, expandedSizes: true, barcode: false, qrNote: true },
@@ -136,12 +137,40 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
   const [showCostOnReports, setShowCostOnReports] = useState(true);
   const [previewHtml, setPreviewHtml] = useState<string>('');
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [reportOutput, setReportOutput] = useState<{ text: string; error?: boolean }>();
+  const [outputBusy, setOutputBusy] = useState(false);
   const mcbrsInputRef = useRef<HTMLInputElement | null>(null);
+  const reportListRef = useRef<HTMLDivElement | null>(null);
+  const [reportDisplayScale, setReportDisplayScale] = useState(() =>
+    isDesktopHost() ? window.devicePixelRatio || 1 : 1);
+  const [reportListPadding, setReportListPadding] = useState(0);
+
+  useEffect(() => {
+    if (mode !== 'reports' || !isDesktopHost()) return;
+    const readScale = () => setReportDisplayScale(window.devicePixelRatio || 1);
+    const resolution = window.matchMedia(`(resolution: ${reportDisplayScale}dppx)`);
+    resolution.addEventListener('change', readScale);
+    window.addEventListener('resize', readScale);
+    readScale();
+    return () => {
+      resolution.removeEventListener('change', readScale);
+      window.removeEventListener('resize', readScale);
+    };
+  }, [mode, reportDisplayScale]);
+
+  useEffect(() => {
+    const list = reportListRef.current;
+    if (!list || mode !== 'reports' || activeTab !== 'single') return;
+    const observer = new ResizeObserver(() => setReportListPadding(list.clientHeight % 30));
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [mode, activeTab]);
 
   useEffect(() => {
     if (mode) {
       setActiveTab(initialTab);
       setPreviewOpen(false);
+      setReportOutput(undefined);
     }
   }, [mode, initialTab]);
 
@@ -1897,13 +1926,13 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
           : rec.cutSize;
       const isExactA421 = tpl.variant === 'a4_21_visual';
       const insetX = isExactA421 ? '6.7mm' : '3.8mm';
-      const insetY = isExactA421 ? '5.95mm' : '3.8mm';
+      const insetY = isExactA421 ? '6.0mm' : '3.8mm';
       const outerFontPt = isExactA421 ? '8pt' : '6.3pt';
       const innerFontPt = isExactA421 ? '7pt' : '6.1pt';
       const innerPad = isExactA421 ? '1.1mm 1.85mm' : '1.2mm 1.5mm';
       const outerSideOffset = isExactA421 ? '2.3mm' : '0mm';
       const outerSideW = isExactA421 ? '3.8mm' : '3.2mm';
-      const outerVertOffset = isExactA421 ? '1.3mm' : '0mm';
+      const outerVertOffset = isExactA421 ? '1.35mm' : '0mm';
       const outerVertH = isExactA421 ? '4.0mm' : '3.2mm';
       const fontFamily = isExactA421
         ? "'Arial Unicode MS',Arial,sans-serif"
@@ -1966,16 +1995,19 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
     const perPage = tpl.cols * tpl.rows;
     const totalPages = Math.ceil(records.length / perPage);
     const isExactA421 = tpl.variant === 'a4_21_visual';
-    const pageW = tpl.pageType === 'letter' ? '215.9mm' : isExactA421 ? '209.9mm' : '210mm';
-    const pageH = tpl.pageType === 'letter' ? '279mm' : isExactA421 ? '297.04mm' : '296mm';
-    const pagePad = isExactA421 ? '15.92mm 6.0mm 12.39mm' : '9mm 7.5mm 6mm';
-    const gridGap = isExactA421 ? '0.45mm 3.53mm' : '2mm 2.25mm';
+    // Exact standard A4 21-up peel-off sticker sheet (Avery L7160 / 63.5mm x 38.1mm, 3x7):
+    // Left/Right: 7.25mm + 3*63.5mm + 2*2.5mm + 7.25mm = 210.00mm
+    // Top/Bottom: 15.15mm + 7*38.1mm + 0mm + 15.15mm = 297.00mm
+    const pageW = tpl.pageType === 'letter' ? '215.9mm' : '210mm';
+    const pageH = tpl.pageType === 'letter' ? '279mm' : isExactA421 ? '297mm' : '296mm';
+    const pagePad = isExactA421 ? '15.15mm 7.25mm' : '9mm 7.5mm 6mm';
+    const gridGap = isExactA421 ? '0mm 2.5mm' : '2mm 2.25mm';
     const pages: string[] = [];
     for (let i = 0; i < records.length; i += perPage) {
       const pageNum = Math.floor(i / perPage) + 1;
       const slice = records.slice(i, i + perPage);
       pages.push(`
-        <div class="print-page-break" style="width:${pageW};height:${pageH};padding:${pagePad};box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;background:#fff;margin:0 auto;">
+        <div class="print-page-break" style="width:${pageW};height:${pageH};max-height:${pageH};overflow:hidden;padding:${pagePad};box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;background:#fff;margin:0 auto;">
           <div style="display:grid;grid-template-columns:repeat(${tpl.cols}, ${tpl.widthMm}mm);gap:${gridGap};justify-content:center;">
             ${slice.map((r, idx) => renderCard(r, i + idx)).join('')}
           </div>
@@ -2070,8 +2102,27 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
 </html>`;
   };
 
-  const handlePrintNow = () => {
-    const html = buildCombinedDocumentHtml();
+  const handlePrintNow = async (savePdf = false) => {
+    if (outputBusy) return;
+    const html = previewOpen ? previewHtml : buildCombinedDocumentHtml();
+    if (isDesktopHost()) {
+      setOutputBusy(true);
+      setReportOutput({ text: 'Preparing PDF…' });
+      try {
+        const reportName = activeTab === 'batch' ? `Batch ${mode === 'labels' ? 'Labels' : 'Reports'}`
+          : mode === 'labels' ? selectedLabel : selectedReport;
+        const fileName = `${jobCode.slice(0, 80)} - ${reportName.slice(0, 70)}`.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+        const result = await desktopOutputReport(html, `MaxCut - ${fileName}.pdf`, savePdf);
+        setReportOutput(result.ok
+          ? { text: savePdf ? `Saved ${result.fileName} to Downloads.` : 'Opened in your default PDF viewer.' }
+          : { text: result.error || 'The PDF could not be generated.', error: true });
+      } catch (error) {
+        setReportOutput({ text: error instanceof Error ? error.message : 'Report output failed.', error: true });
+      } finally {
+        setOutputBusy(false);
+      }
+      return;
+    }
     const w = window.open('', '_blank', 'width=1024,height=780');
     if (!w) {
       alert('Pop-up blocked. Please allow pop-ups to print or use Preview.');
@@ -2117,6 +2168,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
   const currentSelected = mode === 'labels' ? selectedLabel : selectedReport;
   const totalBatchCopies = Object.values(batchCopies).reduce((s, n) => s + (n || 0), 0);
   const reports = mode === 'reports';
+  const desktop = isDesktopHost();
   const classicBtn =
     'h-[28px] min-w-[88px] px-3.5 border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e5f1fb] hover:to-[#cce4f7] hover:border-[#0078d7] text-[13px] text-[#111] rounded-[1px] cursor-pointer';
 
@@ -2135,9 +2187,14 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
         aria-modal="true"
         aria-labelledby="report-print-title"
         data-report-picker={reports || undefined}
+        style={reports ? {
+          zoom: 1 / reportDisplayScale,
+          maxWidth: `calc(${100 * reportDisplayScale}vw - ${32 * reportDisplayScale}px)`,
+          maxHeight: `calc(${100 * reportDisplayScale}dvh - ${32 * reportDisplayScale}px)`,
+        } : undefined}
         className={`max-h-[90vh] max-w-[94vw] border border-[#707070] bg-[#f0f0f0] shadow-[0_8px_28px_rgba(0,0,0,0.38)] rounded-[4px] flex flex-col overflow-hidden text-[13px] text-[#111] ${
           reports
-            ? 'w-[clamp(620px,50vw,780px)] h-[clamp(480px,68vh,640px)]'
+            ? 'w-[956px] h-[716px]'
             : 'w-[clamp(740px,62vw,1080px)] h-[clamp(520px,78vh,820px)]'
         }`}
       >
@@ -2205,7 +2262,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
                   />
                   <span>Include Reusable Offcut Labels</span>
                 </label>
-                <button
+                {!desktop && <button
                   type="button"
                   onClick={() => {
                     const recs = buildLabelRecords().map((r, i) => ({
@@ -2227,7 +2284,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
                   className="px-2 py-0.5 bg-white border border-[#999] hover:bg-[#e5f3ff] flex items-center gap-1 rounded-[2px]"
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5 text-[#15803d]" /> Export Labels (.xlsx)
-                </button>
+                </button>}
               </>
             ) : null}
           </div>
@@ -2288,8 +2345,10 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
           )}
 
           <div
+            ref={reportListRef}
             data-report-list={reports || undefined}
-            className="flex-1 min-h-0 overflow-y-auto bg-white border border-[#8e8f8f]"
+            style={reports && activeTab === 'single' ? { paddingBottom: reportListPadding } : undefined}
+            className={`flex-1 min-h-0 overflow-y-auto bg-white border border-[#8e8f8f] ${reports && activeTab === 'single' ? 'snap-y snap-mandatory' : ''}`}
           >
             {activeList.map((name) => {
               const isSelected = currentSelected === name;
@@ -2302,14 +2361,14 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
                     else setSelectedReport(name);
                   }}
                   onDoubleClick={() => {
-                    if (activeTab === 'single') {
+                    if (!desktop && activeTab === 'single') {
                       if (mode === 'labels') setSelectedLabel(name);
                       else setSelectedReport(name);
                       setPreviewHtml(buildCombinedDocumentHtml());
                       setPreviewOpen(true);
                     }
                   }}
-                  className={`flex items-center justify-between cursor-pointer px-2.5 py-[4px] text-[13px] border-y ${
+                  className={`flex items-center justify-between cursor-pointer px-2.5 py-[4px] text-[13px] border-y ${reports && activeTab === 'single' ? 'h-[30px] snap-start' : ''} ${
                     isSelected && activeTab === 'single'
                       ? 'bg-[#cce8ff] border-[#7eb4ea] text-[#000]'
                       : 'border-transparent hover:bg-[#e5f3ff]'
@@ -2341,9 +2400,16 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
         </div>
 
         {/* Footer */}
+        {desktop && reportOutput && (
+          <p role={reportOutput.error ? 'alert' : 'status'} className={`shrink-0 break-words px-4 pt-2 ${
+            reportOutput.error ? 'text-red-800' : 'text-[#333]'
+          }`}>
+            {reportOutput.text}
+          </p>
+        )}
         <div className="flex items-center justify-between px-3 py-2.5 bg-[#f0f0f0] shrink-0">
           <div className="flex items-center gap-2">
-            {reports && (
+            {reports && !desktop && (
               <span
                 title="Keyboard Shortcuts: Double-click to preview, Esc to close"
                 className="h-[28px] px-2 border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] flex items-center justify-center rounded-[1px]"
@@ -2369,26 +2435,32 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
             <button
               type="button"
               onClick={() => onOpenPrintSettings?.()}
-              className={reports ? classicBtn : 'text-[#0066cc] hover:underline text-[11.5px] cursor-pointer'}
+              className={reports || desktop ? classicBtn : 'text-[#0066cc] hover:underline text-[11.5px] cursor-pointer'}
             >
-              {reports ? 'Settings' : 'Company Logo & Print Settings...'}
+              {reports || desktop ? 'Settings' : 'Company Logo & Print Settings...'}
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
+          <div data-report-output-buttons className="flex items-center gap-2">
+            {desktop ? (
+              <button type="button" onClick={() => void handlePrintNow(true)} disabled={outputBusy} className={classicBtn}>
+                Save PDF
+              </button>
+            ) : <button
               type="button"
               onClick={() => {
+                setReportOutput(undefined);
                 setPreviewHtml(buildCombinedDocumentHtml());
                 setPreviewOpen(true);
               }}
               className={classicBtn}
             >
               Print Preview
-            </button>
+            </button>}
             <button
               type="button"
-              onClick={handlePrintNow}
+              onClick={() => void handlePrintNow()}
+              disabled={outputBusy}
               className={`${classicBtn} flex items-center justify-center gap-1.5`}
             >
               <Printer className="w-3.5 h-3.5" />
@@ -2399,14 +2471,14 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
               onClick={onClose}
               className={classicBtn}
             >
-              {reports ? 'Cancel' : 'Close'}
+              {reports || desktop ? 'Cancel' : 'Close'}
             </button>
           </div>
         </div>
       </div>
 
       {/* Live Print Preview Modal */}
-      {previewOpen && (
+      {!desktop && previewOpen && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4">
           <div className="w-full max-w-[min(1280px,95vw)] h-[90vh] bg-[#e5e5e5] border border-[#555] shadow-2xl flex flex-col rounded-[3px] overflow-hidden">
             <div className="h-[34px] bg-white border-b border-[#ccc] px-3 flex items-center justify-between shrink-0">
@@ -2416,7 +2488,8 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={handlePrintNow}
+                  onClick={() => void handlePrintNow()}
+                  disabled={outputBusy}
                   className="h-[24px] px-3 bg-[#e5f1fb] border border-[#0078d7] font-semibold rounded-[2px] flex items-center gap-1 cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" /> Print / Export PDF

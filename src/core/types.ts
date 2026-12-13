@@ -491,6 +491,7 @@ export interface OdooAddonSettings {
   groovingServiceName: string; // default 'Grooving 6mm'
   includeOptimisedPanelsLine: boolean;
   lastProductsSyncAt?: string;
+  defaultQuotationTemplateId?: number;
 }
 
 export interface PanelDefaultsSettings {

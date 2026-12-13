@@ -135,6 +135,10 @@ export async function desktopSaveFileAs(
   });
 }
 
+export function desktopOutputReport(content: string, defaultFileName: string, savePdf: boolean) {
+  return sendRequest<DesktopSaveResult>('outputReport', { content, defaultFileName, savePdf });
+}
+
 export async function desktopOpenFile(
   filter = 'MaxCut Files (*.mc3;*.mcx;*.mcpack;*.json)|*.mc3;*.mcx;*.mcpack;*.json|All Files (*.*)|*.*'
 ): Promise<DesktopOpenResult> {

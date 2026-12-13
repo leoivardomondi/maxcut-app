@@ -8,19 +8,19 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
-import { OdooAddonSettings } from '../core/types';
+import { CustomerRecord, OdooAddonSettings } from '../core/types';
 import {
-  fetchOdooProducts,
+  fetchOdooBoardProducts,
+  fetchOdooCustomers,
+  fetchOdooQuotationTemplates,
+  OdooQuotationTemplate,
   normalizeOdooConnection,
   testOdooConnection,
 } from '../core/odooClient';
 import {
   areBoardsStrictlyCompatible,
-  classifyOdooProduct,
   decomposeBoardName,
-  odooEdgingRollToMaxCutName,
   OdooProductLite,
-  parseEdgingAttributes,
 } from '../core/odooProductClassifier';
 import { OdooDialog } from './OdooDialog';
 import { isDesktopHost } from '../core/desktopBridge';
@@ -42,19 +42,21 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
     odooProfileError,
     materials,
     setMaterials,
-    edgingMaterials,
-    setEdgingMaterials,
+    customers,
+    setCustomers,
   } = useProjectStore();
 
   const savedCfg = settings.odooAddon ?? DEFAULT_ODOO_ADDON_SETTINGS;
   const [cfg, setCfg] = useState<OdooAddonSettings>(savedCfg);
 
-  const [activeTab, setActiveTab] = useState<'addon' | 'products'>('addon');
+  const [activeTab, setActiveTab] = useState<'addon' | 'products' | 'customers'>('addon');
   const [showKey, setShowKey] = useState(false);
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [odooProducts, setOdooProducts] = useState<OdooProductLite[]>([]);
   const [productsLoaded, setProductsLoaded] = useState(false);
+  const [odooCustomers, setOdooCustomers] = useState<CustomerRecord[] | null>(null);
+  const [templates, setTemplates] = useState<OdooQuotationTemplate[]>([]);
   const hasChanges = JSON.stringify(cfg) !== JSON.stringify(savedCfg);
 
   useEffect(() => {
@@ -62,6 +64,8 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
     setCfg(savedCfg);
     setProductsLoaded(false);
     setOdooProducts([]);
+    setOdooCustomers(null);
+    setTemplates([]);
   }, [isOpen, savedCfg]);
 
   useEffect(() => {
@@ -75,49 +79,17 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
     setStatusMsg(null);
   };
 
-  // Preview new catalog entries without changing Odoo or MaxCut.
-  const productDiff = useMemo(() => {
-    if (!productsLoaded) {
-      return {
-        newBoardsFromOdoo: [] as OdooProductLite[],
-        newEdgingFromOdoo: [] as Array<{ product: OdooProductLite; maxcutName: string; thicknessMm: number }>,
-      };
-    }
-
-    const physicalOdooBoards = odooProducts.filter(
-      (p) => p.type !== 'service' && classifyOdooProduct(p.name, p.categ_id ? p.categ_id[1] : '') === 'physical_board'
-    );
-    const odooEdgingRolls = odooProducts.filter(
-      (p) => p.type !== 'service' && classifyOdooProduct(p.name, p.categ_id ? p.categ_id[1] : '') === 'edging_roll'
-    );
-
-    const newBoardsFromOdoo = physicalOdooBoards.filter((op) => {
-      const opAttrs = decomposeBoardName(op.name);
-      return !materials.some(
-        (m) =>
-          m.odooProductId === op.id ||
-          areBoardsStrictlyCompatible(decomposeBoardName(m.name), opAttrs)
-      );
-    });
-
-    const newEdgingFromOdoo = odooEdgingRolls
-      .map((op) => {
-        const converted = odooEdgingRollToMaxCutName(op.name);
-        if (!converted) return null;
-        const opAttrs = parseEdgingAttributes(op.name);
-        const exists = edgingMaterials.some((em) => {
-          if (em.odooProductId === op.id) return true;
-          const emAttrs = parseEdgingAttributes(em.name);
-          return emAttrs.color === opAttrs.color && emAttrs.widthMm === opAttrs.widthMm && emAttrs.thicknessMm === opAttrs.thicknessMm;
-        });
-        if (exists) return null;
-        return { product: op, maxcutName: converted.name, thicknessMm: converted.thicknessMm };
-      })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
-
-    return { newBoardsFromOdoo, newEdgingFromOdoo };
-  }, [odooProducts, materials, edgingMaterials, productsLoaded]);
-  const productsToImport = productDiff.newBoardsFromOdoo.length + productDiff.newEdgingFromOdoo.length;
+  const boardAlreadyPresent = (product: OdooProductLite, library: typeof materials) => {
+    const attrs = decomposeBoardName(product.name);
+    return library.some(material => material.odooProductId === product.id ||
+      areBoardsStrictlyCompatible(decomposeBoardName(material.name), attrs));
+  };
+  const newBoards = useMemo(() => odooProducts.filter(product => !boardAlreadyPresent(product, materials)),
+    [odooProducts, materials]);
+  const newCustomers = useMemo(() => {
+    const known = new Set(customers.map(customer => customer.odooPartnerId));
+    return (odooCustomers || []).filter(customer => !known.has(customer.odooPartnerId));
+  }, [odooCustomers, customers]);
 
   if (!isOpen) return null;
 
@@ -157,12 +129,12 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
     setBusy(true);
     setStatusMsg(null);
     try {
-      const prods = await fetchOdooProducts(savedCfg);
+      const prods = await fetchOdooBoardProducts(savedCfg);
       setOdooProducts(prods);
       setProductsLoaded(true);
       setStatusMsg({
         ok: true,
-        text: `Scanned ${prods.length} active products from Odoo.`,
+        text: `Scanned ${prods.length} active Goods / Boards products from Odoo.`,
       });
     } catch (err) {
       setStatusMsg({
@@ -175,13 +147,10 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
   };
 
   const handleImportProductsFromOdoo = () => {
-    const addedSheets = productDiff.newBoardsFromOdoo.length;
-    const addedEdging = productDiff.newEdgingFromOdoo.length;
-
-    if (productDiff.newBoardsFromOdoo.length > 0) {
+    if (newBoards.length > 0) {
       setMaterials((prev) => [
         ...prev,
-        ...productDiff.newBoardsFromOdoo.map((op) => {
+        ...newBoards.filter(op => !boardAlreadyPresent(op, prev)).map((op) => {
           const attrs = decomposeBoardName(op.name);
           const thickMm = attrs.thicknessMm ?? 18;
           return {
@@ -207,39 +176,45 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
       ]);
     }
 
-    if (productDiff.newEdgingFromOdoo.length > 0) {
-      setEdgingMaterials((prev) => [
-        ...prev,
-        ...productDiff.newEdgingFromOdoo.map((item) => {
-          return {
-            id: `edge-odoo-${item.product.id}`,
-            name: item.maxcutName,
-            code:
-              typeof item.product.default_code === 'string'
-                ? item.product.default_code
-                : item.maxcutName.slice(0, 14),
-            importCode:
-              typeof item.product.default_code === 'string'
-                ? item.product.default_code
-                : undefined,
-            odooProductId: item.product.id,
-            thickness: item.thicknessMm / 25.4,
-            displayThickness: item.thicknessMm / 25.4,
-            rollLength: 15000 / 25.4,
-            costPerFoot: (item.product.standard_price ?? 0) * 0.3048,
-            costPerMeter: item.product.standard_price ?? 0,
-            pricePerMeter: item.product.list_price ?? 0,
-            wastagePercent: 5,
-            color: '#d4a373',
-          };
-        }),
-      ]);
-    }
+    setStatusMsg({ ok: true, text: `Imported ${newBoards.length} sheet material(s) from Goods / Boards.` });
+  };
 
-    setStatusMsg({
-      ok: true,
-      text: `Imported ${addedSheets} sheet material(s) and ${addedEdging} edging material(s) from Odoo.`,
+  const handleScanCustomers = async () => {
+    setBusy(true);
+    setStatusMsg(null);
+    setOdooCustomers(null);
+    try {
+      const rows = await fetchOdooCustomers(savedCfg);
+      setOdooCustomers(rows);
+      setStatusMsg({ ok: true, text: `Found ${rows.length} active Odoo customer(s).` });
+    } catch (error) {
+      setStatusMsg({ ok: false, text: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleImportCustomers = () => {
+    setCustomers(current => {
+      const partnerIds = new Set(current.map(customer => customer.odooPartnerId));
+      const localIds = new Set(current.map(customer => customer.id));
+      return [...current, ...newCustomers.filter(customer => !partnerIds.has(customer.odooPartnerId) && !localIds.has(customer.id))];
     });
+    setStatusMsg({ ok: true, text: `Imported ${newCustomers.length} customer(s) into the MaxCut customer library.` });
+  };
+
+  const handleLoadTemplates = async () => {
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      const rows = await fetchOdooQuotationTemplates(cfg);
+      setTemplates(rows);
+      if (!rows.length) setStatusMsg({ ok: false, text: 'No quotation templates are available in Odoo.' });
+    } catch (error) {
+      setStatusMsg({ ok: false, text: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -270,7 +245,8 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
         {(
           [
             ['addon', 'Connection & Job Options'],
-            ['products', 'Product Import'],
+            ['products', 'Board Import'],
+            ['customers', 'Customer Import'],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -411,9 +387,24 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
                   onChange={(e) => updateCfg({ includeOptimisedPanelsLine: e.target.checked })}
                 />
                 <span className="text-[11.5px]">
-                  Include <strong>Optimised Panels</strong> count-only line (price 0) when sending to Odoo
+                  Include <strong>Optimised Panels</strong> count-only line (price 0) in new draft quotations
                 </span>
               </label>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor="odoo-default-template">Default quotation template</label>
+                <select id="odoo-default-template" value={cfg.defaultQuotationTemplateId || ''}
+                  onChange={event => updateCfg({ defaultQuotationTemplateId: Number(event.target.value) || undefined })}
+                  className="mc-odoo-button">
+                  <option value="">Use the Odoo default</option>
+                  {cfg.defaultQuotationTemplateId && !templates.some(t => t.id === cfg.defaultQuotationTemplateId) && (
+                    <option value={cfg.defaultQuotationTemplateId}>Saved template #{cfg.defaultQuotationTemplateId}</option>
+                  )}
+                  {templates.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
+                </select>
+                <button type="button" className="mc-odoo-button" disabled={!cfg.serverUrl || !cfg.apiKey}
+                  onClick={() => void handleLoadTemplates()}>Load Quotation Templates</button>
+              </div>
 
               <div className="grid grid-cols-12 items-center gap-2 pt-1">
                 <label className="col-span-3 text-right text-[11px]">Grooving Service Name</label>
@@ -457,20 +448,20 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
               <div className="flex items-center gap-2">
               <button type="button" disabled={busy || !savedCfg.serverUrl || !savedCfg.apiKey} onClick={handleScanProducts} className="mc-odoo-button">
                   <RefreshCw className="size-3.5" />
-                  Scan Odoo Products
+                  Scan Odoo Boards
                 </button>
                 <button
                   type="button"
-                  disabled={busy || !productsToImport}
+                  disabled={busy || !newBoards.length}
                   onClick={handleImportProductsFromOdoo}
                   className="mc-odoo-button mc-odoo-button-primary"
                 >
                   <CloudDownload className="size-3.5" />
-                  Import All ({productsToImport})
+                  Import All ({newBoards.length})
                 </button>
               </div>
             </div>
-            <p className="m-2 text-[#444]">Import new sheet materials and edging rolls from Odoo into MaxCut.</p>
+            <p className="m-2 text-[#444]">Import sheet materials from Goods / Boards.</p>
             <div className="mx-2 mb-2 max-h-[265px] overflow-auto border border-[#adadad] bg-white">
               <table className="w-full border-collapse text-left text-[11.5px]">
                 <thead className="sticky top-0 border-b border-[#adadad] bg-[#f0f0f0]">
@@ -481,31 +472,42 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {productDiff.newBoardsFromOdoo.map((product) => (
+                  {newBoards.map((product) => (
                     <tr key={product.id} className="border-b border-[#ebebeb] hover:bg-[#e5f1fb]">
                       <td className="px-2 py-1">{product.name}</td>
                       <td className="px-2 py-1">Sheet Material</td>
                       <td className="px-2 py-1">{product.default_code || '—'}</td>
                     </tr>
                   ))}
-                  {productDiff.newEdgingFromOdoo.map(({ product, maxcutName }) => (
-                    <tr key={product.id} className="border-b border-[#ebebeb] hover:bg-[#e5f1fb]">
-                      <td className="px-2 py-1">{maxcutName}</td>
-                      <td className="px-2 py-1">Edging Roll</td>
-                      <td className="px-2 py-1">{product.default_code || '—'}</td>
-                    </tr>
-                  ))}
-                  {!productsToImport && (
+                  {!newBoards.length && (
                     <tr>
                       <td colSpan={3} className="px-2 py-6 text-center text-[#555]">
-                    {productsLoaded ? 'No new boards or edging rolls to import.' : !savedCfg.apiKey || !savedCfg.serverUrl
-                      ? 'Save an Odoo connection before scanning products.' : 'Scan Odoo Products to preview the import.'}
+                    {productsLoaded ? 'No new boards to import.' : !savedCfg.apiKey || !savedCfg.serverUrl
+                      ? 'Save an Odoo connection before scanning products.' : 'Scan Odoo Boards to preview the import.'}
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
             </div>
+          </section>
+        )}
+        {activeTab === 'customers' && (
+          <section className="mc-odoo-panel" aria-label="Customer import">
+            <div className="mc-odoo-panel-heading flex flex-wrap items-center justify-between gap-2">
+              <span>Customers from Odoo</span>
+              <div className="flex gap-2">
+                <button type="button" disabled={busy || !savedCfg.serverUrl || !savedCfg.apiKey}
+                  onClick={() => void handleScanCustomers()} className="mc-odoo-button">Scan Odoo Customers</button>
+                <button type="button" disabled={busy || !newCustomers.length} onClick={handleImportCustomers}
+                  className="mc-odoo-button mc-odoo-button-primary">Import Customers ({newCustomers.length})</button>
+              </div>
+            </div>
+            <p className="m-2 text-[#444]">{odooCustomers ? `${newCustomers.length} new customers to import.` : 'Scan the saved Odoo connection to preview customers.'}</p>
+            {newCustomers.length > 0 && <ul className="m-2 max-h-[265px] overflow-auto border bg-white">
+              {newCustomers.slice(0, 50).map(customer => <li key={customer.id} className="border-b px-2 py-1">{customer.name}</li>)}
+              {newCustomers.length > 50 && <li className="px-2 py-1">+ {newCustomers.length - 50} more</li>}
+            </ul>}
           </section>
         )}
       </div>

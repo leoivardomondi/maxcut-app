@@ -1,7 +1,7 @@
 import { calculateEdgingTotals, computePanelDimensions } from './panelMath';
 import { layoutEdges } from './layoutEdging';
 import { normalizeSheetTurns } from './optimizationMethod';
-import { boardPatternKey, boardPatternPrices, hasBoardPatternSolver, MIN_PATTERN_SEARCH_PARTS, repeatBoardPatterns, selectBoardPatterns, type BoardPattern } from './boardPatternSelection';
+import { boardPatternKey, boardPatternPrices, hasBoardPatternSolver, MIN_PATTERN_SEARCH_PARTS, repeatBoardPatterns, selectBoardPatterns, selectStripItems, type BoardPattern } from './boardPatternSelection';
 import {
   CutLine,
   EdgingMaterial,
@@ -56,6 +56,7 @@ interface PartRequest {
   canRotate: boolean;
   orientations: { w: number; h: number; rotated: boolean }[];
   compositeParts?: CompositeSubPart[];
+  geomId?: number;
 }
 
 interface FreeNode {
@@ -174,6 +175,18 @@ function buildPartGroupingKey(p: PlacedPart, lg?: LayoutGroupingOptions): string
     segs.push(`h:${p.holes?.enabled ? 1 : 0}:${p.holesList?.length || 0}`);
   }
   return segs.join(';');
+}
+
+function computeSheetSignature(
+  sheetLength: number,
+  sheetWidth: number,
+  placedParts: PlacedPart[],
+  layoutGrouping?: LayoutGroupingOptions
+): string {
+  return [
+    `${sheetLength.toFixed(3)}x${sheetWidth.toFixed(3)}`,
+    ...placedParts.map((p) => buildPartGroupingKey(p, layoutGrouping)).sort(),
+  ].join('|');
 }
 
 function cuttingSizeKey(part: Pick<PlacedPart, 'cutLength' | 'cutWidth'>): string {
@@ -308,7 +321,8 @@ function packMaterialSingleStrategy(
   splitRule: 'max_area' | 'min_area' | 'shorter_leftover' | 'longer_leftover' = 'max_area',
   placementRule: PlacementRule = 'legacy',
   sheetLimit = Infinity,
-  offcutStrategy?: 'strips' | 'mixed'
+  offcutStrategy?: 'strips' | 'mixed',
+  skipSignature = false
 ): OptimizedSheet[] {
   const sheetLength = sheetDimsOverride?.length ?? material.length;
   const sheetWidth = sheetDimsOverride?.width ?? material.width;
@@ -317,6 +331,23 @@ function packMaterialSingleStrategy(
   const usableW = sheetLength - material.trimLeft - material.trimRight;
   const usableH = sheetWidth - material.trimTop - material.trimBottom;
   const kerf = Math.max(0, material.kerf);
+
+  const isOrderedRule =
+    placementRule === 'ordered' ||
+    placementRule === 'ordered_short_side' ||
+    placementRule === 'ordered_long_side';
+  const isShortSideRule = placementRule === 'short_side' || placementRule === 'ordered_short_side';
+  const isLongSideRule = placementRule === 'ordered_long_side';
+  const isAreaFitRule = placementRule === 'area_fit';
+  const isLegacyScoreRule = !isShortSideRule && !isLongSideRule && !isAreaFitRule;
+
+  let maxGeomId = -1;
+  for (let i = 0; i < partsInput.length; i++) {
+    const gid = partsInput[i].geomId;
+    if (gid !== undefined && gid > maxGeomId) maxGeomId = gid;
+  }
+  const seenGeomStamp = maxGeomId >= 0 ? new Int32Array((maxGeomId + 1) * 2) : null;
+  let scanStamp = 0;
 
   const remaining = [...partsInput];
   const rawSheets: OptimizedSheet[] = [];
@@ -422,33 +453,53 @@ function packMaterialSingleStrategy(
       let bestPartIdx = -1;
       let bestOrientation: { w: number; h: number; rotated: boolean } | null = null;
       let bestScore = -Infinity;
+      const currentStamp = seenGeomStamp ? ++scanStamp : 0;
 
       for (let i = 0; i < remaining.length; i++) {
         const candidate = remaining[i];
-        for (const ori of candidate.orientations) {
+        const isSamePanel = isLegacyScoreRule && candidate.panelId === lastPlacedPanelId;
+        if (seenGeomStamp && candidate.geomId !== undefined) {
+          const slot = (candidate.geomId << 1) | (isSamePanel ? 1 : 0);
+          if (seenGeomStamp[slot] === currentStamp) continue;
+          seenGeomStamp[slot] = currentStamp;
+        }
+        const oris = candidate.orientations;
+        for (let oi = 0; oi < oris.length; oi++) {
+          const ori = oris[oi];
           if (ori.w <= rect.w + EPS && ori.h <= rect.h + EPS) {
-            const exactHeightMatch = Math.abs(ori.h - rect.h) < EPS ? 5000 : 0;
-            const exactWidthMatch = Math.abs(ori.w - rect.w) < EPS ? 5000 : 0;
-            const areaScore = ori.w * ori.h;
-            let modeBonus = 0;
-            if (wastagePlacement === 'group_bottom') {
-              // Favor wide parts that pack tightly along top strips so bottom remnant stays full-width
-              modeBonus = ori.w * 25 - ori.h * 2;
-            } else if (rect.preferredSplit === 'horizontal') {
-              modeBonus = ori.h * 20 + ori.w * 5;
-            } else if (rect.preferredSplit === 'vertical') {
-              modeBonus = ori.w * 20 + ori.h * 5;
+            let score: number;
+            if (isShortSideRule) {
+              const remainingWidth = rect.w - ori.w;
+              const remainingHeight = rect.h - ori.h;
+              score =
+                -Math.min(remainingWidth, remainingHeight) -
+                Math.max(remainingWidth, remainingHeight) * 0.001;
+            } else if (isLongSideRule) {
+              const remainingWidth = rect.w - ori.w;
+              const remainingHeight = rect.h - ori.h;
+              score =
+                -Math.max(remainingWidth, remainingHeight) -
+                Math.min(remainingWidth, remainingHeight) * 0.001;
+            } else if (isAreaFitRule) {
+              const remainingWidth = rect.w - ori.w;
+              const remainingHeight = rect.h - ori.h;
+              score = ori.w * ori.h - Math.min(remainingWidth, remainingHeight) * 0.001;
+            } else {
+              const exactHeightMatch = Math.abs(ori.h - rect.h) < EPS ? 5000 : 0;
+              const exactWidthMatch = Math.abs(ori.w - rect.w) < EPS ? 5000 : 0;
+              const areaScore = ori.w * ori.h;
+              let modeBonus = 0;
+              if (wastagePlacement === 'group_bottom') {
+                // Favor wide parts that pack tightly along top strips so bottom remnant stays full-width
+                modeBonus = ori.w * 25 - ori.h * 2;
+              } else if (rect.preferredSplit === 'horizontal') {
+                modeBonus = ori.h * 20 + ori.w * 5;
+              } else if (rect.preferredSplit === 'vertical') {
+                modeBonus = ori.w * 20 + ori.h * 5;
+              }
+              const samePanelBonus = isSamePanel ? 150 : 0;
+              score = exactHeightMatch + exactWidthMatch + areaScore + modeBonus + samePanelBonus;
             }
-            const samePanelBonus = candidate.panelId === lastPlacedPanelId ? 150 : 0;
-            const remainingWidth = rect.w - ori.w;
-            const remainingHeight = rect.h - ori.h;
-            const score = placementRule === 'short_side' || placementRule === 'ordered_short_side'
-              ? -Math.min(remainingWidth, remainingHeight) - Math.max(remainingWidth, remainingHeight) * 0.001
-              : placementRule === 'ordered_long_side'
-                ? -Math.max(remainingWidth, remainingHeight) - Math.min(remainingWidth, remainingHeight) * 0.001
-              : placementRule === 'area_fit'
-                ? areaScore - Math.min(remainingWidth, remainingHeight) * 0.001
-                : exactHeightMatch + exactWidthMatch + areaScore + modeBonus + samePanelBonus;
             if (score > bestScore) {
               bestScore = score;
               bestPartIdx = i;
@@ -458,7 +509,7 @@ function packMaterialSingleStrategy(
         }
         // Ordered passes must actually follow their input priority. Merely shuffling
         // the list before scanning for the same maximum score only changes ties.
-        if (placementRule.startsWith('ordered') && bestPartIdx !== -1) break;
+        if (isOrderedRule && bestPartIdx !== -1) break;
       }
 
       if (bestPartIdx === -1 || !bestOrientation) {
@@ -743,10 +794,9 @@ function packMaterialSingleStrategy(
       totalSheetAreaSqIn > 0 ? (usedAreaSqIn / totalSheetAreaSqIn) * 100 : 0;
     const wastePercent = Math.max(0, 100 - yieldPercent);
 
-    const signature = [
-      `${sheetLength.toFixed(3)}x${sheetWidth.toFixed(3)}`,
-      ...placedParts.map((p) => buildPartGroupingKey(p, layoutGrouping)).sort(),
-    ].join('|');
+    const signature = skipSignature
+      ? ''
+      : computeSheetSignature(sheetLength, sheetWidth, placedParts, layoutGrouping);
 
     rawSheets.push({
       id: `${material.id}-sheet-${sheetCounter++}`,
@@ -1427,10 +1477,17 @@ function optimizeForMaterial(
   const patternTypes = new Map<string, string>();
   const requestsByType = new Map<string, PartRequest[]>();
   const typesByGeometry = new Map<string, string>();
+  const geomIdsByGeometry = new Map<string, number>();
   const boardPatterns = new Map<string, BoardPattern<OptimizedSheet>>();
-  if (usePatternSearch) {
-    for (const request of processedRequests) {
-      const geometry = JSON.stringify(request.orientations);
+  for (const request of processedRequests) {
+    const geometry = request.orientations.map(o => `${o.w},${o.h},${o.rotated ? 1 : 0}`).join(';');
+    let gid = geomIdsByGeometry.get(geometry);
+    if (gid === undefined) {
+      gid = geomIdsByGeometry.size;
+      geomIdsByGeometry.set(geometry, gid);
+    }
+    request.geomId = gid;
+    if (usePatternSearch) {
       const type = typesByGeometry.get(geometry) ?? `part${typesByGeometry.size}`;
       typesByGeometry.set(geometry, type);
       patternTypes.set(request.instanceId, type);
@@ -1474,7 +1531,10 @@ function optimizeForMaterial(
           layoutGrouping,
           undefined,
           sr,
-          placementRule
+          placementRule,
+          Infinity,
+          undefined,
+          true
         );
 
         const placedCount = candidateSheets.reduce((sum, sheet) => sum + sheet.parts.length, 0);
@@ -1483,6 +1543,7 @@ function optimizeForMaterial(
         rememberPatterns(candidateSheets);
 
         const numSheets = candidateSheets.length;
+        if (bestSheets && numSheets > bestSheets.length) continue;
         const lastSheet = candidateSheets[candidateSheets.length - 1];
         const largestOffcutArea = lastSheet
           ? lastSheet.offcuts.reduce((max, o) => Math.max(max, o.width * o.height), 0)
@@ -1512,9 +1573,18 @@ function optimizeForMaterial(
           bottomOffcutBonus +
           totalCutLengthIn * 0.5 +
           totalCuts;
-        const layoutCount = new Set(candidateSheets.map(sheet => sheet.signature)).size;
+        const ensureSignatures = (sheets: OptimizedSheet[]) => {
+          for (const s of sheets) {
+            if (!s.signature) {
+              s.signature = computeSheetSignature(s.sheetLength, s.sheetWidth, s.parts, layoutGrouping);
+            }
+          }
+        };
         const fillPreference = mode === 'normal' && bestSheets && numSheets === bestSheets.length
           ? compareNormalPlans(candidateSheets, bestSheets) : 0;
+        if (bestSheets && numSheets === bestSheets.length && fillPreference < 0) continue;
+        ensureSignatures(candidateSheets);
+        const layoutCount = new Set(candidateSheets.map(sheet => sheet.signature)).size;
         if (!bestSheets || numSheets < bestSheets.length ||
             (numSheets === bestSheets.length && (fillPreference > 0 || (fillPreference === 0 &&
               (layoutCount < bestLayoutCount || (layoutCount === bestLayoutCount && metric < bestMetric)))))) {
@@ -1542,7 +1612,7 @@ function optimizeForMaterial(
           : ['max_area'] as const) {
           for (const placementRule of ['legacy', 'ordered', 'ordered_short_side', 'ordered_long_side', 'short_side', 'area_fit'] as const) {
             const sheet = packMaterialSingleStrategy(list, material, subMode, minReusableOffcutDim,
-              wastagePlacement, maxStages, layoutGrouping, undefined, splitRule, placementRule, 1)[0];
+              wastagePlacement, maxStages, layoutGrouping, undefined, splitRule, placementRule, 1, undefined, true)[0];
             if (sheet && (!bestSheet || sheet.usedAreaSqIn > bestSheet.usedAreaSqIn + EPS)) {
               bestSheet = sheet;
             }
@@ -1551,7 +1621,11 @@ function optimizeForMaterial(
       }
     }
     if (!bestSheet) break;
-    mixedSheets.push({ ...bestSheet, id: `${material.id}-sheet-${mixedSheets.length + 1}` });
+    mixedSheets.push({
+      ...bestSheet,
+      id: `${material.id}-sheet-${mixedSheets.length + 1}`,
+      signature: computeSheetSignature(bestSheet.sheetLength, bestSheet.sheetWidth, bestSheet.parts, layoutGrouping),
+    });
     const ids = new Set(bestSheet.parts.map(p => p.instanceId));
     pending = pending.filter(req => req.compositeParts
       ? !req.compositeParts.every(part => ids.has(part.req.instanceId)) : !ids.has(req.instanceId));
@@ -1586,7 +1660,7 @@ function optimizeForMaterial(
           for (const split of ['max_area', 'shorter_leftover', 'min_area', 'longer_leftover'] as const) {
             for (const rule of ['ordered', 'ordered_short_side', 'ordered_long_side', 'short_side', 'area_fit'] as const) {
               const candidate = packMaterialSingleStrategy(list, material, mode, minReusableOffcutDim,
-                wastagePlacement, maxStages, layoutGrouping, undefined, split, rule, 1)[0];
+                wastagePlacement, maxStages, layoutGrouping, undefined, split, rule, 1, undefined, true)[0];
               if (!candidate || candidate.parts.length <= retained.length) continue;
               const placed = new Set(candidate.parts.map(p => p.instanceId));
               if (![...retainedIds].every(id => placed.has(id))) continue;
@@ -1595,7 +1669,11 @@ function optimizeForMaterial(
           }
         }
         if (best) {
-          replacements.set(recipient, { ...best, id: recipient.id });
+          replacements.set(recipient, {
+            ...best,
+            id: recipient.id,
+            signature: computeSheetSignature(best.sheetLength, best.sheetWidth, best.parts, layoutGrouping),
+          });
           const placed = new Set(best.parts.map(p => p.instanceId));
           remaining = remaining.filter(r => !placed.has(r.instanceId));
         }
@@ -1617,13 +1695,16 @@ function optimizeForMaterial(
         return { request, score: weight * shape };
       }).sort((a, b) => b.score - a.score).map(entry => entry.request);
       const candidate = packMaterialSingleStrategy(ordered, material, candidateModes[pass % candidateModes.length],
-        minReusableOffcutDim, wastagePlacement, maxStages, layoutGrouping, undefined, splits[pass % splits.length], 'ordered');
+        minReusableOffcutDim, wastagePlacement, maxStages, layoutGrouping, undefined, splits[pass % splits.length], 'ordered', Infinity, undefined, true);
       rememberPatterns(candidate);
     }
     if (chosen.length >= 8) {
       const stockArea = material.length * material.width;
       const maxLength = material.length - material.trimLeft - material.trimRight;
       const maxWidth = material.width - material.trimTop - material.trimBottom;
+      const dpScale = 25.4;
+      const dpCapacity = Math.floor((maxLength + material.kerf) * dpScale + EPS);
+      const dpScore = new Float64Array(dpCapacity + 1);
       for (let round = 0; round < 4; round++) {
         const prices = boardPatternPrices(boardPatterns.values(), demand);
         if (!prices.size) break;
@@ -1633,43 +1714,48 @@ function optimizeForMaterial(
           for (const anchor of anchors) {
             const room = maxWidth - anchor.orientations[0].h - material.kerf;
             if (room <= EPS) continue;
+            const remainder = processedRequests.filter(r => r !== anchor);
+            const widths = [...new Set(remainder.map(r => r.orientations[0].h)
+              .filter(width => width <= room + EPS && width >= room * 0.55))];
+            const eligibleByWidth = widths.map(width => {
+              const items: { req: PartRequest; size: number; areaRatio: number; type: string }[] = [];
+              const typeCounts = new Map<string, number>();
+              for (let ri = 0; ri < remainder.length; ri++) {
+                const request = remainder[ri];
+                const shape = request.orientations[0];
+                if (shape.h > width + EPS || shape.h < width * 0.7) continue;
+                const size = Math.ceil((shape.w + material.kerf) * dpScale - EPS);
+                if (size <= 0 || size > dpCapacity) continue;
+                const type = patternTypes.get(request.instanceId)!;
+                const maxCopies = Math.floor(dpCapacity / size);
+                const seen = typeCounts.get(type) ?? 0;
+                if (seen >= maxCopies) continue;
+                typeCounts.set(type, seen + 1);
+                items.push({
+                  req: request,
+                  size,
+                  areaRatio: (shape.w * shape.h) / stockArea,
+                  type,
+                });
+              }
+              return items;
+            });
             for (let pass = 0; pass < 9; pass++) {
-              const remainder = processedRequests.filter(r => r !== anchor);
               const density = new Map([...prices].map(([type, price]) => [type, price * (0.6 + rng() * 0.8)]));
-              const widths = [...new Set(remainder.map(r => r.orientations[0].h)
-                .filter(width => width <= room + EPS && width >= room * 0.55))];
-              for (const width of widths) {
+              const priceWeight = 1 - pass / 18;
+              const areaWeight = pass / 18;
+              for (let wi = 0; wi < widths.length; wi++) {
+                const eligible = eligibleByWidth[wi];
+                if (!eligible.length) continue;
                 // Bounded one-dimensional selection inside the strip beside the anchor.
-                const scale = 25.4;
-                const capacity = Math.floor((maxLength + material.kerf) * scale + EPS);
-                const combinations: ({ last: PartRequest; previous?: typeof combinations[number]; score: number } | undefined)[] =
-                  Array(capacity + 1);
-                for (const request of remainder) {
-                  const shape = request.orientations[0];
-                  if (shape.h > width + EPS || shape.h < width * 0.7) continue;
-                  const size = Math.ceil((shape.w + material.kerf) * scale - EPS);
-                  const value = (1 - pass / 18) * density.get(patternTypes.get(request.instanceId)!)! +
-                    pass / 18 * (shape.w * shape.h / stockArea);
-                  for (let length = capacity; length >= size; length--) {
-                    const previous = combinations[length - size];
-                    if (!previous && length !== size) continue;
-                    const score = value + (previous?.score ?? 0);
-                    if (score > (combinations[length]?.score ?? 0)) combinations[length] = { last: request, previous, score };
-                  }
-                }
-                let best: typeof combinations[number];
-                for (const option of combinations) if (option && (!best || option.score > best.score)) best = option;
-                const strip: PartRequest[] = [];
-                while (best) {
-                  strip.push(best.last);
-                  best = best.previous;
-                }
+                const strip = selectStripItems(eligible, dpScore,
+                  item => priceWeight * density.get(item.type)! + areaWeight * item.areaRatio).map(item => item.req);
                 if (!strip.length) continue;
                 strip.sort((a, b) => b.orientations[0].h - a.orientations[0].h);
                 const selected = new Set(strip);
                 const order = [anchor, ...strip, ...remainder.filter(r => !selected.has(r)).sort(sorters[0])];
                 rememberPatterns(packMaterialSingleStrategy(order, material, 'length_first', minReusableOffcutDim,
-                  wastagePlacement, maxStages, layoutGrouping, undefined, 'max_area', 'ordered', 1));
+                  wastagePlacement, maxStages, layoutGrouping, undefined, 'max_area', 'ordered', 1, undefined, true));
               }
             }
           }
@@ -1693,7 +1779,7 @@ function optimizeForMaterial(
             }) : ordered;
             const boards = packMaterialSingleStrategy(sample, material, subMode, minReusableOffcutDim,
               wastagePlacement, maxStages, layoutGrouping, undefined, splits[pass % splits.length], 'ordered',
-              pass % 3 === 0 ? 2 : 5);
+              pass % 3 === 0 ? 2 : 5, undefined, true);
             rememberPatterns(boards);
           }
         }
@@ -1715,7 +1801,7 @@ function optimizeForMaterial(
               isReusable: width >= minReusableOffcutDim && height >= minReusableOffcutDim });
             return [];
           }
-          const { orientations, canRotate, compositeParts, rotationMode, materialId, ...fields } = request;
+          const { orientations, canRotate, compositeParts, rotationMode, materialId, geomId: _geomId, ...fields } = request;
           return { ...fields, x: placement.x, y: placement.y, width: placement.width,
             height: placement.height, rotated: placement.rotated };
         });
@@ -1744,7 +1830,7 @@ function optimizeForMaterial(
         for (const sorter of sorters.slice(0, 3)) {
           for (const subMode of candidateModes) {
             const [board] = packMaterialSingleStrategy([...requests].sort(sorter), material, subMode,
-              minReusableOffcutDim, wastagePlacement, maxStages, layoutGrouping, undefined, 'max_area', 'ordered', 1);
+              minReusableOffcutDim, wastagePlacement, maxStages, layoutGrouping, undefined, 'max_area', 'ordered', 1, undefined, true);
             if (board?.parts.length === requests.length) return rememberPattern(board);
           }
         }

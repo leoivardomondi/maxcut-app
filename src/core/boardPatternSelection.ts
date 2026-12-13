@@ -14,7 +14,50 @@ export interface BoardPattern<T> {
 }
 
 export function boardPatternKey(counts: ReadonlyMap<string, number>): string {
-  return JSON.stringify([...counts].sort(([a], [b]) => a.localeCompare(b)));
+  const entries = [...counts];
+  entries.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  let out = '';
+  for (let i = 0; i < entries.length; i++) {
+    if (i > 0) out += ',';
+    out += entries[i][0] + ':' + entries[i][1];
+  }
+  return out;
+}
+
+export function selectStripItems<T extends { size: number }>(
+  items: readonly T[], scores: Float64Array, valueOf: (item: T) => number,
+): T[] {
+  const capacity = scores.length - 1;
+  const wordsPerItem = Math.ceil(scores.length / 32);
+  const decisions = new Uint32Array(items.length * wordsPerItem);
+  scores.fill(-1);
+  scores[0] = 0;
+  let maxReach = 0;
+  for (const [index, item] of items.entries()) {
+    const value = valueOf(item);
+    maxReach = Math.min(capacity, maxReach + item.size);
+    const row = index * wordsPerItem;
+    for (let length = maxReach; length >= item.size; length--) {
+      const previous = scores[length - item.size];
+      if (previous < 0 || previous + value <= scores[length]) continue;
+      scores[length] = previous + value;
+      decisions[row + (length >>> 5)] |= 1 << (length & 31);
+    }
+  }
+
+  let length = 0;
+  for (let candidate = 1; candidate <= maxReach; candidate++) {
+    if (scores[candidate] > scores[length]) length = candidate;
+  }
+  const selected: T[] = [];
+  // Walk earlier item rows, since a later item can overwrite a shorter score.
+  for (let index = items.length - 1; index >= 0 && length > 0; index--) {
+    const word = decisions[index * wordsPerItem + (length >>> 5)];
+    if (!(word & (1 << (length & 31)))) continue;
+    selected.push(items[index]);
+    length -= items[index].size;
+  }
+  return selected;
 }
 
 // Prices from the relaxed cutting-stock problem guide the next patterns

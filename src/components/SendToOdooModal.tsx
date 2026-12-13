@@ -16,12 +16,12 @@ import { auditOdooQuantities, QuantityAuditResult, QuantityRequirement } from '.
 import {
   createOdooQuotation,
   fetchOdooProducts,
-  fetchOdooQuotationTemplates,
+  fetchDefaultOdooQuotationTemplate,
   OdooOrderLinePayload,
   OdooQuotationCustomer,
   OdooQuotationTemplate,
   OdooSaleOrderRecord,
-  pushOdooOrderLines,
+  postOdooJobSummary,
   searchOdooQuotationCustomers,
   searchOdooSaleOrders,
 } from '../core/odooClient';
@@ -77,25 +77,28 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     isOptimizing,
   } = useProjectStore();
 
-  const cfg = {
-    ...DEFAULT_ODOO_ADDON_SETTINGS,
-    ...(settings.odooAddon || {}),
-  };
+  const cfg = useMemo(() => ({ ...DEFAULT_ODOO_ADDON_SETTINGS, ...settings.odooAddon }), [settings.odooAddon]);
+  const linkedOrder = jobDetails.odooLink;
+  const configured = Boolean(cfg.enabled && cfg.serverUrl && cfg.apiKey);
+  const jobCustomer = jobDetails.customerName?.trim() || jobDetails.contactPerson?.trim() || '';
 
   const [orderSearch, setOrderSearch] = useState('');
   const [orders, setOrders] = useState<OdooSaleOrderRecord[]>([]);
   const [odooProducts, setOdooProducts] = useState<OdooProductLite[]>([]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
-  const [replaceSyncedLines, setReplaceSyncedLines] = useState(true);
+  const [searchingOrders, setSearchingOrders] = useState(false);
+  const orderRequest = useRef(0);
+  const writeInFlight = useRef(false);
+  const [loadingProducts, setLoadingProducts] = useState(false);
+  const [catalogError, setCatalogError] = useState<string>();
   const [selectedPartnerId, setSelectedPartnerId] = useState<string>('');
   const [customerSearch, setCustomerSearch] = useState('');
   const [customerResults, setCustomerResults] = useState<OdooQuotationCustomer[] | null>(null);
   const [customerError, setCustomerError] = useState<string>();
   const [searchingCustomers, setSearchingCustomers] = useState(false);
   const customerRequest = useRef(0);
-  const [templates, setTemplates] = useState<OdooQuotationTemplate[]>([]);
-  const [selectedTemplateId, setSelectedTemplateId] = useState('');
+  const [defaultTemplate, setDefaultTemplate] = useState<OdooQuotationTemplate | null>(null);
   const [templateError, setTemplateError] = useState<string>();
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [deselectedKeys, setDeselectedKeys] = useState<Record<string, boolean>>({});
@@ -161,66 +164,64 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
   }, [costing.materialUtilization, materials, edgingMaterials, optimizationResult.edgingTotalsByMaterial]);
 
   useEffect(() => {
-    setCustomerSearch('');
+    setCustomerSearch(jobCustomer);
     setCustomerResults(null);
     setCustomerError(undefined);
     setSelectedPartnerId('');
     setSearchingCustomers(false);
     return () => { customerRequest.current++; };
-  }, [isOpen, cfg.serverUrl, cfg.apiKey, cfg.database, cfg.apiMode, cfg.username]);
+  }, [isOpen, jobCustomer, cfg.serverUrl, cfg.apiKey, cfg.database, cfg.apiMode, cfg.username]);
 
   useEffect(() => {
-    setTemplates([]);
-    setSelectedTemplateId('');
+    setDefaultTemplate(null);
+    setOdooProducts([]);
     setTemplateError(undefined);
-    if (!isOpen || !cfg.serverUrl || !cfg.apiKey) {
-      setLoadingTemplates(false);
-      return;
-    }
+    setCatalogError(undefined);
+    const load = isOpen && configured && !linkedOrder;
+    setLoadingTemplates(Boolean(load));
+    setLoadingProducts(Boolean(load));
+    if (!load) return;
     let active = true;
-    setLoadingTemplates(true);
-    void fetchOdooQuotationTemplates(cfg).then((rows) => {
-      if (!active) return;
-      setTemplates(rows);
-      if (rows.length === 1) setSelectedTemplateId(String(rows[0].id));
-    }).catch((error) => {
+    void fetchDefaultOdooQuotationTemplate(cfg).then(template => {
+      if (active) setDefaultTemplate(template);
+    }).catch(error => {
       if (active) setTemplateError(error instanceof Error ? error.message : String(error));
     }).finally(() => {
       if (active) setLoadingTemplates(false);
     });
+    void fetchOdooProducts(cfg).then(products => {
+      if (active) setOdooProducts(products);
+    }).catch(error => {
+      if (active) setCatalogError(error instanceof Error ? error.message : String(error));
+    }).finally(() => {
+      if (active) setLoadingProducts(false);
+    });
     return () => { active = false; };
-  }, [isOpen, cfg.serverUrl, cfg.apiKey, cfg.database, cfg.apiMode, cfg.username]);
+  }, [isOpen, configured, cfg, linkedOrder]);
 
   useEffect(() => {
     if (!isOpen) return;
     setStatus(null);
+    setOrderSearch('');
     setQuantityAudit(null);
-    if (!cfg.serverUrl || !cfg.apiKey) return;
-    let active = true;
-    (async () => {
-      setBusy(true);
-      try {
-        const [prods, soList] = await Promise.all([
-          fetchOdooProducts(cfg),
-          searchOdooSaleOrders(cfg, jobDetails.odooLink?.orderName || jobDetails.customerName || ''),
-        ]);
-        if (!active) return;
-        setOdooProducts(prods);
-        setOrders(soList);
-      } catch (err) {
-        if (!active) return;
-        setStatus({
-          ok: false,
-          text: err instanceof Error ? err.message : String(err),
-        });
-      } finally {
-        if (active) setBusy(false);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [isOpen]);
+    setDeselectedKeys({});
+  }, [isOpen, cfg]);
+
+  useEffect(() => {
+    setOrders([]);
+    setSearchingOrders(false);
+    if (!isOpen || !configured || !jobCustomer) return;
+    const requestId = ++orderRequest.current;
+    setSearchingOrders(true);
+    void searchOdooSaleOrders(cfg, jobCustomer, 'customer').then(rows => {
+      if (orderRequest.current === requestId) setOrders(rows);
+    }).catch(error => {
+      if (orderRequest.current === requestId) setStatus({ ok: false, text: error instanceof Error ? error.message : String(error) });
+    }).finally(() => {
+      if (orderRequest.current === requestId) setSearchingOrders(false);
+    });
+    return () => { orderRequest.current++; };
+  }, [isOpen, configured, cfg, jobCustomer]);
 
   // Build preview order lines from MaxCut Job Summary following exact Odoo mapping spec
   const previewLines = useMemo<PreviewLine[]>(() => {
@@ -339,16 +340,18 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
 
   if (!isOpen) return null;
 
-  const linkedOrder = jobDetails.odooLink;
   const auditKey = JSON.stringify([cfg.serverUrl, cfg.database, linkedOrder?.orderId, linkedOrder?.orderName, quantityRequirements]);
   const audit = !isOptimizationStale && !isOptimizing && quantityAudit?.key === auditKey ? quantityAudit : null;
   const canCheckQuantities = Boolean(linkedOrder && cfg.enabled && cfg.serverUrl && cfg.apiKey &&
     quantityRequirements.length && !isOptimizationStale && !isOptimizing && !optimizationResult.unplacedParts.length);
-  const isConfirmedOrder = Boolean(
-    linkedOrder?.orderState &&
-      linkedOrder.orderState !== 'draft' &&
-      linkedOrder.orderState !== 'sent'
-  );
+  const currentOrder = orders.find(order => order.id === linkedOrder?.orderId && order.name === linkedOrder.orderName);
+  const blockedOrder = Boolean(currentOrder && (currentOrder.locked === true || currentOrder.state === 'cancel'));
+  const ready = !isOptimizing && (!panels.length || (!isOptimizationStale && !optimizationResult.unplacedParts.length));
+  const chosen = previewLines.filter(line => line.selected);
+  const canCreate = !linkedOrder && configured && ready && !loadingProducts && !catalogError && chosen.length > 0 &&
+    chosen.every(line => line.matchedProduct && line.qty > 0);
+  const canSendSummary = Boolean(linkedOrder && configured && ready && !blockedOrder &&
+    (previewLines.length || costing.totalEnabledPanelCount));
 
   const handleCheckQuantities = async () => {
     if (!canCheckQuantities || !linkedOrder || checkingQuantities || busy) return;
@@ -365,7 +368,6 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
   };
 
   const applyOrderLink = (so: OdooSaleOrderRecord) => {
-    if (busy) return;
     const partnerName = Array.isArray(so.partner_id) ? so.partner_id[1] : jobDetails.customerName;
     const partnerId = Array.isArray(so.partner_id) ? so.partner_id[0] : undefined;
     const createdAt = jobDetails.createdAt || new Date().toISOString();
@@ -385,8 +387,8 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
         orderState: so.state,
         partnerId,
         partnerName,
-        syncedLineIds:
-          prev.odooLink?.orderId === so.id ? prev.odooLink.syncedLineIds : undefined,
+        syncedLineIds: prev.odooLink?.orderId === so.id ? prev.odooLink.syncedLineIds : undefined,
+        lastSyncedAt: prev.odooLink?.orderId === so.id ? prev.odooLink.lastSyncedAt : undefined,
         templateName: so.templateName || (prev.odooLink?.orderId === so.id ? prev.odooLink.templateName : undefined),
       },
     }));
@@ -409,48 +411,52 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
   };
 
   const handleSearchOrders = async () => {
-    setBusy(true);
+    if (!configured || busy || !orderSearch.trim()) return;
+    const requestId = ++orderRequest.current;
+    setSearchingOrders(true);
     setStatus(null);
     try {
-      const res = await searchOdooSaleOrders(cfg, orderSearch);
-      setOrders(res);
-    } catch (err) {
-      setStatus({ ok: false, text: err instanceof Error ? err.message : String(err) });
+      const results = await searchOdooSaleOrders(cfg, orderSearch, 'number');
+      if (orderRequest.current === requestId) setOrders(results);
+    } catch (error) {
+      if (orderRequest.current === requestId) setStatus({ ok: false, text: error instanceof Error ? error.message : String(error) });
     } finally {
-      setBusy(false);
+      if (orderRequest.current === requestId) setSearchingOrders(false);
     }
   };
 
   const handleCreateDraftQuotation = async () => {
     const customer = customerResults?.find(({ id }) => String(id) === selectedPartnerId);
-    if (!customer) {
-      setStatus({ ok: false, text: 'Search and select an Odoo customer to create a draft quotation.' });
-      return;
-    }
-    const template = templates.find(({ id }) => String(id) === selectedTemplateId);
-    if (!template) {
-      setStatus({ ok: false, text: 'Select the Odoo quotation template to use.' });
-      return;
-    }
+    if (!canCreate || !customer || !defaultTemplate || writeInFlight.current) return;
+    const lines: OdooOrderLinePayload[] = chosen.map(line => ({
+      product_id: line.matchedProduct!.id,
+      name: line.matchedProduct!.name,
+      product_uom_qty: line.qty,
+      price_unit: line.unitPrice,
+    }));
+    writeInFlight.current = true;
     setBusy(true);
     setStatus(null);
     try {
       const so = await createOdooQuotation(cfg, {
         partnerId: customer.id,
-        template,
+        template: defaultTemplate,
         clientOrderRef: jobDetails.jobCode || jobDetails.jobName || undefined,
+        lines,
       });
-      setOrders((prev) => [so, ...prev]);
+      setOrders(previous => [so, ...previous]);
       applyOrderLink(so);
-    } catch (err) {
-      setStatus({ ok: false, text: err instanceof Error ? err.message : String(err) });
+      setStatus({ ok: true, text: `Created draft ${so.name} with ${lines.length} MaxCut line(s) and linked it to this job.` });
+    } catch (error) {
+      setStatus({ ok: false, text: error instanceof Error ? error.message : String(error) });
     } finally {
+      writeInFlight.current = false;
       setBusy(false);
     }
   };
 
   const handleSearchCustomers = async () => {
-    if (searchingCustomers || busy || !cfg.serverUrl || !cfg.apiKey || customerSearch.trim().length < 2) return;
+    if (searchingCustomers || busy || !configured || customerSearch.trim().length < 2) return;
     const requestId = ++customerRequest.current;
     setSearchingCustomers(true);
     setSelectedPartnerId('');
@@ -468,69 +474,30 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     }
   };
 
-  const handleSendLines = async () => {
-    if (!linkedOrder) {
-      setStatus({ ok: false, text: 'Link or create an Odoo Quotation / Sales Order first.' });
-      return;
-    }
-    const chosen = previewLines.filter((l) => l.selected);
-    if (chosen.length === 0) {
-      setStatus({ ok: false, text: 'Select at least one order line to send to Odoo.' });
-      return;
-    }
-    if (chosen.some((line) => !line.matchedProduct)) {
-      setStatus({ ok: false, text: 'Match products in Odoo or deselect unmatched lines before sending.' });
-      return;
-    }
+  const handleSendSummary = async () => {
+    if (!canSendSummary || !linkedOrder || writeInFlight.current) return;
+    const summary = [
+      `Job: ${jobDetails.jobCode || jobDetails.jobName || 'MaxCut job'}`,
+      ...(jobDetails.jobReference ? [`Job reference: ${jobDetails.jobReference}`] : []),
+      `Panels: ${costing.totalEnabledPanelCount} · Sheets: ${optimizationResult.totalPhysicalSheets} · Layouts: ${optimizationResult.sheets.length}`,
+      ...(optimizationResult.totalPhysicalSheets ? [`Sheet waste: ${(100 - optimizationResult.overallYieldPercent).toFixed(2)}%`] : []),
+      ...costing.materialUtilization.filter(row => row.physicalSheets > 0).map(row => `${row.materialName}: ${row.physicalSheets} sheets`),
+      ...previewLines.filter(line => line.category !== 'Panels' && line.category !== 'Cutting')
+        .map(line => `${line.maxcutLabel}: ${line.qty} ${line.uomLabel}`),
+    ];
+    writeInFlight.current = true;
     setBusy(true);
     setStatus(null);
-    setQuantityAudit(null);
     try {
-      const payloads: OdooOrderLinePayload[] = chosen.map((l) => ({
-        product_id: l.matchedProduct?.id,
-        name: l.matchedProduct ? l.matchedProduct.name : l.maxcutLabel,
-        product_uom_qty: l.qty,
-        price_unit: l.unitPrice,
-      }));
-
-      const { createdLineIds } = await pushOdooOrderLines(cfg, {
-        orderId: linkedOrder.orderId,
-        lines: payloads,
-        replaceLineIds: replaceSyncedLines ? linkedOrder.syncedLineIds : undefined,
-        templateSection: linkedOrder.templateName ? { knownMaxCutLineIds: linkedOrder.syncedLineIds || [] } : undefined,
-      });
-
-      const nowIso = new Date().toISOString();
-      setJobDetails((prev) => ({
-        ...prev,
-        status: 'Quoted',
-        odooLink: prev.odooLink?.orderId === linkedOrder.orderId
-          ? {
-              ...prev.odooLink,
-              lastSyncedAt: nowIso,
-              syncedLineIds: replaceSyncedLines
-                ? createdLineIds
-                : [...(prev.odooLink.syncedLineIds || []), ...createdLineIds],
-            }
-          : prev.odooLink,
-      }));
-
-      if (cfg.autoSaveJobWithOdooName) {
-        const autoName = formatOdooAutoSaveJobName(
-          linkedOrder.partnerName || jobDetails.customerName || 'Customer',
-          jobDetails.createdAt || nowIso,
-          linkedOrder.orderName
-        );
-        onAutoSaveNamedJob?.(autoName);
-      }
-
-      setStatus({
-        ok: true,
-        text: `Sent ${chosen.length} order line(s) to Odoo ${linkedOrder.orderName} successfully!`,
-      });
-    } catch (err) {
-      setStatus({ ok: false, text: err instanceof Error ? err.message : String(err) });
+      const order = await postOdooJobSummary(cfg, linkedOrder, summary);
+      setJobDetails(previous => previous.odooLink?.orderId === order.id
+        ? { ...previous, odooLink: { ...previous.odooLink, orderState: order.state, lastSyncedAt: new Date().toISOString() } }
+        : previous);
+      setStatus({ ok: true, text: `Posted the job summary as an internal note on ${order.name}.` });
+    } catch (error) {
+      setStatus({ ok: false, text: error instanceof Error ? error.message : String(error) });
     } finally {
+      writeInFlight.current = false;
       setBusy(false);
     }
   };
@@ -539,7 +506,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     <OdooDialog
       title="Send to Odoo"
       icon={<Send className="size-3.5 text-[#005a9e]" />}
-      onClose={onClose}
+      onClose={() => { if (!writeInFlight.current) onClose(); }}
       sizeClassName="w-[clamp(720px,64vw,1060px)] h-[clamp(520px,78vh,780px)]"
     >
       <div className="mc-odoo-banner">
@@ -555,6 +522,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
           <button
             type="button"
             onClick={onOpenOdooSettings}
+            disabled={busy}
             className="mc-odoo-button"
           >
             <Settings className="w-3 h-3" />
@@ -595,14 +563,9 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
           </div>
         )}
 
-        {isConfirmedOrder && (
-          <div className="px-3 py-1.5 bg-[#fef2f2] border border-[#dc2626] text-[#991b1b] rounded-[3px] text-[11px] flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>
-              Warning: <strong>{linkedOrder?.orderName}</strong> has state <strong>{linkedOrder?.orderState}</strong>. Adding lines to confirmed orders may be restricted by Odoo permissions.
-            </span>
-          </div>
-        )}
+        {blockedOrder && <p className="border border-[#bc5860] bg-[#fef2f2] p-2 text-[#991b1b]">
+          {linkedOrder?.orderName} is locked or cancelled. To refresh its status, search for the order number again.
+        </p>}
 
         {/* Step 1: Link or Create Quotation */}
         <div className="mc-odoo-panel">
@@ -619,12 +582,13 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') handleSearchOrders();
                 }}
-                placeholder="Search SO# or customer..."
+                aria-label="Sales order number"
+                placeholder="Sales order number"
                 className="w-[190px] h-[22px] border border-[#7f9db9] px-2 text-[11px]"
               />
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !configured || !orderSearch.trim()}
                 onClick={handleSearchOrders}
                 className="mc-odoo-button"
               >
@@ -635,10 +599,12 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
           </div>
 
           <div className="grid gap-2 p-2 sm:grid-cols-12 sm:items-center">
-            <div className="max-h-[105px] overflow-y-auto border border-[#adadad] bg-white sm:col-span-7">
+            <div className={`max-h-[130px] overflow-y-auto border border-[#adadad] bg-white ${linkedOrder ? 'sm:col-span-12' : 'sm:col-span-7'}`}>
+              <p className="px-2 py-1 text-[#555]">{jobCustomer ? `Customer: ${jobCustomer}` : 'Order candidates'}</p>
               {orders.length === 0 ? (
                 <div className="text-[11px] text-[#777] text-center py-4">
-                  No Odoo orders loaded. Click Search or create a new draft quotation.
+                  {searchingOrders ? 'Looking up Odoo orders…' : jobCustomer
+                    ? `No results. Search by sales order number.` : 'Enter a sales order number or set the job customer to see candidates.'}
                 </div>
               ) : (
                 <table className="w-full text-[11px] border-collapse">
@@ -648,8 +614,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
                       return (
                         <tr
                           key={so.id}
-                          onClick={() => applyOrderLink(so)}
-                          className={`border-b border-[#efefef] cursor-pointer ${
+                          className={`border-b border-[#efefef] ${
                             isLinked ? 'bg-[#cde8ff] font-semibold' : 'hover:bg-[#e5f1fb]'
                           }`}
                         >
@@ -658,7 +623,11 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
                             {Array.isArray(so.partner_id) ? so.partner_id[1] : '—'}
                           </td>
                           <td className="px-2 py-1 w-[62px] text-right uppercase text-[10px] text-[#555]">
-                            {so.state}
+                            {so.locked ? 'Locked' : so.state}
+                          </td>
+                          <td className="px-2 py-1 text-right">
+                            <button type="button" className="mc-odoo-button" disabled={busy || checkingQuantities || isLinked}
+                              onClick={() => applyOrderLink(so)}>{isLinked ? 'Linked' : 'Link'}</button>
                           </td>
                         </tr>
                       );
@@ -668,7 +637,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
               )}
             </div>
 
-            <div className="space-y-1.5 border border-[#c5c5c5] p-2 sm:col-span-5">
+            {!linkedOrder && <div className="space-y-1.5 border border-[#c5c5c5] p-2 sm:col-span-5">
               <div className="text-[11px] font-semibold text-[#333]">
                 Or Create New Draft Quotation
               </div>
@@ -694,7 +663,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
                 />
                 <button
                   type="button"
-                  disabled={searchingCustomers || busy || !cfg.serverUrl || !cfg.apiKey || customerSearch.trim().length < 2}
+                  disabled={searchingCustomers || busy || !configured || customerSearch.trim().length < 2}
                   onClick={() => void handleSearchCustomers()}
                   className="mc-odoo-button"
                 >
@@ -716,30 +685,21 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
                   </option>
                 ))}
               </select>
-              <select
-                aria-label="Quotation template"
-                value={selectedTemplateId}
-                onChange={(event) => setSelectedTemplateId(event.target.value)}
-                disabled={loadingTemplates || busy || !templates.length}
-                className="w-full h-[23px] border border-[#7f9db9] bg-white px-1.5 text-[11px]"
-              >
-                <option value="">{loadingTemplates ? 'Loading quotation templates…' : 'Select a quotation template…'}</option>
-                {templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
-              </select>
-              {templateError && <p className="text-[11px] text-[#991b1b]">Could not load quotation templates: {templateError}</p>}
-              {!loadingTemplates && !templateError && !templates.length && cfg.serverUrl && cfg.apiKey && (
-                <p className="text-[11px] text-[#555]">No quotation templates are available. Create the draft in Odoo and link it here.</p>
-              )}
+              <p className="text-[11px] text-[#555]">
+                {loadingTemplates ? 'Loading default template…' : defaultTemplate ? `Default template: ${defaultTemplate.name}` :
+                  configured && 'Set a default quotation template in Odoo Settings.'}
+              </p>
+              {templateError && <p role="alert" className="text-[#991b1b]">{templateError}</p>}
               <button
                 type="button"
-                disabled={busy || checkingQuantities || searchingCustomers || !selectedPartnerId || !selectedTemplateId || loadingTemplates}
+                disabled={busy || searchingCustomers || !selectedPartnerId || !defaultTemplate || !canCreate}
                 onClick={handleCreateDraftQuotation}
                 className="mc-odoo-button w-full"
               >
                 <Plus className="w-3 h-3" />
                 Create Draft Quotation & Link
               </button>
-            </div>
+            </div>}
           </div>
         </div>
 
@@ -805,11 +765,12 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
           )}
         </section>
 
-        {/* Step 2: Order Lines Preview */}
+        {!ready && <p className="text-[#944300]">Complete the current optimisation before sending a summary or creating a quotation.</p>}
+        {linkedOrder ? <p className="px-2 py-1 text-[#555]">The summary is posted to the order chatter. Edit order lines in Odoo.</p> : (
         <div className="mc-odoo-panel">
           <div className="mc-odoo-panel-heading flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-[12px]">
-              Order Lines to Send ({previewLines.filter((l) => l.selected).length} selected)
+              New Quotation Lines ({chosen.length} selected)
             </span>
             <div className="flex items-center gap-3 text-[11px]">
               {costing.totalGrooveMeters > 0 && (
@@ -817,17 +778,11 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
                   Total Grooving: {costing.totalGrooveMeters.toFixed(2)} m
                 </span>
               )}
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={replaceSyncedLines}
-                  onChange={(e) => setReplaceSyncedLines(e.target.checked)}
-                />
-                <span>Replace previously synced lines</span>
-              </label>
             </div>
           </div>
 
+          {loadingProducts && <p className="px-2 py-1 text-[#555]">Loading Odoo products…</p>}
+          {catalogError && <p role="alert" className="px-2 py-1 text-[#991b1b]">{catalogError}</p>}
           <div className="m-2 max-h-[220px] overflow-auto border border-[#adadad] bg-white">
             <table className="w-full text-[11px] border-collapse">
               <thead className="bg-[#f3f3f3] sticky top-0 border-b border-[#d4d4d4]">
@@ -887,28 +842,29 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
               </tbody>
             </table>
           </div>
-        </div>
+        </div>)}
       </div>
 
       {/* Footer */}
       <div className="mc-odoo-footer justify-between">
         <div className="text-[11px] text-[#555]">
           {linkedOrder?.lastSyncedAt
-            ? `Last pushed: ${new Date(linkedOrder.lastSyncedAt).toLocaleString()}`
-            : 'Not yet pushed to Odoo'}
+            ? `Last sent: ${new Date(linkedOrder.lastSyncedAt).toLocaleString()}`
+            : ''}
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={onClose}
+            disabled={busy}
             className="mc-odoo-button min-w-[76px]"
           >
             Close
           </button>
-          <button
+          {linkedOrder && <button
             type="button"
-            disabled={busy || checkingQuantities || !linkedOrder || !cfg.serverUrl || !cfg.apiKey || previewLines.filter((l) => l.selected).length === 0 || previewLines.some((l) => l.selected && !l.matchedProduct)}
-            onClick={handleSendLines}
+            disabled={busy || checkingQuantities || !canSendSummary}
+            onClick={handleSendSummary}
             className="mc-odoo-button mc-odoo-button-primary min-w-[100px]"
           >
             {busy ? (
@@ -916,8 +872,8 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
             ) : (
               <Send className="w-3.5 h-3.5" />
             )}
-            Send to Odoo
-          </button>
+            Send Job Summary
+          </button>}
         </div>
       </div>
     </OdooDialog>
