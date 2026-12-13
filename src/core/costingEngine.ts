@@ -69,20 +69,33 @@ export interface JobCostingSummary {
   totalProfit: number;
   profitMarginPercent: number;
   totalGrooveMeters: number;
+  totalGrooveInches: number;
   totalGrooveCount: number;
+  totalHoleCount: number;
   totalEnabledPanelCount: number;
 }
 
 /**
- * Compute total groove length (in metres) and total groove count across all enabled panels,
+ * Compute total groove length (in metres & inches), groove count, and hole count across all enabled panels,
  * respecting panel quantity and parent group multipliers.
+ * When `includeNameTagGrooves` is true (Odoo Addon preference), panels whose Name contains
+ * `GROOVE L` or `GROOVE W` count 1× panel length or 1× panel width even if grooving is not enabled.
  */
 export function computeTotalGrooveLengthMeters(
   panels: PanelItem[],
-  groups: GroupItem[]
-): { totalGrooveMeters: number; totalGrooveCount: number; totalEnabledPanelCount: number } {
+  groups: GroupItem[],
+  options?: { includeNameTagGrooves?: boolean }
+): {
+  totalGrooveMeters: number;
+  totalGrooveInches: number;
+  totalGrooveCount: number;
+  totalHoleCount: number;
+  totalEnabledPanelCount: number;
+} {
+  const includeNameTagGrooves = options?.includeNameTagGrooves ?? true;
   let totalGrooveInches = 0;
   let totalGrooveCount = 0;
+  let totalHoleCount = 0;
   let totalEnabledPanelCount = 0;
 
   for (const p of panels) {
@@ -106,12 +119,29 @@ export function computeTotalGrooveLengthMeters(
       const runInches = p.grooving.direction === 'width' ? p.width : p.length;
       totalGrooveInches += Math.max(0, runInches) * effQty;
       totalGrooveCount += effQty;
+    } else if (includeNameTagGrooves && p.name) {
+      if (/\bgroove\s+l\b/i.test(p.name)) {
+        totalGrooveInches += Math.max(0, p.length) * effQty;
+        totalGrooveCount += effQty;
+      }
+      if (/\bgroove\s+w\b/i.test(p.name)) {
+        totalGrooveInches += Math.max(0, p.width) * effQty;
+        totalGrooveCount += effQty;
+      }
+    }
+
+    if (p.holesList && p.holesList.length > 0) {
+      totalHoleCount += p.holesList.length * effQty;
+    } else if (p.holes?.enabled) {
+      totalHoleCount += 2 * effQty;
     }
   }
 
   return {
     totalGrooveMeters: totalGrooveInches * 0.0254,
+    totalGrooveInches,
     totalGrooveCount,
+    totalHoleCount,
     totalEnabledPanelCount,
   };
 }
@@ -520,9 +550,16 @@ export function computeJobCosting(input: CostingInput): JobCostingSummary {
     });
   }
 
-  // 5b. Total Groove Length Across All Panels (Odoo Addon / Job Summary)
-  const { totalGrooveMeters, totalGrooveCount, totalEnabledPanelCount } =
-    computeTotalGrooveLengthMeters(panels, groups);
+  // 5b. Total Groove Length & Holes Across All Panels (Standard App + Odoo Addon GROOVE L/W)
+  const {
+    totalGrooveMeters,
+    totalGrooveInches,
+    totalGrooveCount,
+    totalHoleCount,
+    totalEnabledPanelCount,
+  } = computeTotalGrooveLengthMeters(panels, groups, {
+    includeNameTagGrooves: Boolean(settings.odooAddon?.enabled),
+  });
 
   if (totalGrooveMeters > 0) {
     const grooveCostM = settings.odooAddon?.groovingCostPerMeter ?? 0;
@@ -640,7 +677,9 @@ export function computeJobCosting(input: CostingInput): JobCostingSummary {
     totalProfit,
     profitMarginPercent,
     totalGrooveMeters,
+    totalGrooveInches,
     totalGrooveCount,
+    totalHoleCount,
     totalEnabledPanelCount,
   };
 }

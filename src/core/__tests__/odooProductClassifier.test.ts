@@ -151,4 +151,59 @@ describe('odooProductClassifier', () => {
     expect(matchBoardToOdooPhysicalBoard('Backer Esperanza mdf 3mm', 3, odooBoards)?.id).toBe(103);
     expect(matchBoardToOdooPhysicalBoard('Esperanza MDF 3mm', 3, odooBoards)).toBeNull();
   });
+
+  it('computes GROOVE L / Groove W name-tag grooving (even when grooving is disabled) and total holes without double-counting', () => {
+    const panels: PanelItem[] = [
+      {
+        id: 'gl',
+        name: 'Cabinet Side GROOVE L',
+        groupTag: '',
+        materialId: 'm1',
+        length: 2000 / 25.4, // 2.0m
+        width: 500 / 25.4,
+        quantity: 2, // 4.0m
+        grain: 'length',
+        edging: {},
+        enabled: true,
+        holes: { enabled: true, edge: 'length1', offsetFromEdge: 0.866, distanceFromEnds: 3.937, diameter: 1.378, depth: 0.472 }, // 2 * 2 = 4 holes
+      },
+      {
+        id: 'gw',
+        name: 'Base Groove W',
+        groupTag: '',
+        materialId: 'm1',
+        length: 1200 / 25.4,
+        width: 600 / 25.4, // 0.6m
+        quantity: 3, // 1.8m
+        grain: 'length',
+        edging: {},
+        enabled: true,
+        holesList: [
+          { id: 'h1', edge: 'length1', xPos: 1, yPos: 0.5, diameter: 0.2, depth: 0.5 },
+          { id: 'h2', edge: 'length1', xPos: 2, yPos: 0.5, diameter: 0.2, depth: 0.5 },
+        ], // 2 * 3 = 6 holes
+      },
+      {
+        id: 'explicit',
+        name: 'Top GROOVE L',
+        groupTag: '',
+        materialId: 'm1',
+        length: 1000 / 25.4, // 1.0m
+        width: 500 / 25.4,
+        quantity: 1,
+        grain: 'length',
+        edging: {},
+        enabled: true,
+        grooving: { enabled: true, direction: 'length', offsetFromEdge: 0.5, width: 0.2, depth: 0.25 }, // 1.0m (no double count)
+      },
+    ];
+
+    const withAddon = computeTotalGrooveLengthMeters(panels, [], { includeNameTagGrooves: true });
+    expect(withAddon.totalGrooveMeters).toBeCloseTo(6.8, 3); // 4.0 + 1.8 + 1.0
+    expect(withAddon.totalHoleCount).toBe(10); // 4 + 6
+
+    const standardOnly = computeTotalGrooveLengthMeters(panels, [], { includeNameTagGrooves: false });
+    expect(standardOnly.totalGrooveMeters).toBeCloseTo(1.0, 3); // only explicit grooving
+    expect(standardOnly.totalHoleCount).toBe(10);
+  });
 });

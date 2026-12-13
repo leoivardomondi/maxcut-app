@@ -817,6 +817,8 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
               <div>Job Cut Length : ${esc(formatDimension(jobCutLenIn, unit, true))}</div>
               <div>Unique Layouts : ${sheets.length}</div>
               <div>Materials : ${matGroups.size + edgingList.length}</div>
+              ${costing.totalGrooveInches > 0 ? `<div>Total Grooving : ${esc(formatDimension(costing.totalGrooveInches, unit, true))} (${costing.totalGrooveMeters.toFixed(2)} m)</div>` : ''}
+              ${costing.totalHoleCount > 0 ? `<div>Total Holes : ${costing.totalHoleCount}</div>` : ''}
             </div>
           </div>
         </div>

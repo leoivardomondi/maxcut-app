@@ -14,6 +14,7 @@ import { useProjectStore } from '../store/useProjectStore';
 import { edgingPattern, jobEdgingPatternMap, layoutEdges, sheetEdgingIds } from '../core/layoutEdging';
 import { PANEL_TEXT_FONT, placePanelText } from '../core/panelTextLayout';
 import { formatDimension } from '../core/units';
+import { computeTotalGrooveLengthMeters } from '../core/costingEngine';
 import { PanelItem, PlacedPart } from '../core/types';
 import { SettingsDialogMode } from './MaxCutSettingsDialog';
 import { LayoutComparison } from './LayoutComparison';
@@ -68,6 +69,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
     edgingMaterials,
     panels,
     setPanels,
+    groups,
     settings,
     setSettings,
     optimizationResult,
@@ -80,6 +82,13 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
   const [showCutSteps, setShowCutSteps] = useState(false);
   const [showOffcuts, setShowOffcuts] = useState(false);
   const [showComparison, setShowComparison] = useState(false);
+  const machiningTotals = useMemo(
+    () =>
+      computeTotalGrooveLengthMeters(panels, groups, {
+        includeNameTagGrooves: Boolean(settings.odooAddon?.enabled),
+      }),
+    [panels, groups, settings.odooAddon?.enabled]
+  );
   const [dragState, setDragState] = useState<{
     instanceId: string;
     startClientX: number;
@@ -995,6 +1004,14 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
               <div>Unique Layouts : {sheets.length}</div>
               <div>Job Wastage : {jobWastagePct.toFixed(2)}%</div>
               <div>Total Panels : {optimizationResult.totalPartsPlaced}</div>
+              {machiningTotals.totalGrooveInches > 0 && (
+                <div>
+                  Total Grooving : {formatDimension(machiningTotals.totalGrooveInches, unit, true)} ({machiningTotals.totalGrooveMeters.toFixed(2)} m)
+                </div>
+              )}
+              {machiningTotals.totalHoleCount > 0 && (
+                <div>Total Holes : {machiningTotals.totalHoleCount}</div>
+              )}
               <div>
                 <button
                   type="button"
