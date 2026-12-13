@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { desktopHttpRequest } from '../desktopBridge';
 import { createOdooQuotation, fetchDefaultOdooQuotationTemplate, fetchOdooBoardProducts, fetchOdooCustomers,
-  fetchOdooQuotationTemplates, normalizeOdooConnection, postOdooJobSummary, searchOdooQuotationCustomers,
+  fetchOdooOrderLinkDetails, fetchOdooQuotationTemplates, normalizeOdooConnection, postOdooJobSummary, searchOdooQuotationCustomers,
   searchOdooSaleOrders, testOdooConnection } from '../odooClient';
 import type { OdooAddonSettings } from '../types';
 
@@ -146,6 +146,32 @@ describe('Odoo quotation templates', () => {
 
   const linked = { orderId: 29, orderName: 'S00029' };
   const sale = { id: 29, name: 'S00029', state: 'sale', partner_id: [21, 'Example Customer'] };
+  it('reads the linked order, customer and latest posted customer invoice', async () => {
+    request.mockReset().mockResolvedValueOnce(response([{ ...sale, invoice_ids: [7, 9, 11] }]))
+      .mockResolvedValueOnce(response([{ name: 'INV/2026/0011' }]));
+    expect(await fetchOdooOrderLinkDetails(cfg, linked)).toMatchObject({ order: sale, invoiceNumber: 'INV/2026/0011' });
+    expect(JSON.parse(request.mock.calls[0][3] || '{}').domain).toEqual([['id', '=', 29], ['name', '=', 'S00029']]);
+    expect(new URL(request.mock.calls[1][0]).pathname).toBe('/json/2/account.move/search_read');
+    expect(JSON.parse(request.mock.calls[1][3] || '{}')).toMatchObject({
+      domain: [['id', 'in', [7, 9, 11]], ['move_type', '=', 'out_invoice'], ['state', '=', 'posted'],
+        ['name', 'not in', [false, '/']]], order: 'invoice_date desc, id desc', limit: 1,
+    });
+  });
+
+  it('does not look up accounting records when a quotation has no invoices', async () => {
+    request.mockReset().mockResolvedValueOnce(response([{ ...sale, state: 'draft', invoice_ids: [] }]));
+    expect(await fetchOdooOrderLinkDetails(cfg, linked)).toMatchObject({ invoiceNumber: '' });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('still returns the order and customer if the sales user cannot read invoices', async () => {
+    request.mockReset().mockResolvedValueOnce(response([{ ...sale, invoice_ids: [7] }]))
+      .mockResolvedValueOnce({ ok: false, status: 403 });
+    const details = await fetchOdooOrderLinkDetails(cfg, linked);
+    expect(details.order).toMatchObject(sale);
+    expect(details.invoiceNumber).toBeUndefined();
+  });
+
   it('posts a summary to the chatter of an unlocked confirmed order without editing order lines', async () => {
     request.mockReset().mockResolvedValueOnce(response([{ ...sale, locked: false }])).mockResolvedValueOnce(response(100));
     await expect(postOdooJobSummary(cfg, linked, ['Board <Sample>: 4 sheets'])).resolves.toMatchObject({ id: 29 });

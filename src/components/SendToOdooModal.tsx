@@ -16,6 +16,7 @@ import { auditOdooQuantities, QuantityAuditResult, QuantityRequirement } from '.
 import {
   createOdooQuotation,
   fetchOdooProducts,
+  fetchOdooOrderLinkDetails,
   fetchDefaultOdooQuotationTemplate,
   OdooOrderLinePayload,
   OdooQuotationCustomer,
@@ -367,47 +368,59 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     }
   };
 
-  const applyOrderLink = (so: OdooSaleOrderRecord) => {
+  const applyOrderLink = (so: OdooSaleOrderRecord, invoiceNumber: string | undefined, refresh = false) => {
     const partnerName = Array.isArray(so.partner_id) ? so.partner_id[1] : jobDetails.customerName;
     const partnerId = Array.isArray(so.partner_id) ? so.partner_id[0] : undefined;
     const createdAt = jobDetails.createdAt || new Date().toISOString();
     const autoName = formatOdooAutoSaveJobName(partnerName || 'Customer', createdAt, so.name);
+    const rename = cfg.autoSaveJobWithOdooName && !refresh;
 
-    setJobDetails((prev) => ({
-      ...prev,
-      createdAt,
-      customerName: partnerName || prev.customerName,
-      quoteNumber: so.name,
-      ...(cfg.autoSaveJobWithOdooName
-        ? { jobName: autoName, jobCode: autoName }
-        : {}),
-      odooLink: {
-        orderId: so.id,
-        orderName: so.name,
-        orderState: so.state,
-        partnerId,
-        partnerName,
-        syncedLineIds: prev.odooLink?.orderId === so.id ? prev.odooLink.syncedLineIds : undefined,
-        lastSyncedAt: prev.odooLink?.orderId === so.id ? prev.odooLink.lastSyncedAt : undefined,
-        templateName: so.templateName || (prev.odooLink?.orderId === so.id ? prev.odooLink.templateName : undefined),
-      },
-    }));
-
-    if (cfg.autoSaveJobWithOdooName) {
-      setSettings((s) => ({
-        ...s,
-        projectTitle: autoName,
-        customerName: partnerName || s.customerName,
-      }));
-      onAutoSaveNamedJob?.(autoName);
-    }
-
-    setStatus({
-      ok: true,
-      text: `Linked job to Odoo ${so.name} (${partnerName || 'Customer'}).${
-        cfg.autoSaveJobWithOdooName ? ` Job auto-named: "${autoName}"` : ''
-      }`,
+    setJobDetails(prev => {
+      const prior = prev.odooLink?.orderId === so.id && prev.odooLink.orderName === so.name ? prev.odooLink : undefined;
+      // Keep a manually entered number on the first link if Odoo has no invoice yet.
+      const localInvoice = prev.odooLink && !prior ? '' : prev.invoiceNumber;
+      return {
+        ...prev,
+        createdAt,
+        customerName: partnerName || prev.customerName,
+        quoteNumber: so.name,
+        invoiceNumber: invoiceNumber === '' && !prev.odooLink ? localInvoice : invoiceNumber ?? localInvoice,
+        ...(rename ? { jobName: autoName, jobCode: autoName } : {}),
+        odooLink: {
+          ...prior,
+          orderId: so.id,
+          orderName: so.name,
+          orderState: so.state,
+          partnerId,
+          partnerName,
+          templateName: so.templateName || prior?.templateName,
+        },
+      };
     });
+    if (rename || (partnerName && partnerName !== settings.customerName)) {
+      setSettings(s => ({ ...s, ...(rename ? { projectTitle: autoName } : {}), customerName: partnerName || s.customerName }));
+    }
+    if (rename) onAutoSaveNamedJob?.(autoName);
+  };
+
+  const handleLinkOrder = async (link: { orderId: number; orderName: string }, refresh = false) => {
+    if (!configured || writeInFlight.current) return;
+    writeInFlight.current = true;
+    setBusy(true);
+    setStatus(null);
+    try {
+      const { order, invoiceNumber } = await fetchOdooOrderLinkDetails(cfg, link);
+      setOrders(previous => [order, ...previous.filter(candidate => candidate.id !== order.id)]);
+      applyOrderLink(order, invoiceNumber, refresh);
+      const invoiceStatus = invoiceNumber === undefined ? ' Invoice number could not be read from Odoo.'
+        : invoiceNumber ? ` Invoice: ${invoiceNumber}.` : ' This order has no posted customer invoice.';
+      setStatus({ ok: true, text: `${refresh ? 'Refreshed details from' : 'Linked job to'} Odoo ${order.name}.${invoiceStatus}` });
+    } catch (error) {
+      setStatus({ ok: false, text: error instanceof Error ? error.message : String(error) });
+    } finally {
+      writeInFlight.current = false;
+      setBusy(false);
+    }
   };
 
   const handleSearchOrders = async () => {
@@ -445,7 +458,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
         lines,
       });
       setOrders(previous => [so, ...previous]);
-      applyOrderLink(so);
+      applyOrderLink(so, '');
       setStatus({ ok: true, text: `Created draft ${so.name} with ${lines.length} MaxCut line(s) and linked it to this job.` });
     } catch (error) {
       setStatus({ ok: false, text: error instanceof Error ? error.message : String(error) });
@@ -518,6 +531,12 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
               <div className="max-w-[220px] truncate text-[#444]">{linkedOrder.partnerName || jobDetails.customerName}</div>
               {linkedOrder.templateName && <div className="text-[#444]">Template: {linkedOrder.templateName}</div>}
             </div>
+          )}
+          {linkedOrder && (
+            <button type="button" onClick={() => void handleLinkOrder(linkedOrder, true)}
+              disabled={!configured || busy || checkingQuantities} className="mc-odoo-button">
+              <RefreshCw className="w-3 h-3" /> Refresh Order Details
+            </button>
           )}
           <button
             type="button"
@@ -627,7 +646,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
                           </td>
                           <td className="px-2 py-1 text-right">
                             <button type="button" className="mc-odoo-button" disabled={busy || checkingQuantities || isLinked}
-                              onClick={() => applyOrderLink(so)}>{isLinked ? 'Linked' : 'Link'}</button>
+                              onClick={() => void handleLinkOrder({ orderId: so.id, orderName: so.name })}>{isLinked ? 'Linked' : 'Link'}</button>
                           </td>
                         </tr>
                       );

@@ -127,6 +127,27 @@ async function main() {
     await evaluate(`document.body.dispatchEvent(new KeyboardEvent('keydown', {key:'2', ctrlKey:true, bubbles:true, cancelable:true}))`);
     await wait(() => evaluate("sessionStorage.getItem('maxcut_active_tab') === 'input'"), 'return to Input Items');
     console.log('Verified all 21 Job Details labels and fields at 100%, 150%, and 200% scaling');
+    const massIcon = 'img[src="/icons/maxcut/sml_button_mass_change.png"]';
+    const massRibbon = `document.querySelector('button.mc-ribbon-btn:has(${massIcon})')`;
+    await wait(() => evaluate(`${massRibbon}?.querySelector('img')?.naturalWidth > 0`), 'Mass Changes ribbon icon');
+    await evaluate(`${massRibbon}.click()`);
+    const massDialog = "[...document.querySelectorAll('h2')].find(heading => heading.textContent.trim() === 'Mass Changes')";
+    await wait(() => evaluate(`!!(${massDialog})`), 'Mass Changes action');
+    await evaluate(`(${massDialog}).closest('.fixed').querySelector('button').click()`);
+    await wait(() => evaluate(`!(${massDialog})`), 'Mass Changes dialog closed');
+    const editMenu = "[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Edit' && !button.classList.contains('mc-ribbon-btn'))";
+    await evaluate(`${editMenu}.click()`);
+    await wait(() => evaluate(`!![...document.querySelectorAll('button')].find(button =>
+      button.textContent.includes('Mass Changes') && button.textContent.includes('Ctrl+Shift+M') &&
+      !button.classList.contains('mc-ribbon-btn') && button.querySelector(${JSON.stringify(massIcon)})?.naturalWidth > 0)`), 'Edit menu Mass Changes icon');
+    await evaluate(`${editMenu}.click()`);
+    await evaluate(`[...document.querySelectorAll('img[src="/icons/maxcut/panel.png"]')]
+      .find(img => img.classList.contains('w-[15px]'))?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 250 }))`);
+    await wait(() => evaluate(`!![...document.querySelectorAll('button')].find(button =>
+      [...button.querySelectorAll('span')].some(label => label.textContent.trim() === 'Mass Change') &&
+      button.querySelector(${JSON.stringify(massIcon)})?.naturalWidth > 0)`), 'right-click Mass Change icon');
+    await evaluate(`document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+    console.log('Verified the shared Mass Changes icon in the ribbon, Edit menu, and panel context menu');
     const forceFallback = process.env.MAXCUT_TEST_WORKER_FAILURE === '1';
     await evaluate(`(() => {
       window.optimizationProbe = [];
@@ -229,19 +250,28 @@ async function main() {
       const rect = ${reports}.getBoundingClientRect();
       const list = ${reports}.querySelector('[data-report-list]');
       const scale = devicePixelRatio;
+      const pixelFont = element => parseFloat(getComputedStyle(element).fontSize) * scale * Number(getComputedStyle(${reports}).zoom);
+      const row = list.firstElementChild;
+      const tab = ${reports}.querySelector('button[aria-pressed]');
+      const button = ${reports}.querySelector('[data-report-output-buttons] button');
+      const title = ${reports}.querySelector('h2');
       return { size: Math.abs(rect.width * scale - Math.min(956, (innerWidth - 32) * scale)) < 2 &&
         Math.abs(rect.height * scale - Math.min(716, (innerHeight - 32) * scale)) < 2,
-        row: Math.abs(list.firstElementChild.getBoundingClientRect().height * scale - 30) < 1,
+        row: Math.abs(row.getBoundingClientRect().height * scale - 30) < 1,
+        controls: pixelFont(row) >= 17.5 && pixelFont(tab) >= 17.5 && pixelFont(button) >= 16.5 &&
+          pixelFont(title) >= 30 && tab.getBoundingClientRect().height * scale >= 39 &&
+          button.getBoundingClientRect().width * scale >= 111 && button.getBoundingClientRect().height * scale >= 35,
         scrollable: list.scrollHeight > list.clientHeight, measured: [scale, rect.width, rect.height,
-          innerWidth, innerHeight, getComputedStyle(${reports}).zoom, list.firstElementChild.getBoundingClientRect().height] };
+          innerWidth, innerHeight, getComputedStyle(${reports}).zoom, row.getBoundingClientRect().height,
+          pixelFont(row), pixelFont(tab), pixelFont(button), pixelFont(title), button.getBoundingClientRect().height * scale] };
     })()`;
     for (const deviceScaleFactor of [1, 1.5]) {
       await request('Emulation.setDeviceMetricsOverride', { width: deviceScaleFactor === 1 ? 1290 : 1280,
         height: 820, deviceScaleFactor, mobile: false });
       await wait(async () => {
         const actual = await evaluate(reportBounds);
-        return actual.size && actual.row && actual.scrollable;
-      }, `physical report and row size at ${deviceScaleFactor * 100}% scale`, 3000).catch(async error => {
+        return actual.size && actual.row && actual.controls && actual.scrollable;
+      }, `physical report, text, and control sizes at ${deviceScaleFactor * 100}% scale`, 3000).catch(async error => {
         throw new Error(error.message + ': ' + JSON.stringify(await evaluate(reportBounds)));
       });
       await evaluate(`(() => {
@@ -262,7 +292,7 @@ async function main() {
     const outputButtons = `${reports}.querySelectorAll('[data-report-output-buttons] button')`;
     assert.deepEqual(await evaluate(`[...${outputButtons}].map(button => button.textContent.trim())`),
       ['Save PDF', 'Print', 'Cancel']);
-    const capturePdfRequest = (buttons) => evaluate(`(() => {
+    const capturePdfRequest = (buttons, index = 0) => evaluate(`(() => {
       const bridge = window.chrome.webview;
       const send = bridge.postMessage;
       window.capturedReport = null;
@@ -270,17 +300,24 @@ async function main() {
         const output = JSON.parse(message);
         if (output.action === 'outputReport') {
           window.capturedReport = output;
+          window.pickerOpenAtOutput = !!document.querySelector('[data-report-output-buttons]');
           bridge.postMessage = send;
           // Complete the UI request without opening a viewer or writing a file during the regression suite.
           return send.call(this, JSON.stringify({requestId: output.requestId, action: 'saveFile'}));
         }
         return send.call(this, message);
       };
-      ${buttons}[0].click();
+      ${buttons}[${index}].click();
     })()`);
+    const checkOutputClosed = async () => {
+      assert.equal(await evaluate('window.pickerOpenAtOutput'), false, 'picker must close before native PDF output');
+      const notice = "document.querySelector('[data-report-output-notification]')";
+      await wait(() => evaluate(`${notice}?.getAttribute('role') === 'alert'`), 'output error reaches the workspace');
+      await evaluate(`${notice}.querySelector('button').click()`);
+    };
     await capturePdfRequest(outputButtons);
     await wait(() => evaluate(`window.capturedReport?.content.includes('mc-layout-page')`), 'Job Layout PDF request');
-    await wait(() => evaluate(`!${outputButtons}[0].disabled`), 'report output request completed');
+    await checkOutputClosed();
     assert.equal(await evaluate('window.capturedReport.savePdf'), true);
     assert.equal(await evaluate(`!!document.querySelector('iframe[title="MaxCut Print Preview"]')`), false);
     assert.equal(await evaluate(`(() => {
@@ -298,20 +335,38 @@ async function main() {
         Number(rip.getAttribute('stroke-opacity')) < 1 &&
         [...diagram.querySelectorAll('line[stroke-dasharray]')].every(line => line.hasAttribute('data-panel-edging'));
     })()`), true, 'page 17 rip guide must be visually distinct from the panel edging');
-    await evaluate(`[...${reports}.querySelectorAll('button')].find(button => button.textContent.trim() === 'Cancel').click()`);
     console.log('Verified report picker size, report list, batch tab, and Job Layout PDF output');
-    await evaluate(`document.querySelector('button.mc-ribbon-btn:has(img[src="/icons/maxcut/label.png"])').click()`);
+    const openLabels = () => evaluate(`document.querySelector('button.mc-ribbon-btn:has(img[src="/icons/maxcut/label.png"])').click()`);
+    await openLabels();
     const labelButtons = "document.querySelectorAll('[data-report-output-buttons] button')";
     await wait(() => evaluate(`${labelButtons}.length === 3`), 'labels picker output buttons');
     assert.deepEqual(await evaluate(`[...${labelButtons}].map(button => button.textContent.trim())`),
       ['Save PDF', 'Print', 'Cancel']);
+    for (const deviceScaleFactor of [1, 1.5]) {
+      await request('Emulation.setDeviceMetricsOverride', { width: 1240, height: 820, deviceScaleFactor, mobile: false });
+      await wait(() => evaluate(`(() => {
+        const picker = document.querySelector('[data-print-picker="labels"]');
+        const button = picker.querySelector('[data-report-output-buttons] button');
+        const row = picker.querySelector('[data-print-list]').firstElementChild;
+        const scale = devicePixelRatio * Number(getComputedStyle(picker).zoom);
+        return parseFloat(getComputedStyle(row).fontSize) * scale >= 17.5 &&
+          parseFloat(getComputedStyle(button).fontSize) * scale >= 16.5 &&
+          button.getBoundingClientRect().height * devicePixelRatio >= 35;
+      })()`), `label text and control sizes at ${deviceScaleFactor * 100}% scale`);
+    }
+    await request('Emulation.clearDeviceMetricsOverride');
     await capturePdfRequest(labelButtons);
     await wait(() => evaluate(`window.capturedReport?.content.includes('height:297mm')`), 'A4 label PDF request');
+    await checkOutputClosed();
     assert.equal(await evaluate(`new DOMParser().parseFromString(window.capturedReport.content, 'text/html')
       .querySelectorAll('.print-page-break').length`), Math.ceil(375 / 21));
     assert.equal(await evaluate(`!!document.querySelector('iframe[title="MaxCut Print Preview"]')`), false);
-    await evaluate(`${labelButtons}[2].click()`);
-    console.log('Verified the labels picker generates the A4 label packet directly from Save PDF');
+    await openLabels();
+    await wait(() => evaluate(`${labelButtons}.length === 3`), 'reopened labels picker');
+    await capturePdfRequest(labelButtons, 1);
+    await wait(() => evaluate('window.capturedReport?.savePdf === false'), 'label PDF viewer request');
+    await checkOutputClosed();
+    console.log('Verified the report and label pickers close before output and report errors in the workspace');
     await evaluate(`${trigger}.click()`);
     const materialName = await evaluate(`[...${menu}.querySelectorAll('[title]')].at(-1).title`);
     await evaluate(`[...${menu}.querySelectorAll('button')]
