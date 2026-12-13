@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   CloudDownload,
+  CloudUpload,
   Eye,
   EyeOff,
   Plug,
@@ -10,6 +11,7 @@ import {
 import { useProjectStore } from '../store/useProjectStore';
 import { CustomerRecord, OdooAddonSettings } from '../core/types';
 import {
+  ensureOdooBoardProduct,
   fetchOdooBoardProducts,
   fetchOdooCustomers,
   fetchOdooQuotationTemplates,
@@ -20,6 +22,7 @@ import {
 import {
   areBoardsStrictlyCompatible,
   decomposeBoardName,
+  matchBoardToOdooPhysicalBoard,
   OdooProductLite,
 } from '../core/odooProductClassifier';
 import { OdooDialog } from './OdooDialog';
@@ -86,6 +89,15 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
   };
   const newBoards = useMemo(() => odooProducts.filter(product => !boardAlreadyPresent(product, materials)),
     [odooProducts, materials]);
+  const maxcutBoardsToExport = useMemo(() => {
+    if (!productsLoaded) return [];
+    return materials.filter((m) => {
+      if (/\(copy\)\s*$/i.test(m.name)) return false;
+      if (m.odooProductId && odooProducts.some((p) => p.id === m.odooProductId)) return false;
+      const thickMm = m.thickness > 0 ? Math.round(m.thickness * 25.4 * 10) / 10 : null;
+      return !matchBoardToOdooPhysicalBoard(m.name, thickMm, odooProducts);
+    });
+  }, [materials, odooProducts, productsLoaded]);
   const newCustomers = useMemo(() => {
     const known = new Set(customers.map(customer => customer.odooPartnerId));
     return (odooCustomers || []).filter(customer => !known.has(customer.odooPartnerId));
@@ -163,6 +175,7 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
             width: 1220 / 25.4,
             thickness: thickMm / 25.4,
             hasGrain: true,
+            needsGrainConfirmation: true,
             kerf: 4 / 25.4,
             trimTop: 0,
             trimBottom: 0,
@@ -176,7 +189,51 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
       ]);
     }
 
-    setStatusMsg({ ok: true, text: `Imported ${newBoards.length} sheet material(s) from Goods / Boards.` });
+    setStatusMsg({
+      ok: true,
+      text: `Imported ${newBoards.length} sheet material(s) from Odoo. MaxCut will ask you to confirm grain direction before any imported board is used in a job.`,
+    });
+  };
+
+  const handleExportBoardsToOdoo = async () => {
+    if (!maxcutBoardsToExport.length) return;
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      const currentOdooBoards = [...odooProducts];
+      let createdCount = 0;
+      let linkedCount = 0;
+      const linkedIds = new Map<string, number>();
+
+      for (const mat of maxcutBoardsToExport) {
+        const res = await ensureOdooBoardProduct(savedCfg, mat, currentOdooBoards);
+        linkedIds.set(mat.id, res.product.id);
+        if (res.status === 'created') {
+          createdCount++;
+          currentOdooBoards.push(res.product);
+        } else {
+          linkedCount++;
+        }
+      }
+
+      setOdooProducts(currentOdooBoards);
+      if (linkedIds.size > 0) {
+        setMaterials((prev) =>
+          prev.map((m) => (linkedIds.has(m.id) ? { ...m, odooProductId: linkedIds.get(m.id) } : m))
+        );
+      }
+      setStatusMsg({
+        ok: true,
+        text: `Exported ${createdCount} new board(s) to Odoo (Goods / Boards)${linkedCount > 0 ? ` and linked ${linkedCount} existing match(es)` : ''}.`,
+      });
+    } catch (err) {
+      setStatusMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleScanCustomers = async () => {
@@ -245,7 +302,7 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
         {(
           [
             ['addon', 'Connection & Job Options'],
-            ['products', 'Board Import'],
+            ['products', 'Board Sync (2-Way)'],
             ['customers', 'Customer Import'],
           ] as const
         ).map(([id, label]) => (
@@ -442,53 +499,89 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
         )}
 
         {activeTab === 'products' && (
-          <section className="mc-odoo-panel flex flex-col" aria-label="Product import">
+          <section className="mc-odoo-panel flex flex-col gap-2" aria-label="Two-way board sync">
             <div className="mc-odoo-panel-heading flex flex-wrap items-center justify-between gap-2">
-              <span>Products from Odoo</span>
+              <span>2-Way Sheet Board Sync (MaxCut ↔ Odoo Goods / Boards)</span>
               <div className="flex items-center gap-2">
-              <button type="button" disabled={busy || !savedCfg.serverUrl || !savedCfg.apiKey} onClick={handleScanProducts} className="mc-odoo-button">
-                  <RefreshCw className="size-3.5" />
+                <button type="button" disabled={busy || !savedCfg.serverUrl || !savedCfg.apiKey} onClick={handleScanProducts} className="mc-odoo-button">
+                  <RefreshCw className={`size-3.5 ${busy ? 'animate-spin' : ''}`} />
                   Scan Odoo Boards
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || !maxcutBoardsToExport.length}
+                  onClick={() => void handleExportBoardsToOdoo()}
+                  className="mc-odoo-button mc-odoo-button-primary"
+                >
+                  <CloudUpload className="size-3.5" />
+                  Export to Odoo ({maxcutBoardsToExport.length})
                 </button>
                 <button
                   type="button"
                   disabled={busy || !newBoards.length}
                   onClick={handleImportProductsFromOdoo}
-                  className="mc-odoo-button mc-odoo-button-primary"
+                  className="mc-odoo-button"
                 >
                   <CloudDownload className="size-3.5" />
-                  Import All ({newBoards.length})
+                  Import from Odoo ({newBoards.length})
                 </button>
               </div>
             </div>
-            <p className="m-2 text-[#444]">Import sheet materials from Goods / Boards.</p>
-            <div className="mx-2 mb-2 max-h-[265px] overflow-auto border border-[#adadad] bg-white">
-              <table className="w-full border-collapse text-left text-[11.5px]">
-                <thead className="sticky top-0 border-b border-[#adadad] bg-[#f0f0f0]">
-                  <tr>
-                    <th scope="col" className="px-2 py-1 font-normal">Product Name</th>
-                    <th scope="col" className="w-[130px] px-2 py-1 font-normal">Material Type</th>
-                    <th scope="col" className="w-[130px] px-2 py-1 font-normal">Internal Reference</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {newBoards.map((product) => (
-                    <tr key={product.id} className="border-b border-[#ebebeb] hover:bg-[#e5f1fb]">
-                      <td className="px-2 py-1">{product.name}</td>
-                      <td className="px-2 py-1">Sheet Material</td>
-                      <td className="px-2 py-1">{product.default_code || '—'}</td>
-                    </tr>
-                  ))}
-                  {!newBoards.length && (
-                    <tr>
-                      <td colSpan={3} className="px-2 py-6 text-center text-[#555]">
-                    {productsLoaded ? 'No new boards to import.' : !savedCfg.apiKey || !savedCfg.serverUrl
-                      ? 'Save an Odoo connection before scanning products.' : 'Scan Odoo Boards to preview the import.'}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+            <p className="mx-2 text-[11px] text-[#444]">
+              Boards created or duplicated in MaxCut are checked against Odoo by <strong>color/name, substrate, and thickness</strong> before creation. Boards imported from Odoo will prompt for <strong>grain direction</strong> before use in a job.
+            </p>
+            <div className="mx-2 mb-2 grid grid-cols-2 gap-2">
+              <div className="border border-[#adadad] bg-white flex flex-col max-h-[245px]">
+                <div className="px-2 py-1 text-[11px] font-semibold bg-[#f0f0f0] border-b border-[#adadad]">
+                  MaxCut → Odoo (Not yet in Odoo: {maxcutBoardsToExport.length})
+                </div>
+                <div className="overflow-auto flex-1">
+                  <table className="w-full border-collapse text-left text-[11px]">
+                    <tbody>
+                      {maxcutBoardsToExport.map((mat) => (
+                        <tr key={mat.id} className="border-b border-[#ebebeb] hover:bg-[#e5f1fb]">
+                          <td className="px-2 py-1">{mat.name}</td>
+                          <td className="px-2 py-1 text-right text-[#555] whitespace-nowrap">
+                            {Math.round(mat.thickness * 25.4 * 10) / 10} mm · {mat.hasGrain ? 'Grain' : 'No Grain'}
+                          </td>
+                        </tr>
+                      ))}
+                      {!maxcutBoardsToExport.length && (
+                        <tr>
+                          <td colSpan={2} className="px-2 py-5 text-center text-[#555]">
+                            {productsLoaded ? 'All MaxCut boards already exist in Odoo.' : 'Click Scan Odoo Boards to compare.'}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="border border-[#adadad] bg-white flex flex-col max-h-[245px]">
+                <div className="px-2 py-1 text-[11px] font-semibold bg-[#f0f0f0] border-b border-[#adadad]">
+                  Odoo → MaxCut (New in Odoo: {newBoards.length})
+                </div>
+                <div className="overflow-auto flex-1">
+                  <table className="w-full border-collapse text-left text-[11px]">
+                    <tbody>
+                      {newBoards.map((product) => (
+                        <tr key={product.id} className="border-b border-[#ebebeb] hover:bg-[#e5f1fb]">
+                          <td className="px-2 py-1">{product.name}</td>
+                          <td className="px-2 py-1 text-right text-[#555] whitespace-nowrap">{product.default_code || '—'}</td>
+                        </tr>
+                      ))}
+                      {!newBoards.length && (
+                        <tr>
+                          <td colSpan={2} className="px-2 py-5 text-center text-[#555]">
+                            {productsLoaded ? 'No new boards to import from Odoo.' : 'Click Scan Odoo Boards to compare.'}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           </section>
         )}

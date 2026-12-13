@@ -19,6 +19,7 @@ import {
 } from './MaterialSelectorModal';
 import { PanelDefaultsModal } from './PanelDefaultsModal';
 import { GroovesHolesModal } from './GroovesHolesModal';
+import { BoardGrainConfirmModal } from './BoardGrainConfirmModal';
 
 interface AutocompleteItem {
   id: string;
@@ -336,6 +337,7 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
   const {
     unit,
     materials,
+    setMaterials,
     edgingMaterials,
     groups,
     setPanels,
@@ -2134,6 +2136,22 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
         }}
         onClose={() => setGroovesHolesOpen(false)}
       />
+
+      {/* Confirm Grain Direction when selecting an Odoo-imported board */}
+      {selectedMaterial?.needsGrainConfirmation && (
+        <BoardGrainConfirmModal
+          boards={[selectedMaterial]}
+          onConfirm={(choices) => {
+            setMaterials((prev) =>
+              prev.map((m) =>
+                choices[m.id] !== undefined
+                  ? { ...m, hasGrain: choices[m.id], needsGrainConfirmation: false }
+                  : m
+              )
+            );
+          }}
+        />
+      )}
     </div>
   );
 };

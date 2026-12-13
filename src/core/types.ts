@@ -150,6 +150,8 @@ export interface SheetMaterial {
   reportTags?: string[];
   odooProductId?: number;
   odooServiceProductId?: number;
+  /** True when imported from Odoo and user has not yet confirmed whether the board has grain. */
+  needsGrainConfirmation?: boolean;
   color: string;
 }
 

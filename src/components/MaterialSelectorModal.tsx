@@ -257,6 +257,7 @@ export const MaterialSelectorModal: React.FC<MaterialSelectorModalProps> = ({
         thickness: thickIn,
         kerf: kerfIn,
         hasGrain: editSheetHasGrain,
+        needsGrainConfirmation: false,
         costPerSheet: priceVal,
       };
       setMaterials((prev) =>

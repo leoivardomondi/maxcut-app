@@ -20,6 +20,7 @@ import {
 import { ExportCsvModal } from './ExportCsvModal';
 import { ImportCsvModal } from './ImportCsvModal';
 import { exportMaterialsToCsv, importMaterialsFromCsv } from '../core/maxcutCsv';
+import { ensureOdooBoardProduct } from '../core/odooClient';
 
 export type MaterialDialogSection = 'sheets' | 'edging' | 'hardware' | 'labour' | 'settings';
 
@@ -84,6 +85,8 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
   const [editorMode, setEditorMode] = useState<'add' | 'edit'>('edit');
   const [editingTargetId, setEditingTargetId] = useState<string>('');
   const openedSheetMaterialRef = useRef<string>();
+  const duplicatedSheetIdsRef = useRef<Set<string>>(new Set());
+  const [odooSyncNotice, setOdooSyncNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [sortCol, setSortCol] = useState<'code' | 'name' | 'metric' | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [colWidths, setColWidths] = useState<{ code: number; name: number; metric: number }>({
@@ -553,8 +556,16 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
     if (section === 'sheets') {
       const m = materials.find((x) => x.id === selectedId);
       if (!m) return;
-      const copy: SheetMaterial = { ...m, id: `mat-${ts}`, name: `${m.name} (Copy)` };
+      const copy: SheetMaterial = {
+        ...m,
+        id: `mat-${ts}`,
+        name: `${m.name} (Copy)`,
+        odooProductId: undefined,
+        odooServiceProductId: undefined,
+        needsGrainConfirmation: false,
+      };
       setMaterials((prev) => [...prev, copy]);
+      duplicatedSheetIdsRef.current.add(copy.id);
       setSelectedId(copy.id);
     } else if (section === 'edging') {
       const e = edgingMaterials.find((x) => x.id === selectedId);
@@ -664,15 +675,49 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
         productUrl: editProductUrl.trim(),
         reportTags: editReportTags,
         previewImageDataUrl,
+        needsGrainConfirmation: false,
         color: editColor,
+      };
+
+      const odooCfg = settings.odooAddon;
+      const syncBoardToOdoo = (savedSheet: SheetMaterial) => {
+        if (!odooCfg?.enabled || !odooCfg.serverUrl?.trim() || !odooCfg.apiKey?.trim()) return;
+        if (/\(copy\)\s*$/i.test(savedSheet.name)) return;
+        setOdooSyncNotice({ ok: true, text: `Checking Odoo for "${savedSheet.name}"...` });
+        void ensureOdooBoardProduct(odooCfg, savedSheet)
+          .then((res) => {
+            duplicatedSheetIdsRef.current.delete(savedSheet.id);
+            setMaterials((prev) =>
+              prev.map((m) => (m.id === savedSheet.id ? { ...m, odooProductId: res.product.id } : m))
+            );
+            setOdooSyncNotice({
+              ok: true,
+              text:
+                res.status === 'created'
+                  ? `Created in Odoo (Goods / Boards): ${res.product.name}`
+                  : `Already exists in Odoo: ${res.product.name} — linked without creating a duplicate.`,
+            });
+          })
+          .catch((err) => {
+            setOdooSyncNotice({
+              ok: false,
+              text: `Saved in MaxCut, but Odoo board sync failed: ${err instanceof Error ? err.message : String(err)}`,
+            });
+          });
       };
 
       if (editorMode === 'add') {
         const created: SheetMaterial = { id: `mat-${Date.now()}`, ...payload };
         setMaterials((prev) => [...prev, created]);
         setSelectedId(created.id);
+        syncBoardToOdoo(created);
       } else {
+        const prevSheet = materials.find((m) => m.id === editingTargetId);
+        const updated: SheetMaterial = { ...(prevSheet || { id: editingTargetId }), ...payload, id: editingTargetId };
         setMaterials((prev) => prev.map((m) => (m.id === editingTargetId ? { ...m, ...payload } : m)));
+        if (duplicatedSheetIdsRef.current.has(editingTargetId) || !prevSheet?.odooProductId) {
+          syncBoardToOdoo(updated);
+        }
       }
     } else if (section === 'edging') {
       const optThk = parseDimension(editOptThicknessText, unit) ?? 1 / 25.4;
@@ -1159,6 +1204,26 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
             )}
           </div>
         </div>
+
+        {/* Odoo Auto-Sync Notice */}
+        {odooSyncNotice && section === 'sheets' && (
+          <div
+            className={`mx-2.5 mt-1 px-2.5 py-1 text-[11.5px] border flex items-center justify-between gap-2 ${
+              odooSyncNotice.ok
+                ? 'bg-[#eff6ff] border-[#93c5fd] text-[#1e3a8a]'
+                : 'bg-[#fef2f2] border-[#fca5a5] text-[#991b1b]'
+            }`}
+          >
+            <span className="truncate">{odooSyncNotice.text}</span>
+            <button
+              type="button"
+              onClick={() => setOdooSyncNotice(null)}
+              className="text-[11px] underline shrink-0 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {/* Main Table (Exact Real MaxCut Columns + Sort & Drag-Resize Headers across all 4 sections) */}
         <div className="flex-1 overflow-auto bg-white mx-2.5 mt-1 border border-[#8e8f8f]">

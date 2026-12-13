@@ -297,6 +297,37 @@ export function areBoardsStrictlyCompatible(
 }
 
 /**
+ * Match a MaxCut Sheet Material against active Odoo Goods / Boards products
+ * by checking board color/name, substrate/type, thickness, finish, and backer parity.
+ */
+export function matchBoardToOdooPhysicalBoard(
+  maxcutBoardName: string,
+  thicknessMm: number | null,
+  odooBoards: OdooProductLite[]
+): OdooProductLite | null {
+  const parsed = decomposeBoardName(maxcutBoardName);
+  const target: BoardAttributes = {
+    ...parsed,
+    thicknessMm: parsed.thicknessMm ?? (thicknessMm !== null && Number.isFinite(thicknessMm) ? Math.round(thicknessMm * 10) / 10 : null),
+  };
+  if (!target.normalized) return null;
+
+  // 1. Exact normalized name match
+  const exact = odooBoards.find((p) => normalizeOdooText(p.name) === target.normalized);
+  if (exact) return exact;
+
+  // 2. Strict attribute match (colorFamily + substrate + thicknessMm + finish + backer parity)
+  const targetIsBacker = /\bbacker\b/i.test(target.normalized);
+  const strict = odooBoards.find((p) => {
+    const candidate = decomposeBoardName(p.name);
+    const candidateIsBacker = /\bbacker\b/i.test(candidate.normalized);
+    if (targetIsBacker !== candidateIsBacker) return false;
+    return areBoardsStrictlyCompatible(target, candidate);
+  });
+  return strict ?? null;
+}
+
+/**
  * Match a MaxCut Sheet Material name (e.g. "White MDF 18mm") to an Odoo Cutting Service
  * (e.g. "Cutting White MDF 18mm").
  */

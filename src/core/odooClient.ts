@@ -5,8 +5,8 @@
  */
 
 import { desktopHttpRequest } from './desktopBridge';
-import { CustomerRecord, OdooAddonSettings } from './types';
-import { OdooProductLite } from './odooProductClassifier';
+import { CustomerRecord, OdooAddonSettings, SheetMaterial } from './types';
+import { matchBoardToOdooPhysicalBoard, OdooProductLite } from './odooProductClassifier';
 
 export interface OdooSaleOrderRecord {
   id: number;
@@ -340,6 +340,67 @@ export async function fetchOdooBoardProducts(cfg: OdooAddonSettings): Promise<Od
   return products.filter(p => p.categ_id && ids.has(p.categ_id[0]) && goodsTypes.includes(p.type || ''));
 }
 
+export interface EnsureOdooBoardResult {
+  status: 'existing' | 'created';
+  product: OdooProductLite;
+}
+
+/**
+ * Checks whether a MaxCut SheetMaterial already exists in Odoo (Goods / Boards)
+ * by color/name, substrate/type, and thickness. Creates it in Odoo only if absent.
+ */
+export async function ensureOdooBoardProduct(
+  cfg: OdooAddonSettings,
+  material: Pick<SheetMaterial, 'name' | 'code' | 'importCode' | 'thickness' | 'costPerSheet' | 'pricePerSheet'>,
+  existingBoards?: OdooProductLite[]
+): Promise<EnsureOdooBoardResult> {
+  const boards = existingBoards ?? (await fetchOdooBoardProducts(cfg));
+  const thicknessMm = material.thickness > 0 ? Math.round(material.thickness * 25.4 * 10) / 10 : null;
+  const matched = matchBoardToOdooPhysicalBoard(material.name, thicknessMm, boards);
+  if (matched) {
+    return { status: 'existing', product: matched };
+  }
+
+  const categories = await odooSearchReadAll<{ id: number; complete_name?: string }>(
+    cfg,
+    'product.category',
+    [['complete_name', '=', 'Goods / Boards']],
+    ['id', 'complete_name']
+  );
+  const categoryId = categories[0]?.id;
+  if (!categoryId) {
+    throw new Error('Odoo product category "Goods / Boards" was not found.');
+  }
+
+  const optionalFields = await odooAvailableFields(cfg, 'product.product', ['is_storable']);
+  const defaultCode = (material.importCode || material.code || '').trim() || false;
+  const vals: Record<string, unknown> = {
+    name: material.name.trim(),
+    categ_id: categoryId,
+    type: 'consu',
+    ...(optionalFields.has('is_storable') ? { is_storable: true } : {}),
+    ...(defaultCode ? { default_code: defaultCode } : {}),
+    standard_price: material.costPerSheet || 0,
+    list_price: material.pricePerSheet || material.costPerSheet || 0,
+  };
+
+  const createdId = await odooCreate(cfg, 'product.product', vals);
+  if (!Number.isInteger(createdId) || createdId <= 0) {
+    throw new Error(`Odoo did not return a valid product ID when creating "${material.name}".`);
+  }
+
+  const createdProduct: OdooProductLite = {
+    id: createdId,
+    name: material.name.trim(),
+    default_code: defaultCode,
+    standard_price: material.costPerSheet || 0,
+    list_price: material.pricePerSheet || material.costPerSheet || 0,
+    categ_id: [categoryId, 'Goods / Boards'],
+    type: 'consu',
+  };
+  return { status: 'created', product: createdProduct };
+}
+
 export async function fetchOdooCustomers(cfg: OdooAddonSettings): Promise<CustomerRecord[]> {
   type Partner = { id: number; name: string; email: string | false; phone: string | false; mobile?: string | false;
     street: string | false; street2: string | false; city: string | false; zip: string | false;
@@ -377,6 +438,28 @@ export async function searchOdooSaleOrders(
     cfg, 'sale.order', [[by === 'customer' ? 'partner_id.name' : 'name', 'ilike', q]],
     ['id', 'name', 'partner_id', 'state', 'locked', 'date_order'], 40, 'id desc'
   );
+}
+
+export async function fetchOdooOrderLinkDetails(cfg: OdooAddonSettings, link: { orderId: number; orderName: string }):
+  Promise<{ order: OdooSaleOrderRecord; invoiceNumber?: string }> {
+  const [order] = await odooSearchRead<OdooSaleOrderRecord & { invoice_ids?: number[] }>(cfg, 'sale.order',
+    [['id', '=', link.orderId], ['name', '=', link.orderName]], ['id', 'name', 'partner_id', 'state', 'locked', 'invoice_ids'], 1);
+  if (!order || order.id !== link.orderId || order.name !== link.orderName) {
+    throw new Error('The Odoo order could not be verified. Search for it again.');
+  }
+  if (!Array.isArray(order.invoice_ids)) return { order };
+  if (!order.invoice_ids.length) return { order, invoiceNumber: '' };
+
+  try {
+    const [invoice] = await odooSearchRead<{ name: string }>(cfg, 'account.move', [
+      ['id', 'in', order.invoice_ids], ['move_type', '=', 'out_invoice'], ['state', '=', 'posted'],
+      ['name', 'not in', [false, '/']],
+    ], ['name'], 1, 'invoice_date desc, id desc');
+    return { order, invoiceNumber: invoice?.name?.trim() || '' };
+  } catch {
+    // Sales users may be able to read the order but lack access to Accounting.
+    return { order };
+  }
 }
 
 export async function postOdooJobSummary(cfg: OdooAddonSettings, link: { orderId: number; orderName: string },

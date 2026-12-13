@@ -50,6 +50,7 @@ import { SaveUnsavedChangesModal } from './components/SaveUnsavedChangesModal';
 import { CustomerSelectorModal } from './components/CustomerSelectorModal';
 import { OdooAddonModal } from './components/OdooAddonModal';
 import { SendToOdooModal } from './components/SendToOdooModal';
+import { BoardGrainConfirmModal } from './components/BoardGrainConfirmModal';
 import { DesktopUpdatesModal } from './components/DesktopUpdatesModal';
 import { generateSheetDxf, DxfExportOptions } from './core/dxfExporter';
 import { renderSheetToPngBlob } from './core/pngExporter';
@@ -2689,6 +2690,27 @@ const MainWorkspace: React.FC = () => {
           setPendingOdooSaveName(name);
         }}
       />
+
+      {/* Confirm Grain Direction for any Odoo-imported board used in the open job */}
+      {(() => {
+        const usedIds = new Set(panels.filter((p) => p.enabled).map((p) => p.materialId));
+        const unconfirmed = materials.filter((m) => usedIds.has(m.id) && m.needsGrainConfirmation);
+        if (!unconfirmed.length) return null;
+        return (
+          <BoardGrainConfirmModal
+            boards={unconfirmed}
+            onConfirm={(choices) => {
+              setMaterials((prev) =>
+                prev.map((m) =>
+                  choices[m.id] !== undefined
+                    ? { ...m, hasGrain: choices[m.id], needsGrainConfirmation: false }
+                    : m
+                )
+              );
+            }}
+          />
+        );
+      })()}
     </div>
   );
 };

@@ -9,6 +9,7 @@ import {
   formatOdooAutoSaveJobName,
   formatOrdinalDayMonth,
   matchBoardToOdooCuttingService,
+  matchBoardToOdooPhysicalBoard,
   matchEdgingToOdooService,
   odooEdgingRollToMaxCutName,
   OdooProductLite,
@@ -135,5 +136,19 @@ describe('odooProductClassifier', () => {
     expect(res.totalGrooveMeters).toBeCloseTo(3.0, 3);
     expect(res.totalGrooveCount).toBe(4);
     expect(res.totalEnabledPanelCount).toBe(2);
+  });
+
+  it('matches physical Odoo boards strictly by color/name, substrate, thickness, and backer parity', () => {
+    const odooBoards: OdooProductLite[] = [
+      { id: 101, name: 'White Particle 18mm', categ_id: [1, 'Goods / Boards'], type: 'consu' },
+      { id: 102, name: 'White MDF 18mm', categ_id: [1, 'Goods / Boards'], type: 'consu' },
+      { id: 103, name: 'Backer Esperanza MDF 3mm', categ_id: [1, 'Goods / Boards'], type: 'consu' },
+    ];
+
+    expect(matchBoardToOdooPhysicalBoard('white  particle 18mm', 18, odooBoards)?.id).toBe(101);
+    expect(matchBoardToOdooPhysicalBoard('White Particle 9mm', 9, odooBoards)).toBeNull();
+    expect(matchBoardToOdooPhysicalBoard('White Waterproof 18mm', 18, odooBoards)).toBeNull();
+    expect(matchBoardToOdooPhysicalBoard('Backer Esperanza mdf 3mm', 3, odooBoards)?.id).toBe(103);
+    expect(matchBoardToOdooPhysicalBoard('Esperanza MDF 3mm', 3, odooBoards)).toBeNull();
   });
 });
