@@ -92,6 +92,16 @@ export function DesktopUpdatesModal({
     onRestart();
   };
 
+  const openLauncher = async () => {
+    setError('');
+    setBusy(true);
+    const result = await desktopUpdateRequest('openDesktopLauncher');
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.error || 'Could not open MaxCut Launcher.');
+    }
+  };
+
   const openDownloadInBrowser = () => {
     const url = githubUpdate?.installerUrl || githubUpdate?.releaseUrl || GITHUB_LATEST_RELEASE_PAGE;
     window.open(url, '_blank', 'noopener,noreferrer');
@@ -203,6 +213,16 @@ export function DesktopUpdatesModal({
             >
               <Download className="w-3.5 h-3.5" />
               Update via Launcher
+            </button>
+          )}
+          {!githubAvailable && info?.hasLauncher && (
+            <button
+              type="button"
+              disabled={busy}
+              className="mc-odoo-button"
+              onClick={() => void openLauncher()}
+            >
+              Open Launcher
             </button>
           )}
           {githubAvailable && !info?.hasLauncher && (

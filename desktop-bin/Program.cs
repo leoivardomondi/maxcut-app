@@ -390,11 +390,12 @@ namespace MaxCutStudio
                     PostResponse(result);
                     return;
                 }
-                if (action == "downloadDesktopUpdate" || action == "prepareDesktopUpdate" || action == "launchDesktopUpdater")
+                if (action == "downloadDesktopUpdate" || action == "prepareDesktopUpdate" || action == "launchDesktopUpdater" || action == "openDesktopLauncher")
                 {
                     if (action == "downloadDesktopUpdate") await updates.Download();
                     else if (action == "prepareDesktopUpdate") await updates.PrepareRestart();
-                    else updates.LaunchUpdater();
+                    else if (action == "launchDesktopUpdater") updates.LaunchUpdater(true);
+                    else updates.LaunchUpdater(false);
                     PostResponse(new Dictionary<string, object> { { "requestId", requestId }, { "ok", true } });
                     return;
                 }
@@ -423,15 +424,19 @@ namespace MaxCutStudio
                                 if (header.Key.Equals("Authorization", StringComparison.OrdinalIgnoreCase) ||
                                     header.Key.Equals("X-Odoo-Database", StringComparison.OrdinalIgnoreCase))
                                     request.Headers.Add(header.Key, Convert.ToString(header.Value));
+                                else if (header.Key.Equals("User-Agent", StringComparison.OrdinalIgnoreCase) ||
+                                         header.Key.Equals("Accept", StringComparison.OrdinalIgnoreCase))
+                                    request.Headers.TryAddWithoutValidation(header.Key, Convert.ToString(header.Value));
                             }
                         }
                         using (var response = await client.SendAsync(request))
                         {
                             string responseBody = await response.Content.ReadAsStringAsync();
+                            string prefix = target.Host.Equals("api.github.com", StringComparison.OrdinalIgnoreCase) ? "GitHub" : "Odoo";
                             PostResponse(new Dictionary<string, object> {
                                 { "requestId", requestId }, { "ok", response.IsSuccessStatusCode },
                                 { "status", (int)response.StatusCode }, { "body", responseBody },
-                                { "error", response.IsSuccessStatusCode ? null : "Odoo HTTP " + (int)response.StatusCode }
+                                { "error", response.IsSuccessStatusCode ? null : prefix + " HTTP " + (int)response.StatusCode }
                             });
                         }
                     }

@@ -41,6 +41,7 @@ Source: "{#WebViewInstaller}"; DestName: "WebView2Setup.exe"; Flags: dontcopy
 Name: "{userprograms}\MaxCut Business Edition"; Filename: "{app}\MaxCutLauncher.exe"; WorkingDir: "{app}"
 Name: "{userprograms}\MaxCut Launcher (Updates)"; Filename: "{app}\MaxCutLauncher.exe"; Parameters: "--launcher"; WorkingDir: "{app}"
 Name: "{userdesktop}\MaxCut Business Edition"; Filename: "{app}\MaxCutLauncher.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{userdesktop}\MaxCut Launcher"; Filename: "{app}\MaxCutLauncher.exe"; Parameters: "--launcher"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "{#InstallKey}"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletekey

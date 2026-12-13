@@ -81,14 +81,14 @@ namespace MaxCutStudio
             };
         }
 
-        internal void LaunchUpdater()
+        internal void LaunchUpdater(bool autoUpdate = true)
         {
             if (!HasLauncher) throw new InvalidOperationException("MaxCut Launcher was not found. Install MaxCut using MaxCut Setup to enable launcher updates.");
             string launcherPath = Path.Combine(root, "MaxCutLauncher.exe");
             Process.Start(new ProcessStartInfo(launcherPath)
             {
                 WorkingDirectory = root,
-                Arguments = "--update",
+                Arguments = autoUpdate ? "--update" : "--launcher",
                 UseShellExecute = false
             });
         }

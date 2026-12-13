@@ -173,7 +173,7 @@ export interface DesktopUpdateInfo {
 }
 
 export function desktopUpdateRequest(
-  action: 'getDesktopInfo' | 'checkDesktopUpdate' | 'downloadDesktopUpdate' | 'prepareDesktopUpdate' | 'launchDesktopUpdater'
+  action: 'getDesktopInfo' | 'checkDesktopUpdate' | 'downloadDesktopUpdate' | 'prepareDesktopUpdate' | 'launchDesktopUpdater' | 'openDesktopLauncher'
 ): Promise<DesktopUpdateInfo> {
   return sendRequest<DesktopUpdateInfo>(action, {}, action === 'downloadDesktopUpdate' ? 270000 : 30000);
 }
