@@ -1296,6 +1296,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [panels, groups]);
 
   const [optimizationRevision, setOptimizationRevision] = useState(0);
+  const [optimizationRequested, setOptimizationRequested] = useState(false);
   const [projectRevision, setProjectRevision] = useState(0);
   const packingInputs = useMemo(() => ({
     args: [effectivePanels, materials, edgingMaterials, projectSettings, grainMatchGroups] as Parameters<typeof runOptimization>,
@@ -1304,14 +1305,19 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     edgingItems, hardware, labour, groups, unit, optimizationRevision, projectRevision]);
   const [openedInputs, setOpenedInputs] = useState(packingInputs);
   const openingProject = openedInputs.projectRevision !== projectRevision;
-  if (openingProject) setOpenedInputs(packingInputs);
+  const [completedPlan, setCompletedPlan] = useState<{ inputs: typeof packingInputs; result: OptimizationResult }>();
+  if (openingProject) {
+    setOpenedInputs(packingInputs);
+    setOptimizationRequested(false);
+    if (completedPlan) setCompletedPlan(undefined);
+  }
   const hasPanelsToOptimize = useMemo(() =>
     effectivePanels.some(panel => panel.enabled && panel.quantity > 0), [effectivePanels]);
   const emptyResult = useMemo(() => runOptimization([], [], [], projectSettings), [projectSettings]);
-  const [completedPlan, setCompletedPlan] = useState<{ inputs: typeof packingInputs; result: OptimizationResult }>();
   const [selectedSheetIndex, setSelectedSheetIndex] = useState(0);
   const currentPlan = completedPlan?.inputs === packingInputs ? completedPlan.result : undefined;
-  const isOptimizing = !openingProject && packingInputs !== openedInputs && hasPanelsToOptimize && !currentPlan;
+  const isOptimizing = !openingProject && optimizationRequested && hasPanelsToOptimize && !currentPlan;
+  const isOptimizationStale = !openingProject && !isOptimizing && hasPanelsToOptimize && !currentPlan;
 
   useLayoutEffect(() => {
     if (!isOptimizing) return;
@@ -1322,6 +1328,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       worker?.terminate();
       if (!cancelled) {
         setCompletedPlan({ inputs: packingInputs, result });
+        setOptimizationRequested(false);
         setSelectedSheetIndex(0);
         setActiveTab('layout');
       }
@@ -1349,7 +1356,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [isOptimizing, packingInputs, setActiveTab]);
 
   const optimizationResult = useMemo(() => {
-    const res = currentPlan ?? emptyResult;
+    const res = currentPlan ?? (completedPlan?.inputs.projectRevision === projectRevision ? completedPlan.result : undefined) ?? emptyResult;
     const activeEdgingItems = edgingItems.filter((item) => {
       if (item.enabled === false) return false;
       if (item.groupId) {
@@ -1393,11 +1400,8 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return res;
   }, [currentPlan, emptyResult, edgingMaterials, edgingItems, groups]);
 
-  // Display the result for the current inputs. Keeping a second result state
-  // left the old diagrams visible after material/settings edits.
-  const isOptimizationStale = false;
-
   const reOptimize = useCallback(() => {
+    setOptimizationRequested(true);
     setOptimizationRevision(revision => revision + 1);
   }, []);
 

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useProjectStore } from '../store/useProjectStore';
 import { computeJobCosting } from '../core/costingEngine';
 import { formatCurrency } from '../core/currency';
+import { ReOptimizationOverlay } from './ReOptimizationOverlay';
 
 interface SummaryTabProps {
   onOpenAddPanel?: () => void;
@@ -29,6 +30,8 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({ onOpenAddPanel }) => {
     jobDetails,
     settings,
     optimizationResult,
+    isOptimizationStale,
+    reOptimize,
   } = useProjectStore();
 
   const [selectedRowId, setSelectedRowId] = useState<string>('');
@@ -138,7 +141,8 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({ onOpenAddPanel }) => {
   };
 
   return (
-    <div className="h-full w-full flex bg-[#ffffff] text-[#000] select-none overflow-hidden p-[4px] gap-[6px]">
+    <div className="relative h-full w-full flex bg-[#ffffff] text-[#000] select-none overflow-hidden p-[4px] gap-[6px]">
+      {isOptimizationStale && <ReOptimizationOverlay onReOptimize={reOptimize} />}
       {/* LEFT COLUMN (~62%): Resources Summary + Bottom-Right Financial Totals */}
       <section className="flex-[62] min-w-0 flex flex-col overflow-hidden">
         {/* Bordered Resources Summary Table Box */}

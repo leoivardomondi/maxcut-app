@@ -19,6 +19,7 @@ import { PanelItem, PlacedPart } from '../core/types';
 import { SettingsDialogMode } from './MaxCutSettingsDialog';
 import { LayoutComparison } from './LayoutComparison';
 import { LayoutPanelActions } from './LayoutPanelActions';
+import { ReOptimizationOverlay } from './ReOptimizationOverlay';
 import { ShortcutBadge } from './TopToolbar';
 
 interface SheetLayoutTabProps {
@@ -73,7 +74,9 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
     settings,
     setSettings,
     optimizationResult,
+    isOptimizationStale,
     isOptimizing,
+    reOptimize,
     optimizeWithoutReference,
   } = useProjectStore();
 
@@ -236,6 +239,14 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
 
   if (isOptimizing) return <div className="flex-1 bg-[#f4f4f4]" aria-busy="true" />;
 
+  if (!activeSheet && isOptimizationStale) {
+    return (
+      <div className="relative flex-1 bg-[#f4f4f4] select-none">
+        <ReOptimizationOverlay onReOptimize={reOptimize} />
+      </div>
+    );
+  }
+
   if (!activeSheet) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center bg-[#f4f4f4] select-none p-8">
@@ -344,7 +355,8 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
       : lf.screenPanelFillColor;
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[#ffffff] text-[#000] select-none overflow-hidden p-[4px] gap-[4px]">
+    <div className="relative flex-1 flex flex-col min-h-0 bg-[#ffffff] text-[#000] select-none overflow-hidden p-[4px] gap-[4px]">
+      {isOptimizationStale && <ReOptimizationOverlay onReOptimize={reOptimize} />}
       {showComparison && optimizationResult.usesReferenceLayouts && <LayoutComparison
         reference={optimizationResult} optimize={optimizeWithoutReference} unit={unit}
         onClose={() => setShowComparison(false)}
