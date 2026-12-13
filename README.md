@@ -15,6 +15,7 @@ Anyone can download the latest Windows installer directly from GitHub Releases:
 2. Download **`MaxCut-Setup-<version>.exe`** (and optional `.sha256` checksum).
 3. Run the installer — it installs the standalone native Windows desktop app with the beveled MaxCut icon and Start Menu / Desktop shortcuts.
 4. Works **100% offline** after installation (no browser tabs, no local server setup, no subscription lock-in).
+5. **Automatic Update Reminders & 1-Click Launcher Updates:** MaxCut checks GitHub Releases quietly in the background and shows an in-app **Update Available** popup when a newer version is out. Clicking **Update via Launcher** (or opening **MaxCut Launcher (Updates)** from the Start Menu) downloads the latest installer, verifies its SHA-256 checksum, installs into a versioned folder (with 1-click rollback), and relaunches MaxCut automatically.
 
 > **Note:** On Windows 10/11, the lightweight (~4.7 MB) installer uses the built-in Microsoft Edge WebView2 Runtime. For air-gapped PCs without Edge/WebView2, see [Building an Offline Installer](#building-the-windows-installer).
 

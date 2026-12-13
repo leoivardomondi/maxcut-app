@@ -72,11 +72,25 @@ namespace MaxCutStudio
             }
         }
 
+        internal bool HasLauncher { get { return root != null && File.Exists(Path.Combine(root, "MaxCutLauncher.exe")); } }
+
         internal Dictionary<string, object> Info()
         {
             return new Dictionary<string, object> {
-                { "ok", true }, { "version", VersionLabel }, { "installed", IsInstalled }, { "configured", channel != null }
+                { "ok", true }, { "version", VersionLabel }, { "installed", IsInstalled }, { "configured", channel != null }, { "hasLauncher", HasLauncher }
             };
+        }
+
+        internal void LaunchUpdater()
+        {
+            if (!HasLauncher) throw new InvalidOperationException("MaxCut Launcher was not found. Install MaxCut using MaxCut Setup to enable launcher updates.");
+            string launcherPath = Path.Combine(root, "MaxCutLauncher.exe");
+            Process.Start(new ProcessStartInfo(launcherPath)
+            {
+                WorkingDirectory = root,
+                Arguments = "--update",
+                UseShellExecute = false
+            });
         }
 
         private static bool IsHttps(Uri uri)

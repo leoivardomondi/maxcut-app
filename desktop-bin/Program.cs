@@ -390,10 +390,11 @@ namespace MaxCutStudio
                     PostResponse(result);
                     return;
                 }
-                if (action == "downloadDesktopUpdate" || action == "prepareDesktopUpdate")
+                if (action == "downloadDesktopUpdate" || action == "prepareDesktopUpdate" || action == "launchDesktopUpdater")
                 {
                     if (action == "downloadDesktopUpdate") await updates.Download();
-                    else await updates.PrepareRestart();
+                    else if (action == "prepareDesktopUpdate") await updates.PrepareRestart();
+                    else updates.LaunchUpdater();
                     PostResponse(new Dictionary<string, object> { { "requestId", requestId }, { "ok", true } });
                     return;
                 }

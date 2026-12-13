@@ -166,13 +166,14 @@ export interface DesktopUpdateInfo {
   version?: string;
   installed?: boolean;
   configured?: boolean;
+  hasLauncher?: boolean;
   availableVersion?: string;
   notes?: string;
   error?: string;
 }
 
 export function desktopUpdateRequest(
-  action: 'getDesktopInfo' | 'checkDesktopUpdate' | 'downloadDesktopUpdate' | 'prepareDesktopUpdate'
+  action: 'getDesktopInfo' | 'checkDesktopUpdate' | 'downloadDesktopUpdate' | 'prepareDesktopUpdate' | 'launchDesktopUpdater'
 ): Promise<DesktopUpdateInfo> {
   return sendRequest<DesktopUpdateInfo>(action, {}, action === 'downloadDesktopUpdate' ? 270000 : 30000);
 }

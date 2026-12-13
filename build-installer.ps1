@@ -54,7 +54,7 @@ try {
     }
     $csc = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     $launcher = Join-Path $stage 'MaxCutLauncher.exe'
-    & $csc /nologo /optimize+ /target:winexe /platform:x64 /r:System.dll /r:System.Windows.Forms.dll "/win32icon:$root\desktop-bin\maxcut.ico" "/out:$launcher" (Join-Path $root 'installer\Launcher.cs')
+    & $csc /nologo /optimize+ /target:winexe /platform:x64 /r:System.dll /r:System.Drawing.dll /r:System.Net.Http.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll "/win32icon:$root\desktop-bin\maxcut.ico" "/out:$launcher" (Join-Path $root 'installer\Launcher.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Could not compile the MaxCut launcher.' }
 
     $arguments = @("/DAppVersion=$version", "/DStaging=$stage", "/DInstallKey=$productRegistryKey", "/O$stage")

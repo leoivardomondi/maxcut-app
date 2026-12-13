@@ -52,6 +52,13 @@ import { OdooAddonModal } from './components/OdooAddonModal';
 import { SendToOdooModal } from './components/SendToOdooModal';
 import { BoardGrainConfirmModal } from './components/BoardGrainConfirmModal';
 import { DesktopUpdatesModal } from './components/DesktopUpdatesModal';
+import {
+  checkGithubReleaseUpdate,
+  getSkippedUpdateVersion,
+  markAutoUpdateChecked,
+  shouldRunAutoUpdateCheck,
+  type GithubReleaseCheckResult,
+} from './core/githubUpdates';
 import { generateSheetDxf, DxfExportOptions } from './core/dxfExporter';
 import { renderSheetToPngBlob } from './core/pngExporter';
 import {
@@ -68,6 +75,7 @@ import {
   desktopGetInitialFile,
   DesktopOpenResult,
   desktopConfirmCloseReady,
+  desktopUpdateRequest,
 } from './core/desktopBridge';
 import JSZip from 'jszip';
 import { formatDimension } from './core/units';
@@ -211,7 +219,40 @@ const MainWorkspace: React.FC = () => {
   const [odooAddonModalOpen, setOdooAddonModalOpen] = useState(false);
   const [sendToOdooModalOpen, setSendToOdooModalOpen] = useState(false);
   const [desktopUpdateMode, setDesktopUpdateMode] = useState<'check' | 'about' | null>(null);
+  const [autoGithubUpdate, setAutoGithubUpdate] = useState<GithubReleaseCheckResult | null>(null);
   const [pendingOdooSaveName, setPendingOdooSaveName] = useState<string | null>(null);
+
+  // Automatic background startup check for newer GitHub Releases (in-app update popup)
+  useEffect(() => {
+    if (!shouldRunAutoUpdateCheck()) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          let currentVersion = new URLSearchParams(window.location.search).get('appVersion') || '';
+          if (isDesktopHost()) {
+            const info = await desktopUpdateRequest('getDesktopInfo');
+            if (!active) return;
+            if (info.ok && info.version) currentVersion = info.version;
+          }
+          if (!currentVersion) return;
+          const result = await checkGithubReleaseUpdate(currentVersion);
+          if (!active) return;
+          markAutoUpdateChecked();
+          if (result.isUpdateAvailable && result.latestVersion !== getSkippedUpdateVersion()) {
+            setAutoGithubUpdate(result);
+            setDesktopUpdateMode('check');
+          }
+        } catch {
+          // Silently ignore network/offline errors on background startup check.
+        }
+      })();
+    }, 3500);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   const handleAutoSaveOdooNamedJob = async (suggestedName: string) => {
     const cleanName = suggestedName.replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -1984,7 +2025,10 @@ const MainWorkspace: React.FC = () => {
         onOpenSendToMachineModal={() => setSendToMachineModalOpen(true)}
         onRequestNewProject={handleRequestNewProject}
         onRequestExit={handleRequestExit}
-        onCheckForUpdates={() => setDesktopUpdateMode('check')}
+        onCheckForUpdates={() => {
+          setAutoGithubUpdate(null);
+          setDesktopUpdateMode('check');
+        }}
         onAbout={() => setDesktopUpdateMode('about')}
         onOpenProjectClick={handleRequestOpenProject}
         onOpenRecentFile={handleOpenRecentFile}
@@ -2668,7 +2712,11 @@ const MainWorkspace: React.FC = () => {
 
       {desktopUpdateMode && <DesktopUpdatesModal
         mode={desktopUpdateMode}
-        onClose={() => setDesktopUpdateMode(null)}
+        initialGithubUpdate={autoGithubUpdate}
+        onClose={() => {
+          setDesktopUpdateMode(null);
+          setAutoGithubUpdate(null);
+        }}
         onRestart={restartForDesktopUpdate}
       />}
 
