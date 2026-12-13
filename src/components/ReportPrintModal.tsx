@@ -11,7 +11,6 @@ import { generateCode39Svg, generateQrMatrixSvg } from '../core/barcodes';
 import { exportLabelsToXlsx } from '../core/excelIo';
 import { EdgingMaterial, OptimizedSheet } from '../core/types';
 import { MaxCutLogo } from './MaxCutLogo';
-import { isDesktopHost } from '../core/desktopBridge';
 
 export type ReportPrintModalMode = 'labels' | 'reports' | null;
 
@@ -138,31 +137,6 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
   const [previewHtml, setPreviewHtml] = useState<string>('');
   const [previewOpen, setPreviewOpen] = useState(false);
   const mcbrsInputRef = useRef<HTMLInputElement | null>(null);
-  const reportListRef = useRef<HTMLDivElement | null>(null);
-  const [reportDisplayScale, setReportDisplayScale] = useState(() =>
-    isDesktopHost() ? window.devicePixelRatio || 1 : 1);
-  const [reportListPadding, setReportListPadding] = useState(0);
-
-  useEffect(() => {
-    if (mode !== 'reports' || !isDesktopHost()) return;
-    const readScale = () => setReportDisplayScale(window.devicePixelRatio || 1);
-    const resolution = window.matchMedia(`(resolution: ${reportDisplayScale}dppx)`);
-    resolution.addEventListener('change', readScale);
-    window.addEventListener('resize', readScale);
-    readScale();
-    return () => {
-      resolution.removeEventListener('change', readScale);
-      window.removeEventListener('resize', readScale);
-    };
-  }, [mode, reportDisplayScale]);
-
-  useEffect(() => {
-    const list = reportListRef.current;
-    if (!list || mode !== 'reports' || activeTab !== 'single') return;
-    const observer = new ResizeObserver(() => setReportListPadding(list.clientHeight % 30));
-    observer.observe(list);
-    return () => observer.disconnect();
-  }, [mode, activeTab]);
 
   useEffect(() => {
     if (mode) {
@@ -2144,10 +2118,10 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
   const totalBatchCopies = Object.values(batchCopies).reduce((s, n) => s + (n || 0), 0);
   const reports = mode === 'reports';
   const classicBtn =
-    'h-[24px] min-w-[76px] px-3 border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e5f1fb] hover:to-[#cce4f7] hover:border-[#0078d7] text-[11.5px] text-[#111] rounded-[1px] cursor-pointer';
+    'h-[28px] min-w-[88px] px-3.5 border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e5f1fb] hover:to-[#cce4f7] hover:border-[#0078d7] text-[13px] text-[#111] rounded-[1px] cursor-pointer';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 select-none text-[12px] text-[#111]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 select-none text-[13px] text-[#111]">
       <input
         ref={mcbrsInputRef}
         type="file"
@@ -2161,26 +2135,21 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
         aria-modal="true"
         aria-labelledby="report-print-title"
         data-report-picker={reports || undefined}
-        style={reports ? {
-          zoom: 1 / reportDisplayScale,
-          maxWidth: `calc(${100 * reportDisplayScale}vw - ${32 * reportDisplayScale}px)`,
-          maxHeight: `calc(${100 * reportDisplayScale}dvh - ${32 * reportDisplayScale}px)`,
-        } : undefined}
-        className={`max-h-[90vh] max-w-[94vw] border border-[#707070] bg-[#f0f0f0] shadow-[0_8px_28px_rgba(0,0,0,0.38)] rounded-[4px] flex flex-col overflow-hidden text-[12px] text-[#111] ${
+        className={`max-h-[90vh] max-w-[94vw] border border-[#707070] bg-[#f0f0f0] shadow-[0_8px_28px_rgba(0,0,0,0.38)] rounded-[4px] flex flex-col overflow-hidden text-[13px] text-[#111] ${
           reports
-            ? 'w-[956px] h-[716px]'
+            ? 'w-[clamp(620px,50vw,780px)] h-[clamp(480px,68vh,640px)]'
             : 'w-[clamp(740px,62vw,1080px)] h-[clamp(520px,78vh,820px)]'
         }`}
       >
         {/* Title Bar */}
-        <div className="h-[28px] bg-white border-b border-[#dcdcdc] px-2.5 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-1.5 font-normal">
+        <div className="h-[30px] bg-white border-b border-[#dcdcdc] px-2.5 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2 font-normal">
             {reports ? (
-              <img src="/icons/maxcut/sml_report.png" alt="" className="w-3.5 h-3.5 object-contain" />
+              <img src="/icons/maxcut/sml_report.png" alt="" className="w-4 h-4 object-contain" />
             ) : (
               <MaxCutLogo className="w-4 h-4" />
             )}
-            <span id="report-print-title" className="text-[12px] text-[#111]">
+            <span id="report-print-title" className="text-[13px] text-[#111]">
               {mode === 'labels'
                 ? 'Print Labels & Barcodes (10 Roll & Sheet Templates)'
                 : 'Select a Report to Print'}
@@ -2190,9 +2159,9 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
             type="button"
             aria-label="Close print dialog"
             onClick={onClose}
-            className="w-6 h-5 flex items-center justify-center text-[#444] hover:bg-[#e81123] hover:text-white rounded-[2px] cursor-pointer"
+            className="w-7 h-6 flex items-center justify-center text-[#444] hover:bg-[#e81123] hover:text-white rounded-[2px] cursor-pointer"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -2203,7 +2172,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
               type="button"
               onClick={() => setActiveTab('single')}
               aria-pressed={activeTab === 'single'}
-              className={`min-w-[126px] px-4 py-1 text-[12px] rounded-t-[2px] border border-b-0 cursor-pointer ${
+              className={`min-w-[140px] px-5 py-1.5 text-[13px] rounded-t-[2px] border border-b-0 cursor-pointer ${
                 activeTab === 'single'
                   ? 'bg-white border-[#a0a0a0] text-[#111] -mb-[1px] z-10'
                   : 'bg-[#e4e4e4] border-[#bcbcbc] text-[#333] hover:bg-[#ededed]'
@@ -2215,7 +2184,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
               type="button"
               onClick={() => setActiveTab('batch')}
               aria-pressed={activeTab === 'batch'}
-              className={`min-w-[126px] px-4 py-1 text-[12px] rounded-t-[2px] border border-b-0 cursor-pointer ${
+              className={`min-w-[140px] px-5 py-1.5 text-[13px] rounded-t-[2px] border border-b-0 cursor-pointer ${
                 activeTab === 'batch'
                   ? 'bg-white border-[#a0a0a0] text-[#111] -mb-[1px] z-10'
                   : 'bg-[#e4e4e4] border-[#bcbcbc] text-[#333] hover:bg-[#ededed]'
@@ -2266,20 +2235,20 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
 
         {/* Classic Silver Banner for Reports (Matches Original MaxCut) */}
         {reports && (
-          <div className="bg-gradient-to-b from-[#e4e4e4] to-[#d0d0d0] px-4 py-2 border-b border-[#bdbdbd] flex items-center justify-between shrink-0 mx-2 mt-2 rounded-t-[2px]">
-            <h2 className="text-[20px] font-normal text-[#111] leading-tight">
+          <div className="bg-gradient-to-b from-[#e4e4e4] to-[#d0d0d0] px-4 py-2.5 border-b border-[#bdbdbd] flex items-center justify-between shrink-0 mx-2 mt-2 rounded-t-[2px]">
+            <h2 className="text-[22px] font-normal text-[#111] leading-tight">
               {activeTab === 'single' ? 'Single Report Print' : 'Batch Report Print'}
             </h2>
-            <HelpCircle className="w-5 h-5 text-[#1765a6] fill-[#1765a6]/15 shrink-0" />
+            <HelpCircle className="w-6 h-6 text-[#1765a6] fill-[#1765a6]/15 shrink-0" />
           </div>
         )}
 
         {/* Template List */}
-        <div className={`flex-1 min-h-0 flex flex-col overflow-hidden ${reports ? 'mx-2 bg-[#f5f5f5] px-3 pt-2 pb-3 border-x border-b border-[#d4d4d4]' : 'p-3'}`}>
+        <div className={`flex-1 min-h-0 flex flex-col overflow-hidden ${reports ? 'mx-2 bg-[#f5f5f5] px-3 pt-2.5 pb-3 border-x border-b border-[#d4d4d4]' : 'p-3'}`}>
           {reports && activeTab === 'single' && (
-            <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2 text-[11.5px]">
+            <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2 text-[13px]">
               <p className="text-[#111]">Select the report you want to print</p>
-              <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[#333]">
+              <label className="flex cursor-pointer items-center gap-1.5 text-[12.5px] text-[#333]">
                 <input
                   type="checkbox"
                   checked={showCostOnReports}
@@ -2319,10 +2288,8 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
           )}
 
           <div
-            ref={reportListRef}
             data-report-list={reports || undefined}
-            style={reports && activeTab === 'single' ? { paddingBottom: reportListPadding } : undefined}
-            className={`flex-1 min-h-0 overflow-y-auto bg-white border border-[#8e8f8f] ${reports && activeTab === 'single' ? 'snap-y snap-mandatory' : ''}`}
+            className="flex-1 min-h-0 overflow-y-auto bg-white border border-[#8e8f8f]"
           >
             {activeList.map((name) => {
               const isSelected = currentSelected === name;
@@ -2342,7 +2309,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
                       setPreviewOpen(true);
                     }
                   }}
-                  className={`flex items-center justify-between cursor-pointer px-2 py-[3px] text-[12px] border-y ${reports && activeTab === 'single' ? 'h-[30px] snap-start' : ''} ${
+                  className={`flex items-center justify-between cursor-pointer px-2.5 py-[4px] text-[13px] border-y ${
                     isSelected && activeTab === 'single'
                       ? 'bg-[#cce8ff] border-[#7eb4ea] text-[#000]'
                       : 'border-transparent hover:bg-[#e5f3ff]'
@@ -2379,9 +2346,9 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
             {reports && (
               <span
                 title="Keyboard Shortcuts: Double-click to preview, Esc to close"
-                className="px-1.5 py-0.5 border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] flex items-center justify-center"
+                className="h-[28px] px-2 border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] flex items-center justify-center rounded-[1px]"
               >
-                <svg viewBox="0 0 18 12" className="w-[15px] h-[10px]">
+                <svg viewBox="0 0 18 12" className="w-[18px] h-[12px]">
                   <rect x="0.5" y="0.5" width="17" height="11" rx="1" fill="#3a3a3a" stroke="#1f1f1f" strokeWidth="1" />
                   <rect x="2" y="2" width="2" height="1.8" fill="#e8e8e8" />
                   <rect x="5" y="2" width="2" height="1.8" fill="#e8e8e8" />
