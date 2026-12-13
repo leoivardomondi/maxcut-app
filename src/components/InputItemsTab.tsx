@@ -544,8 +544,8 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
         <div className="w-[185px] shrink-0 px-2 truncate" title={mat?.name || panel.materialId || ''}>
           {mat?.name || panel.materialId || ''}
         </div>
-        <div className="flex-1 px-2 truncate flex items-center justify-between gap-1">
-          <span className="truncate">{edgeFormatted}</span>
+        <div className="flex-1 min-w-[420px] px-2 flex items-center justify-between gap-2 whitespace-nowrap">
+          <span>{edgeFormatted}</span>
           {panel.grainMatchGroup && (
             <span className="text-[9.5px] px-1 bg-[#fef3c7] border border-[#f59e0b] text-[#92400e] rounded shrink-0">
               GM:{panel.grainMatchGroup}
@@ -869,109 +869,102 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
           )}
         </div>
 
-        {/* Exact 6 Column Headers matching Real MaxCut */}
-        <div
-          className={`flex items-center border-b border-[#f0f0f0] bg-[#ffffff] text-[11px] h-[22px] shrink-0 overflow-hidden ${
-            isEmptyJob ? 'text-[#cccccc]' : 'text-[#222]'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => toggleSort('name')}
-            className="w-[240px] shrink-0 px-2 h-full text-center font-normal border-r border-[#f2f2f2] whitespace-nowrap hover:bg-[#eaf4ff]"
-          >
-            Name {sortKey === 'name' ? (sortAsc ? '▲' : '▼') : ''}
-          </button>
-          <button
-            type="button"
-            onClick={() => toggleSort('length')}
-            className="w-[165px] shrink-0 px-2 h-full text-center font-normal border-r border-[#f2f2f2] whitespace-nowrap hover:bg-[#eaf4ff]"
-          >
-            Dimensions {sortKey === 'length' ? (sortAsc ? '▲' : '▼') : ''}
-          </button>
-          <div className="w-[100px] shrink-0 px-2 h-full flex items-center justify-center font-normal border-r border-[#f2f2f2] whitespace-nowrap">
-            Size On Sheet
-          </div>
-          <button
-            type="button"
-            onClick={() => toggleSort('qty')}
-            className="w-[65px] shrink-0 px-1.5 h-full text-center font-normal border-r border-[#f2f2f2] whitespace-nowrap hover:bg-[#eaf4ff]"
-          >
-            Quantity {sortKey === 'qty' ? (sortAsc ? '▲' : '▼') : ''}
-          </button>
-          <button
-            type="button"
-            onClick={() => toggleSort('material')}
-            className="w-[185px] shrink-0 px-2 h-full text-center font-normal border-r border-[#f2f2f2] whitespace-nowrap hover:bg-[#eaf4ff]"
-          >
-            Material {sortKey === 'material' ? (sortAsc ? '▲' : '▼') : ''}
-          </button>
-          <div className="flex-1 px-2 h-full flex items-center justify-center font-normal whitespace-nowrap">
-            Edging
-          </div>
-        </div>
+        {/* Main Scrollable Grid (Sticky Headers + Rows with real Horizontal & Vertical Scrollbars) */}
+        <div className="flex-1 min-h-0 relative overflow-auto bg-[#ffffff]">
+          <div className={isEmptyJob ? 'h-full flex flex-col' : 'min-w-[1180px] w-full'}>
+            {/* Exact 6 Column Headers matching Real MaxCut */}
+            <div
+              className={`sticky top-0 z-10 flex items-center border-b border-[#f0f0f0] bg-[#ffffff] text-[11px] h-[22px] shrink-0 ${
+                isEmptyJob ? 'text-[#cccccc]' : 'text-[#222]'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => toggleSort('name')}
+                className="w-[240px] shrink-0 px-2 h-full text-center font-normal border-r border-[#f2f2f2] whitespace-nowrap hover:bg-[#eaf4ff]"
+              >
+                Name {sortKey === 'name' ? (sortAsc ? '▲' : '▼') : ''}
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleSort('length')}
+                className="w-[165px] shrink-0 px-2 h-full text-center font-normal border-r border-[#f2f2f2] whitespace-nowrap hover:bg-[#eaf4ff]"
+              >
+                Dimensions {sortKey === 'length' ? (sortAsc ? '▲' : '▼') : ''}
+              </button>
+              <div className="w-[100px] shrink-0 px-2 h-full flex items-center justify-center font-normal border-r border-[#f2f2f2] whitespace-nowrap">
+                Size On Sheet
+              </div>
+              <button
+                type="button"
+                onClick={() => toggleSort('qty')}
+                className="w-[65px] shrink-0 px-1.5 h-full text-center font-normal border-r border-[#f2f2f2] whitespace-nowrap hover:bg-[#eaf4ff]"
+              >
+                Quantity {sortKey === 'qty' ? (sortAsc ? '▲' : '▼') : ''}
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleSort('material')}
+                className="w-[185px] shrink-0 px-2 h-full text-center font-normal border-r border-[#f2f2f2] whitespace-nowrap hover:bg-[#eaf4ff]"
+              >
+                Material {sortKey === 'material' ? (sortAsc ? '▲' : '▼') : ''}
+              </button>
+              <div className="flex-1 min-w-[420px] px-2 h-full flex items-center justify-center font-normal whitespace-nowrap">
+                Edging
+              </div>
+            </div>
 
-        {/* Main Workspace Body */}
-        <div className="flex-1 relative overflow-auto bg-[#ffffff]">
-          {isEmptyJob ? (
-            <div className="h-full flex items-center justify-center p-4 pb-10">
-              <div className="w-full max-w-[505px] border border-[#333333] bg-[#efefef] shadow-[1px_2px_4px_rgba(0,0,0,0.12)] select-none">
-                <div className="border-b border-[#4a4a4a] bg-gradient-to-b from-[#d8d8d8] to-[#cbcbcb] px-2 h-[22px] flex items-center text-[12px] text-[#000] font-normal">
-                  Add input items to your job
-                </div>
-                <div className="pt-[18px] pb-[22px] px-4 text-center space-y-[16px]">
-                  <div className="text-[12px] text-[#000]">What would you like to do?</div>
-                  <div className="flex items-center justify-center gap-[10px]">
-                    <button
-                      type="button"
-                      onClick={onOpenAddPanelModal}
-                      className="mc-gloss-btn w-[148px] h-[72px] flex flex-col items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <img src="/icons/maxcut/button_add.png" alt="" className="w-[20px] h-[20px] object-contain" />
-                      <span className="text-[12px] text-[#000]">Add</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onImportCsvClick}
-                      className="mc-gloss-btn w-[148px] h-[72px] flex flex-col items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <svg viewBox="0 0 20 20" className="w-[20px] h-[20px]">
-                        <rect x="2.5" y="2.5" width="13" height="14" rx="1" fill="#f7fbff" stroke="#6c9ed0" strokeWidth="1.2" />
-                        <path d="M2.5 6.5h13M7 6.5v10" stroke="#8fb8e0" strokeWidth="1" />
-                        <path d="M10.5 11.5h6.5m-2.5-2.5l2.5 2.5-2.5 2.5" fill="none" stroke="#3b7dc4" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                      <span className="text-[12px] text-[#000]">Import</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onOpenProjectClick}
-                      className="mc-gloss-btn w-[148px] h-[72px] flex flex-col items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <img src="/icons/maxcut/open.png" alt="" className="w-[20px] h-[20px] object-contain" />
-                      <span className="text-[12px] text-[#000]">Open</span>
-                    </button>
+            {isEmptyJob ? (
+              <div className="flex-1 flex items-center justify-center p-4 pb-10">
+                <div className="w-full max-w-[505px] border border-[#333333] bg-[#efefef] shadow-[1px_2px_4px_rgba(0,0,0,0.12)] select-none">
+                  <div className="border-b border-[#4a4a4a] bg-gradient-to-b from-[#d8d8d8] to-[#cbcbcb] px-2 h-[22px] flex items-center text-[12px] text-[#000] font-normal">
+                    Add input items to your job
+                  </div>
+                  <div className="pt-[18px] pb-[22px] px-4 text-center space-y-[16px]">
+                    <div className="text-[12px] text-[#000]">What would you like to do?</div>
+                    <div className="flex items-center justify-center gap-[10px]">
+                      <button
+                        type="button"
+                        onClick={onOpenAddPanelModal}
+                        className="mc-gloss-btn w-[148px] h-[72px] flex flex-col items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <img src="/icons/maxcut/button_add.png" alt="" className="w-[20px] h-[20px] object-contain" />
+                        <span className="text-[12px] text-[#000]">Add</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onImportCsvClick}
+                        className="mc-gloss-btn w-[148px] h-[72px] flex flex-col items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <svg viewBox="0 0 20 20" className="w-[20px] h-[20px]">
+                          <rect x="2.5" y="2.5" width="13" height="14" rx="1" fill="#f7fbff" stroke="#6c9ed0" strokeWidth="1.2" />
+                          <path d="M2.5 6.5h13M7 6.5v10" stroke="#8fb8e0" strokeWidth="1" />
+                          <path d="M10.5 11.5h6.5m-2.5-2.5l2.5 2.5-2.5 2.5" fill="none" stroke="#3b7dc4" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                        <span className="text-[12px] text-[#000]">Import</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onOpenProjectClick}
+                        className="mc-gloss-btn w-[148px] h-[72px] flex flex-col items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <img src="/icons/maxcut/open.png" alt="" className="w-[20px] h-[20px] object-contain" />
+                        <span className="text-[12px] text-[#000]">Open</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          ) : (
-            <div>
-              {rootGroups.map((g) => renderGroupBranch(g, 0))}
-              {rootPanels.map((p) => renderPanelRow(p, 0))}
-              {rootEdging.map((e) => renderEdgingRow(e, 0))}
-              {rootHardware.map((h) => renderHardwareRow(h, 0))}
-              {rootLabour.map((l) => renderLabourRow(l, 0))}
-            </div>
-          )}
-        </div>
-
-        {/* Classic Windows Horizontal Scrollbar Track matching Real MaxCut */}
-        <div className="h-[16px] border-t border-[#efefef] bg-[#fafafa] flex items-center justify-between px-1 gap-1 shrink-0">
-          <div className="flex items-center gap-1">
-            <span className="text-[9px] text-[#b0b0b0] leading-none px-0.5">◂</span>
-            <div className={`w-[380px] h-[11px] rounded-[1px] ${isEmptyJob ? 'bg-[#efefef]' : 'bg-[#d0d0d0]'}`} />
+            ) : (
+              <div>
+                {rootGroups.map((g) => renderGroupBranch(g, 0))}
+                {rootPanels.map((p) => renderPanelRow(p, 0))}
+                {rootEdging.map((e) => renderEdgingRow(e, 0))}
+                {rootHardware.map((h) => renderHardwareRow(h, 0))}
+                {rootLabour.map((l) => renderLabourRow(l, 0))}
+              </div>
+            )}
           </div>
-          <span className="text-[9px] text-[#b0b0b0] leading-none px-0.5">▸</span>
         </div>
       </section>
 
