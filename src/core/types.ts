@@ -494,6 +494,8 @@ export interface OdooAddonSettings {
   includeOptimisedPanelsLine: boolean;
   lastProductsSyncAt?: string;
   defaultQuotationTemplateId?: number;
+  /** SHA-256 hash of admin password protecting Odoo API settings & enable/disable toggle. */
+  adminPasswordHash?: string;
 }
 
 export interface PanelDefaultsSettings {

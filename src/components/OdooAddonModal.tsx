@@ -5,8 +5,11 @@ import {
   CloudUpload,
   Eye,
   EyeOff,
+  Lock,
   Plug,
   RefreshCw,
+  ShieldCheck,
+  Unlock,
 } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
 import { CustomerRecord, OdooAddonSettings } from '../core/types';
@@ -25,7 +28,7 @@ import {
 } from '../core/odooProductClassifier';
 import { OdooDialog } from './OdooDialog';
 import { isDesktopHost } from '../core/desktopBridge';
-import { DEFAULT_ODOO_ADDON_SETTINGS } from '../core/odooProfile';
+import { DEFAULT_ODOO_ADDON_SETTINGS, hashOdooAdminPassword } from '../core/odooProfile';
 
 interface OdooAddonModalProps {
   isOpen: boolean;
@@ -57,6 +60,14 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
   const [odooProducts, setOdooProducts] = useState<OdooProductLite[]>([]);
   const [productsLoaded, setProductsLoaded] = useState(false);
   const [odooCustomers, setOdooCustomers] = useState<CustomerRecord[] | null>(null);
+  const hasPassword = Boolean(savedCfg.adminPasswordHash);
+  const [isUnlocked, setIsUnlocked] = useState(false);
+  const [unlockPassword, setUnlockPassword] = useState('');
+  const [unlockError, setUnlockError] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordMsg, setPasswordMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const isLocked = hasPassword && !isUnlocked;
   const hasChanges = JSON.stringify(cfg) !== JSON.stringify(savedCfg);
 
   useEffect(() => {
@@ -71,6 +82,12 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
     if (!isOpen) return;
     setStatusMsg(null);
     setShowKey(false);
+    setIsUnlocked(false);
+    setUnlockPassword('');
+    setUnlockError('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setPasswordMsg(null);
   }, [isOpen]);
 
   const updateCfg = (patch: Partial<OdooAddonSettings>) => {
@@ -259,6 +276,64 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
     }
   };
 
+  const handleUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!unlockPassword) {
+      setUnlockError('Enter the Odoo Addon password.');
+      return;
+    }
+    const enteredHash = await hashOdooAdminPassword(unlockPassword);
+    if (enteredHash === savedCfg.adminPasswordHash) {
+      setIsUnlocked(true);
+      setUnlockPassword('');
+      setUnlockError('');
+    } else {
+      setUnlockError('Incorrect password. Access denied.');
+    }
+  };
+
+  const handleSetPassword = async () => {
+    setPasswordMsg(null);
+    if (newPassword.length < 4) {
+      setPasswordMsg({ ok: false, text: 'Password must be at least 4 characters.' });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordMsg({ ok: false, text: 'Passwords do not match.' });
+      return;
+    }
+    setBusy(true);
+    try {
+      const hash = await hashOdooAdminPassword(newPassword);
+      const nextCfg = { ...cfg, adminPasswordHash: hash };
+      await saveOdooAddon(nextCfg);
+      setCfg(nextCfg);
+      setIsUnlocked(true);
+      setNewPassword('');
+      setConfirmPassword('');
+      setPasswordMsg({ ok: true, text: 'Odoo Addon password protection enabled. Settings will require this password on next open.' });
+    } catch (error) {
+      setPasswordMsg({ ok: false, text: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemovePassword = async () => {
+    setBusy(true);
+    setPasswordMsg(null);
+    try {
+      const { adminPasswordHash: _removed, ...rest } = cfg;
+      await saveOdooAddon(rest);
+      setCfg(rest);
+      setPasswordMsg({ ok: true, text: 'Odoo Addon password protection removed.' });
+    } catch (error) {
+      setPasswordMsg({ ok: false, text: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleImportCustomers = () => {
     setCustomers(current => {
       const partnerIds = new Set(current.map(customer => customer.odooPartnerId));
@@ -267,6 +342,64 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
     });
     setStatusMsg({ ok: true, text: `Imported ${newCustomers.length} customer(s) into the MaxCut customer library.` });
   };
+
+  if (isLocked) {
+    return (
+      <OdooDialog
+        title="Odoo Addon — Protected"
+        icon={<Lock className="size-3.5 text-[#714B67]" />}
+        onClose={onClose}
+        sizeClassName="w-[440px] max-w-[94vw]"
+      >
+        <div className="mc-odoo-banner">
+          <h2>Odoo Addon Locked</h2>
+        </div>
+        <form onSubmit={(e) => void handleUnlock(e)} className="p-4 space-y-3 text-[12px]">
+          <div className="flex items-start gap-2.5 text-[#333]">
+            <ShieldCheck className="w-5 h-5 text-[#714B67] shrink-0 mt-0.5" />
+            <p className="leading-snug">
+              Odoo API credentials, enable/disable controls, and sync settings are password-protected. Enter the admin password to view or edit.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <label className="block text-[11px] font-semibold text-[#333]">Admin Password</label>
+            <input
+              type="password"
+              autoFocus
+              value={unlockPassword}
+              onChange={(e) => {
+                setUnlockPassword(e.target.value);
+                setUnlockError('');
+              }}
+              placeholder="Enter password…"
+              className="w-full h-[28px] border border-[#7f9db9] bg-white px-2 text-[12px] focus:border-[#714B67] outline-none"
+            />
+          </div>
+          {unlockError && (
+            <p role="alert" className="text-[11.5px] text-[#991b1b] font-medium">
+              {unlockError}
+            </p>
+          )}
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#d8d8d8]">
+            <button
+              type="button"
+              onClick={onClose}
+              className="mc-odoo-button min-w-[74px]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="h-[26px] px-3.5 rounded-[3px] border border-[#5a3952] bg-[#714B67] hover:bg-[#5f3d56] text-white text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Unlock className="w-3.5 h-3.5" />
+              Unlock
+            </button>
+          </div>
+        </form>
+      </OdooDialog>
+    );
+  }
 
   return (
     <OdooDialog
@@ -473,6 +606,59 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
                   className="col-span-1 h-[23px] border border-[#7f9db9] px-1.5 text-[11.5px] bg-white"
                 />
               </div>
+            </fieldset>
+
+            <fieldset disabled={busy || odooProfileLoading} className="min-w-0 space-y-2 border border-[#b8b8b8] p-2.5">
+              <legend className="px-1 flex items-center gap-1">
+                <Lock className="w-3 h-3 text-[#714B67]" />
+                Admin Password Protection
+              </legend>
+              <p className="text-[11px] text-[#444]">
+                {hasPassword
+                  ? 'Password protection is active. Anyone opening Odoo Addon settings must enter the password to view, disable, or edit.'
+                  : 'Set a password to prevent unauthorized users from viewing API keys, disabling the addon, or changing Odoo settings.'}
+              </p>
+              <div className="grid grid-cols-12 items-center gap-2">
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder={hasPassword ? 'New password (min 4 chars)' : 'Set password (min 4 chars)'}
+                  className="col-span-4 h-[23px] border border-[#7f9db9] px-2 text-[11.5px] bg-white"
+                />
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Confirm password"
+                  className="col-span-4 h-[23px] border border-[#7f9db9] px-2 text-[11.5px] bg-white"
+                />
+                <div className="col-span-4 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busy || !newPassword}
+                    onClick={() => void handleSetPassword()}
+                    className="h-[24px] px-2.5 rounded-[2px] border border-[#5a3952] bg-[#714B67] hover:bg-[#5f3d56] disabled:bg-[#c3b1bf] disabled:border-[#b39fae] text-white text-[11px] font-medium cursor-pointer"
+                  >
+                    {hasPassword ? 'Change' : 'Set Password'}
+                  </button>
+                  {hasPassword && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleRemovePassword()}
+                      className="mc-odoo-button text-[#991b1b]"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+              {passwordMsg && (
+                <p className={`text-[11px] ${passwordMsg.ok ? 'text-[#166534]' : 'text-[#991b1b]'}`}>
+                  {passwordMsg.text}
+                </p>
+              )}
             </fieldset>
           </>
         )}
