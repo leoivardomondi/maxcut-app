@@ -1,6 +1,10 @@
 import React, { useState, useMemo } from 'react';
 import { X } from 'lucide-react';
 import { CustomerRecord } from '../core/types';
+import { MaxCutLogo } from './MaxCutLogo';
+
+type SortColumn = 'name' | 'email' | 'phone' | 'cell';
+type SortDirection = 'asc' | 'desc';
 
 interface CustomerSelectorModalProps {
   isOpen: boolean;
@@ -23,6 +27,8 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
 }) => {
   const [filterText, setFilterText] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
+  const [sortCol, setSortCol] = useState<SortColumn>('name');
+  const [sortDir, setSortDir] = useState<SortDirection>('asc');
   const [isManageMode, setIsManageMode] = useState(false);
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
 
@@ -41,17 +47,34 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
   const [newCustProvince, setNewCustProvince] = useState('');
   const [newCustCountry, setNewCustCountry] = useState('');
 
+  const toggleSort = (col: SortColumn) => {
+    if (sortCol === col) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortCol(col);
+      setSortDir('asc');
+    }
+  };
+
   const filteredCustomers = useMemo(() => {
     const q = filterText.toLowerCase().trim();
-    if (!q) return customers;
-    return customers.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        c.email.toLowerCase().includes(q) ||
-        c.phone.toLowerCase().includes(q) ||
-        c.cell.toLowerCase().includes(q)
-    );
-  }, [customers, filterText]);
+    const list = !q
+      ? [...customers]
+      : customers.filter(
+          (c) =>
+            c.name.toLowerCase().includes(q) ||
+            c.email.toLowerCase().includes(q) ||
+            c.phone.toLowerCase().includes(q) ||
+            c.cell.toLowerCase().includes(q)
+        );
+    list.sort((a, b) => {
+      const av = (a[sortCol] || '').toLowerCase();
+      const bv = (b[sortCol] || '').toLowerCase();
+      const cmp = av.localeCompare(bv, undefined, { numeric: true, sensitivity: 'base' });
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+    return list;
+  }, [customers, filterText, sortCol, sortDir]);
 
   const selectedCustomer = useMemo(() => {
     if (!selectedCustomerId) return null;
@@ -134,67 +157,94 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
     setEditingCustomerId(null);
   };
 
+  const renderSortIndicator = (col: SortColumn) => {
+    if (sortCol !== col) return null;
+    return (
+      <span className="ml-1 text-[9px] text-[#555] leading-none">
+        {sortDir === 'asc' ? '▲' : '▼'}
+      </span>
+    );
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[0.5px] select-none font-sans text-[11px] text-[#111]">
-      {/* Dialog Frame - matches media_1793062437200_0a43a86a.png 1:1 */}
-      <div className="w-[clamp(700px,56vw,1040px)] max-w-[95vw] h-[clamp(460px,70vh,760px)] max-h-[92vh] rounded-[4px] border border-[#707070] bg-[#f0f0f0] shadow-[0_8px_32px_rgba(0,0,0,0.38)] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[0.5px] select-none font-sans text-[12px] text-[#111]">
+      {/* Dialog Frame — matched to Original MaxCut 2.9.6.8 Customer Selector */}
+      <div className="relative w-[clamp(760px,74vw,1160px)] max-w-[95vw] h-[clamp(540px,83vh,840px)] max-h-[92vh] rounded-[6px] border border-[#8c8c8c] bg-white shadow-[0_10px_34px_rgba(0,0,0,0.38)] flex flex-col overflow-hidden">
         {/* Title Bar */}
-        <div className="flex items-center justify-between bg-white px-2 py-1 border-b border-[#dcdcdc]">
-          <div className="flex items-center gap-1.5">
-            {/* Colorful 4-quadrant icon */}
-            <div className="w-3.5 h-3.5 grid grid-cols-2 grid-rows-2 gap-[1px]">
-              <div className="bg-[#e83e8c]" />
-              <div className="bg-[#00c0ef]" />
-              <div className="bg-[#f39c12]" />
-              <div className="bg-[#e67e22]" />
-            </div>
-            <span className="text-[11.5px] text-[#222] font-normal tracking-wide">
+        <div className="flex items-center justify-between bg-white h-[30px] px-2.5 shrink-0">
+          <div className="flex items-center gap-2">
+            <MaxCutLogo className="w-4 h-4 rounded-[1px]" />
+            <span className="text-[12px] text-[#222] font-normal">
               Customer Selector
             </span>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-5 h-5 flex items-center justify-center text-[#333] hover:bg-[#e81123] hover:text-white transition cursor-pointer"
+            className="w-7 h-6 flex items-center justify-center text-[#333] hover:bg-[#e81123] hover:text-white transition cursor-pointer"
             title="Close"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4 stroke-[1.5]" />
           </button>
         </div>
 
-        {/* Dialog Main Content Area */}
-        <div className="p-2 flex-1 flex flex-col overflow-hidden">
-          {/* Metallic Gray Header Banner */}
-          <div className="flex items-center bg-gradient-to-b from-[#e5e5e5] via-[#dadada] to-[#cfcfcf] px-3.5 py-2 border border-[#b8b8b8] shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]">
-            <h2 className="text-[20px] font-normal text-[#111] leading-tight">
+        {/* Recessed Inner Gray Card */}
+        <div className="mx-2.5 flex-1 flex flex-col bg-[#e6e6e6] rounded-[4px] overflow-hidden">
+          {/* Metallic Silver Header Banner */}
+          <div className="flex items-center bg-gradient-to-b from-[#d9d9d9] via-[#d2d2d2] to-[#c9c9c9] px-3.5 py-2.5 shrink-0">
+            <h2 className="text-[22px] font-normal text-[#111] leading-tight">
               Select a Customer
             </h2>
           </div>
 
           {/* Sub-body: Grid (left) + Detail Panel (right) */}
-          <div className="flex-1 flex gap-4 pt-2.5 overflow-hidden">
+          <div className="flex-1 flex gap-4 p-3 overflow-hidden">
             {/* Left Column: Customer Grid */}
-            <div className="flex-1 flex flex-col border border-[#9eb5cd] bg-white overflow-hidden shadow-[inset_0_1px_2px_rgba(0,0,0,0.06)]">
-              {/* Header row */}
-              <div className="h-[24px] bg-gradient-to-b from-[#f8fafd] to-[#e8eef5] border-b border-[#b8c9db] flex items-center text-[11px] text-[#222] font-normal select-none">
-                <div className="w-[170px] px-2.5 border-r border-[#c2d4e7] truncate">
-                  Name
-                </div>
-                <div className="flex-1 px-2.5 border-r border-[#c2d4e7] truncate">
-                  Email
-                </div>
-                <div className="w-[105px] px-2.5 border-r border-[#c2d4e7] truncate">
-                  Phone
-                </div>
-                <div className="w-[95px] px-2.5 truncate">
-                  Cell
-                </div>
+            <div className="flex-1 min-w-0 flex flex-col border border-[#9eb5cd] bg-white overflow-hidden shadow-[inset_0_1px_1px_rgba(0,0,0,0.05)]">
+              {/* Clickable Sortable Header Row */}
+              <div className="h-[24px] bg-gradient-to-b from-[#ffffff] via-[#f4f7fb] to-[#e6ecf4] border-b border-[#b8c9db] flex items-center text-[12px] text-[#222] font-normal select-none shrink-0">
+                <button
+                  type="button"
+                  onClick={() => toggleSort('name')}
+                  title="Sort by Name"
+                  className="w-[34%] min-w-[140px] h-full px-2 border-r border-[#d4dde8] flex items-center justify-center hover:bg-[#e8f2fc] cursor-pointer truncate"
+                >
+                  <span>Name</span>
+                  {renderSortIndicator('name')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleSort('email')}
+                  title="Sort by Email"
+                  className="w-[26%] min-w-[110px] h-full px-2 border-r border-[#d4dde8] flex items-center justify-center hover:bg-[#e8f2fc] cursor-pointer truncate"
+                >
+                  <span>Email</span>
+                  {renderSortIndicator('email')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleSort('phone')}
+                  title="Sort by Phone"
+                  className="w-[21%] min-w-[90px] h-full px-2 border-r border-[#d4dde8] flex items-center justify-center hover:bg-[#e8f2fc] cursor-pointer truncate"
+                >
+                  <span>Phone</span>
+                  {renderSortIndicator('phone')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleSort('cell')}
+                  title="Sort by Cell"
+                  className="flex-1 min-w-[80px] h-full px-2 flex items-center justify-center hover:bg-[#e8f2fc] cursor-pointer truncate"
+                >
+                  <span>Cell</span>
+                  {renderSortIndicator('cell')}
+                </button>
               </div>
 
               {/* Rows List */}
               <div className="flex-1 overflow-y-auto">
                 {filteredCustomers.length === 0 ? (
-                  <div className="h-full flex items-center justify-center text-[#888] italic text-[11px]">
+                  <div className="h-full flex items-center justify-center text-[#888] italic text-[12px]">
                     No customers found
                   </div>
                 ) : (
@@ -209,22 +259,22 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
                           onSelectCustomer(cust);
                           onClose();
                         }}
-                        className={`flex items-center h-[22px] text-[11px] cursor-pointer border-b border-transparent ${
+                        className={`flex items-center h-[23px] text-[12px] cursor-pointer border-y ${
                           isSelected
-                            ? 'bg-[#cce8ff] border-[#7eb4ea] text-[#111]'
-                            : 'hover:bg-[#e5f3ff] text-[#111]'
+                            ? 'bg-gradient-to-b from-[#d8efff] to-[#b5dffb] border-[#7eb4ea] text-[#0b3b6b]'
+                            : 'border-transparent hover:bg-[#edf6ff] text-[#111]'
                         }`}
                       >
-                        <div className="w-[170px] px-2.5 truncate font-normal">
+                        <div className="w-[34%] min-w-[140px] px-2 truncate font-normal">
                           {cust.name}
                         </div>
-                        <div className="flex-1 px-2.5 truncate text-[#333]">
+                        <div className="w-[26%] min-w-[110px] px-2 truncate">
                           {cust.email || ''}
                         </div>
-                        <div className="w-[105px] px-2.5 truncate text-[#333]">
+                        <div className="w-[21%] min-w-[90px] px-2 truncate">
                           {cust.phone || ''}
                         </div>
-                        <div className="w-[95px] px-2.5 truncate text-[#333]">
+                        <div className="flex-1 min-w-[80px] px-2 truncate">
                           {cust.cell || ''}
                         </div>
                       </div>
@@ -235,119 +285,132 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
             </div>
 
             {/* Right Column: User Avatar & Details */}
-            <div className="w-[210px] shrink-0 flex flex-col items-center pt-2 select-none">
+            <div className="w-[34%] min-w-[235px] max-w-[330px] shrink-0 flex flex-col pt-3 px-2 select-none overflow-hidden">
               {/* Silhouette Avatar Card */}
-              <div className="w-[130px] h-[130px] rounded-[10px] bg-[#756f6f] flex items-center justify-center shadow-xs">
-                <svg width="95" height="95" viewBox="0 0 100 100" fill="none">
-                  {/* Round head */}
-                  <circle cx="50" cy="36" r="20" fill="#ffffff" />
-                  {/* Smooth curved body */}
+              <div className="w-[152px] h-[152px] rounded-[10px] bg-[#7a7a7a] flex items-end justify-center mx-auto overflow-hidden shrink-0">
+                <svg width="132" height="136" viewBox="0 0 120 124" fill="none">
+                  {/* Head */}
+                  <ellipse cx="60" cy="40" rx="23" ry="27" fill="#ffffff" />
+                  {/* Neck + Shoulders */}
                   <path
-                    d="M14 96 C14 68 32 58 50 58 C68 58 86 68 86 96 Z"
+                    d="M47 61 L47 73 C31 76 16 86 11 108 L109 108 C104 86 89 76 73 73 L73 61 Z"
                     fill="#ffffff"
                   />
                 </svg>
               </div>
 
-              {/* Detail fields below avatar */}
-              <div className="w-full mt-4 space-y-2 text-[12px] text-[#222]">
-                <div>
-                  <div className="text-[#333] font-normal">Address</div>
-                  <div className="text-[11px] text-[#555] truncate pl-1">
+              {/* Selected Customer Name */}
+              <div className="mt-5 text-[20px] font-normal text-[#222] min-h-[28px] truncate">
+                {selectedCustomer?.name || ''}
+              </div>
+
+              {/* Detail fields below name */}
+              <div className="w-full mt-4 space-y-3 text-[13px] text-[#333]">
+                <div className="flex items-baseline gap-3">
+                  <span className="w-[66px] text-right text-[#4a4a4a] shrink-0">Address</span>
+                  <span className="flex-1 text-[#111] truncate" title={selectedCustomer?.address || ''}>
                     {selectedCustomer?.address || ''}
-                  </div>
+                  </span>
                 </div>
 
-                <div>
-                  <div className="text-[#333] font-normal">Email</div>
-                  <div className="text-[11px] text-[#555] truncate pl-1">
+                <div className="flex items-baseline gap-3">
+                  <span className="w-[66px] text-right text-[#4a4a4a] shrink-0">Email</span>
+                  <span className="flex-1 text-[#111] truncate" title={selectedCustomer?.email || ''}>
                     {selectedCustomer?.email || ''}
-                  </div>
+                  </span>
                 </div>
 
-                <div>
-                  <div className="text-[#333] font-normal">Cell</div>
-                  <div className="text-[11px] text-[#555] truncate pl-1">
+                <div className="flex items-baseline gap-3">
+                  <span className="w-[66px] text-right text-[#4a4a4a] shrink-0">Cell</span>
+                  <span className="flex-1 text-[#111] truncate" title={selectedCustomer?.cell || ''}>
                     {selectedCustomer?.cell || ''}
-                  </div>
+                  </span>
                 </div>
 
-                <div>
-                  <div className="text-[#333] font-normal">Phone</div>
-                  <div className="text-[11px] text-[#555] truncate pl-1">
+                <div className="flex items-baseline gap-3">
+                  <span className="w-[66px] text-right text-[#4a4a4a] shrink-0">Phone</span>
+                  <span className="flex-1 text-[#111] truncate" title={selectedCustomer?.phone || ''}>
                     {selectedCustomer?.phone || ''}
-                  </div>
+                  </span>
                 </div>
+              </div>
+
+              {/* Edit Customer / Remove actions */}
+              <div className="mt-6 flex items-center justify-center gap-4">
+                <button
+                  type="button"
+                  disabled={!selectedCustomer}
+                  onClick={() => selectedCustomer && openEditDrawer(selectedCustomer)}
+                  className={`text-[13px] underline ${
+                    selectedCustomer
+                      ? 'text-[#3b78d8] hover:text-[#1d4ed8] cursor-pointer'
+                      : 'text-[#8db2e8] cursor-default'
+                  }`}
+                >
+                  Edit Customer
+                </button>
+                {onDeleteCustomer && selectedCustomer && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm(`Delete customer "${selectedCustomer.name}"?`)) {
+                        onDeleteCustomer(selectedCustomer.id);
+                        setSelectedCustomerId(null);
+                      }
+                    }}
+                    className="text-[12px] text-[#b91c1c] hover:underline cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                )}
               </div>
             </div>
           </div>
         </div>
 
-        {/* Bottom Footer Row */}
-        <div className="h-[38px] px-3 bg-[#f0f0f0] border-t border-[#d8d8d8] flex items-center justify-between">
+        {/* Bottom White Footer Row */}
+        <div className="h-[46px] px-2.5 bg-white flex items-center justify-between gap-4 shrink-0">
           {/* Left: Filter input */}
           <input
             type="text"
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
             placeholder="Filter Customer List"
-            className="w-[430px] max-w-[55vw] h-[23px] border border-[#7f9db9] bg-white px-2 text-[11px] text-[#111] placeholder:italic placeholder:text-[#555] focus:border-[#0078d7] outline-none rounded-[1px]"
+            className="flex-1 max-w-[58%] h-[26px] border border-[#7a7a7a] bg-white px-2 text-[12px] text-[#111] placeholder:italic placeholder:text-[#444] focus:border-[#0078d7] outline-none rounded-[1px]"
           />
 
-          {/* Right: Add/Edit/Delete & Ok/Cancel buttons */}
-          <div className="flex items-center gap-1.5">
+          {/* Right: Add / Remove Customers link & Ok / Cancel buttons */}
+          <div className="flex items-center gap-4 shrink-0">
             <button
               type="button"
               onClick={openAddDrawer}
-              className="text-[#0055cc] hover:underline text-[11px] px-1 cursor-pointer"
+              className="text-[#1a3f99] underline hover:text-[#002d99] text-[12px] cursor-pointer whitespace-nowrap"
             >
-              Add Customer
+              Add / Remove Customers
             </button>
-            <button
-              type="button"
-              disabled={!selectedCustomer}
-              onClick={() => selectedCustomer && openEditDrawer(selectedCustomer)}
-              className="text-[#0055cc] hover:underline disabled:text-[#999] text-[11px] px-1 cursor-pointer"
-            >
-              Edit
-            </button>
-            {onDeleteCustomer && (
+
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 disabled={!selectedCustomer}
-                onClick={() => {
-                  if (!selectedCustomer) return;
-                  if (window.confirm(`Delete customer "${selectedCustomer.name}"?`)) {
-                    onDeleteCustomer(selectedCustomer.id);
-                    setSelectedCustomerId(null);
-                  }
-                }}
-                className="text-[#b91c1c] hover:underline disabled:text-[#999] text-[11px] px-1 mr-2 cursor-pointer"
+                onClick={handleConfirmSelect}
+                className={`min-w-[84px] h-[28px] text-[13px] rounded-[2px] transition ${
+                  selectedCustomer
+                    ? 'border border-[#adadad] bg-gradient-to-b from-[#f3f3f3] to-[#dcdcdc] hover:from-[#eaf4fc] hover:to-[#d4e8fa] hover:border-[#0078d7] text-[#111] cursor-pointer'
+                    : 'border border-[#c0c0c0] bg-[#e6e6e6] text-[#888] cursor-default'
+                }`}
               >
-                Delete
+                Ok
               </button>
-            )}
 
-            <button
-              type="button"
-              disabled={!selectedCustomer}
-              onClick={handleConfirmSelect}
-              className={`w-[75px] h-[23px] text-[11px] rounded-[2px] transition ${
-                selectedCustomer
-                  ? 'border border-[#707070] bg-gradient-to-b from-[#f4f4f4] to-[#dedede] hover:bg-[#e5f1fb] hover:border-[#0078d7] text-[#111] cursor-pointer shadow-xs'
-                  : 'border border-[#b8b8b8] bg-[#e4e4e4] text-[#888] cursor-default'
-              }`}
-            >
-              Ok
-            </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-[75px] h-[23px] border border-[#707070] bg-gradient-to-b from-[#f4f4f4] to-[#dedede] hover:bg-[#e5f1fb] text-[11px] text-[#111] rounded-[2px] cursor-pointer shadow-xs"
-            >
-              Cancel
-            </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-w-[84px] h-[28px] border border-[#adadad] bg-gradient-to-b from-[#f3f3f3] to-[#dcdcdc] hover:from-[#eaf4fc] hover:to-[#d4e8fa] hover:border-[#0078d7] text-[13px] text-[#111] rounded-[2px] cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
           </div>
         </div>
 
