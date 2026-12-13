@@ -10,7 +10,6 @@ import {
   MinusCircle,
   PlusCircle,
   Scissors,
-  Sliders,
 } from 'lucide-react';
 import { ActiveTab, useProjectStore } from '../store/useProjectStore';
 import { formatDimension } from '../core/units';
@@ -1115,7 +1114,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               >
                 <span className="flex items-center">
                   <span className="w-7 flex items-center justify-center shrink-0">
-                    <Sliders className="w-3.5 h-3.5 text-[#b45309]" />
+                    <img src="/icons/maxcut/sml_button_mass_change.png" alt="" className="w-4 h-4 object-contain" />
                   </span>
                   <span className="pl-2">Mass Changes</span>
                 </span>
