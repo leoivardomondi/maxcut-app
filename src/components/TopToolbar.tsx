@@ -166,6 +166,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
     groups,
     selectedItem,
     optimizationResult,
+    isOptimizing,
     reOptimize,
     clearNewProject,
     loadSampleJob,
@@ -2665,11 +2666,15 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               {/* 9. Optimize (wide spacing matching real MaxCut — no harsh vertical bar) */}
               <button
                 type="button"
-                disabled={!hasItems}
+                disabled={!hasItems || isOptimizing}
                 onClick={() => {
                   reOptimize();
                 }}
-                className="mc-ribbon-btn relative ml-7 mr-3 flex flex-col items-center justify-center px-3 py-0.5 disabled:opacity-30 disabled:grayscale disabled:pointer-events-none cursor-pointer shrink-0"
+                className={`mc-ribbon-btn relative ml-7 mr-3 flex flex-col items-center justify-center px-3 py-0.5 cursor-pointer shrink-0 ${
+                  isOptimizing
+                    ? 'border border-[#c5821b] bg-gradient-to-b from-[#fce09b] to-[#f2a93b] shadow-inner'
+                    : 'disabled:opacity-30 disabled:grayscale disabled:pointer-events-none'
+                }`}
               >
                 {showShortcuts && (
                   <ShortcutBadge
