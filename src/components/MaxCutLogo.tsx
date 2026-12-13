@@ -1,5 +1,5 @@
 import React from 'react';
-import logoUrl from '../assets/maxcut-logo.jpg';
+import logoUrl from '../assets/maxcut-icon.png';
 
 interface MaxCutLogoProps {
   className?: string;

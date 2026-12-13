@@ -1298,11 +1298,91 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [optimizationRevision, setOptimizationRevision] = useState(0);
   const [optimizationRequested, setOptimizationRequested] = useState(false);
   const [projectRevision, setProjectRevision] = useState(0);
+  // Signature of only the inputs that actually affect cutting/layout optimization.
+  // Non-layout changes (Odoo addon config/sync/order linking, project title, customer name,
+  // unused Odoo-imported boards, odooProductId metadata, display/font settings, etc.) do NOT
+  // invalidate the current optimization or trigger the Re-Optimization Required overlay.
+  const packingSignature = useMemo(() => {
+    const usedMaterialIds = new Set<string>();
+    const usedEdgingIds = new Set<string>();
+    for (const p of effectivePanels) {
+      if (!p.enabled || p.quantity <= 0) continue;
+      usedMaterialIds.add(p.materialId);
+      if (p.edging.length1) usedEdgingIds.add(p.edging.length1);
+      if (p.edging.length2) usedEdgingIds.add(p.edging.length2);
+      if (p.edging.width1) usedEdgingIds.add(p.edging.width1);
+      if (p.edging.width2) usedEdgingIds.add(p.edging.width2);
+    }
+
+    const relevantMaterials = materials
+      .filter((m) => usedMaterialIds.has(m.id))
+      .map((m) => ({
+        id: m.id,
+        name: m.name,
+        length: m.length,
+        width: m.width,
+        thickness: m.thickness,
+        hasGrain: m.hasGrain,
+        kerf: m.kerf,
+        trimTop: m.trimTop,
+        trimBottom: m.trimBottom,
+        trimLeft: m.trimLeft,
+        trimRight: m.trimRight,
+        subSizes: m.subSizes,
+        subSizeMethod: m.subSizeMethod,
+        color: m.color,
+      }));
+
+    const relevantEdging = edgingMaterials
+      .filter((e) => usedEdgingIds.has(e.id))
+      .map((e) => ({
+        id: e.id,
+        name: e.name,
+        thickness: e.thickness,
+        displayThickness: e.displayThickness,
+        width: e.width,
+        rollLength: e.rollLength,
+      }));
+
+    const relevantSettings = {
+      mode: projectSettings.mode,
+      multiStageLevels: projectSettings.multiStageLevels,
+      optimizationSeed: projectSettings.optimizationSeed,
+      subtractEdgingFromCutSize: projectSettings.subtractEdgingFromCutSize,
+      minReusableOffcutDimension: projectSettings.minReusableOffcutDimension,
+      minReusableOffcutWidth: projectSettings.minReusableOffcutWidth,
+      engine: projectSettings.engine,
+      wastagePlacement: projectSettings.wastagePlacement,
+      layoutGrouping: projectSettings.layoutGrouping,
+      lockedSheetIds: projectSettings.lockedSheetIds,
+      manualPlacementOverrides: projectSettings.manualPlacementOverrides,
+      referenceLayouts: projectSettings.referenceLayouts,
+    };
+
+    return JSON.stringify({
+      projectRevision,
+      optimizationRevision,
+      effectivePanels,
+      relevantMaterials,
+      relevantEdging,
+      relevantSettings,
+      grainMatchGroups,
+    });
+  }, [
+    projectRevision,
+    optimizationRevision,
+    effectivePanels,
+    materials,
+    edgingMaterials,
+    projectSettings,
+    grainMatchGroups,
+  ]);
   const packingInputs = useMemo(() => ({
     args: [effectivePanels, materials, edgingMaterials, projectSettings, grainMatchGroups] as Parameters<typeof runOptimization>,
     projectRevision,
+    signature: packingSignature,
   }), [effectivePanels, materials, edgingMaterials, projectSettings, grainMatchGroups,
-    edgingItems, hardware, labour, groups, unit, optimizationRevision, projectRevision]);
+    projectRevision, packingSignature]);
   const [openedInputs, setOpenedInputs] = useState(packingInputs);
   const openingProject = openedInputs.projectRevision !== projectRevision;
   const [completedPlan, setCompletedPlan] = useState<{ inputs: typeof packingInputs; result: OptimizationResult }>();
@@ -1315,7 +1395,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     effectivePanels.some(panel => panel.enabled && panel.quantity > 0), [effectivePanels]);
   const emptyResult = useMemo(() => runOptimization([], [], [], projectSettings), [projectSettings]);
   const [selectedSheetIndex, setSelectedSheetIndex] = useState(0);
-  const currentPlan = completedPlan?.inputs === packingInputs ? completedPlan.result : undefined;
+  const currentPlan = completedPlan?.inputs.signature === packingSignature ? completedPlan.result : undefined;
   const isOptimizing = !openingProject && optimizationRequested && hasPanelsToOptimize && !currentPlan;
   const isOptimizationStale = !openingProject && !isOptimizing && hasPanelsToOptimize && !currentPlan;
 

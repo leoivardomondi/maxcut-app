@@ -33,9 +33,9 @@ export const ReOptimizationOverlay: React.FC<ReOptimizationOverlayProps> = ({
           <button
             type="button"
             onClick={onReOptimize}
-            className="w-[198px] h-[96px] border border-[#e3b94b] bg-gradient-to-b from-[#fcfcfc] via-[#ededed] to-[#c2c2c2] hover:from-[#fff8e1] hover:via-[#f8e4a6] hover:to-[#e9c568] active:from-[#e6e6e6] active:to-[#b8b8b8] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col items-center justify-center gap-1.5 cursor-pointer"
+            className="w-[198px] h-[96px] border border-[#e3b94b] bg-gradient-to-b from-[#fcfcfc] via-[#ededed] to-[#c2c2c2] hover:from-[#fff8e1] hover:via-[#f8e4a6] hover:to-[#e9c568] active:from-[#e6e6e6] active:to-[#b8b8b8] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col items-center justify-center gap-2 cursor-pointer"
           >
-            <MaxCutLogo className="w-[19px] h-[19px] rounded-[1px]" />
+            <MaxCutLogo size={24} className="w-[24px] h-[24px] rounded-[1px] block" />
             <span className="text-[13px] font-bold text-[#111]">Re-Optimize</span>
           </button>
         </div>

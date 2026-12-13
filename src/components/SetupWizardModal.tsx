@@ -10,6 +10,7 @@ import {
 } from '../core/types';
 import { formatDimension, parseDimension } from '../core/units';
 import { MAX_SHEET_TURNS, normalizeSheetTurns } from '../core/optimizationMethod';
+import { MaxCutLogo } from './MaxCutLogo';
 
 interface SetupWizardModalProps {
   isOpen: boolean;
@@ -338,7 +339,7 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
           {/* Title Bar */}
           <div className="flex items-center justify-between bg-white px-2.5 py-1.5 border-b border-[#d8d8d8]">
             <div className="flex items-center gap-1.5">
-              <Settings className="w-3.5 h-3.5 text-[#333]" />
+              <MaxCutLogo size={16} className="w-4 h-4 rounded-[1px]" />
               <span className="text-[12px] text-[#222] font-semibold">Re-Optimize Layouts</span>
             </div>
             <button
@@ -370,9 +371,10 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
             <button
               type="button"
               onClick={handleConfirmReOptimize}
-              className="px-4 py-1 border border-[#0078d7] bg-[#0078d7] text-white hover:bg-[#0063b1] text-[12px] rounded-[2px] shadow-xs cursor-pointer font-medium"
+              className="px-4 py-1 border border-[#0078d7] bg-[#0078d7] text-white hover:bg-[#0063b1] text-[12px] rounded-[2px] shadow-xs cursor-pointer font-medium inline-flex items-center gap-1.5"
             >
-              Re-Optimize Now
+              <MaxCutLogo size={14} className="w-3.5 h-3.5 rounded-[1px]" />
+              <span>Re-Optimize Now</span>
             </button>
             <button
               type="button"
