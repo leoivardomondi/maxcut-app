@@ -19,6 +19,10 @@ export interface OdooSaleOrderRecord {
   state: string;
   locked?: boolean;
   date_order?: string;
+  create_date?: string;
+  user_id?: [number, string] | false;
+  company_id?: [number, string] | false;
+  currency_id?: [number, string] | false;
   amount_total?: number;
   client_order_ref?: string | false;
   templateName?: string;
@@ -778,7 +782,8 @@ export async function searchOdooSaleOrders(
   if (!q) return [];
   return odooSearchRead<OdooSaleOrderRecord>(
     cfg, 'sale.order', [[by === 'customer' ? 'partner_id.name' : 'name', 'ilike', q]],
-    ['id', 'name', 'partner_id', 'state', 'locked', 'date_order'], 40, 'id desc'
+    ['id', 'name', 'partner_id', 'state', 'locked', 'date_order', 'create_date', 'user_id', 'company_id', 'amount_total', 'currency_id'],
+    40, 'id desc'
   );
 }
 

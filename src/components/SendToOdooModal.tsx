@@ -71,6 +71,51 @@ interface PreviewLine {
   matchedProduct: OdooProductLite | null;
 }
 
+function formatOdooListDate(raw?: string): string {
+  if (!raw) return '';
+  const iso = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return raw;
+  return d.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+function getOdooStatusBadge(so: OdooSaleOrderRecord): { label: string; className: string } {
+  if (so.locked) return { label: 'Locked', className: 'bg-[#6c757d] text-white' };
+  switch (so.state) {
+    case 'draft':
+      return { label: 'Quotation', className: 'bg-[#17a2b8] text-white' };
+    case 'sent':
+      return { label: 'Quotation Sent', className: 'bg-[#0d6efd] text-white' };
+    case 'sale':
+    case 'done':
+      return { label: 'Sales Order', className: 'bg-[#28a745] text-white' };
+    case 'cancel':
+      return { label: 'Cancelled', className: 'bg-[#6c757d] text-white' };
+    default:
+      return { label: so.state || 'Draft', className: 'bg-[#6c757d] text-white' };
+  }
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+const AVATAR_COLORS = ['#714B67', '#017E84', '#2E7D32', '#C62828', '#1565C0', '#AD1457', '#EF6C00'];
+function getAvatarColor(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+}
+
 export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
   isOpen,
   onClose,
@@ -1104,34 +1149,84 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
             </div>
           </div>
 
-          <div className="grid gap-2 p-2 sm:grid-cols-12 sm:items-center">
-            <div className={`max-h-[130px] overflow-y-auto border border-[#adadad] bg-white ${linkedOrder ? 'sm:col-span-12' : 'sm:col-span-7'}`}>
-              <p className="px-2 py-1 text-[#555]">{jobCustomer ? `Customer: ${jobCustomer}` : 'Order candidates'}</p>
+          <div className="grid gap-2 p-2 sm:grid-cols-12 sm:items-start">
+            <div className={`max-h-[176px] overflow-auto border border-[#d0d5dd] rounded-[3px] bg-white ${linkedOrder ? 'sm:col-span-12' : 'sm:col-span-8'}`}>
+              <div className="px-2.5 py-1 bg-[#f8f9fa] border-b border-[#e5e7eb] text-[10.5px] text-[#555] flex items-center justify-between">
+                <span>{jobCustomer ? `Customer: ${jobCustomer}` : 'Quotations & Sales Orders'}</span>
+                {orders.length > 0 && <span className="text-[#777]">{orders.length} record{orders.length === 1 ? '' : 's'}</span>}
+              </div>
               {orders.length === 0 ? (
-                <div className="text-[11px] text-[#777] text-center py-4">
+                <div className="text-[11px] text-[#777] text-center py-5">
                   {searchingOrders ? 'Looking up Odoo orders…' : jobCustomer
                     ? `No results. Search by sales order number.` : 'Enter a sales order number or set the job customer to see candidates.'}
                 </div>
               ) : (
-                <table className="w-full text-[11px] border-collapse">
+                <table className="w-full text-[11.5px] border-collapse">
                   <tbody>
                     {orders.map((so) => {
                       const isLinked = linkedOrder?.orderId === so.id;
+                      const partnerName = Array.isArray(so.partner_id) ? so.partner_id[1] : '—';
+                      const salesperson = Array.isArray(so.user_id) ? so.user_id[1] : '';
+                      const companyName = Array.isArray(so.company_id) ? so.company_id[1] : '';
+                      const dateLabel = formatOdooListDate(so.create_date || so.date_order);
+                      const badge = getOdooStatusBadge(so);
+                      const amountStr =
+                        typeof so.amount_total === 'number' && Number.isFinite(so.amount_total)
+                          ? `${so.amount_total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${
+                              Array.isArray(so.currency_id) && so.currency_id[1] === 'KES'
+                                ? 'KSh'
+                                : Array.isArray(so.currency_id)
+                                  ? so.currency_id[1]
+                                  : settings.currencySymbol || 'KSh'
+                            }`
+                          : '';
                       return (
                         <tr
                           key={so.id}
-                          className={`border-b border-[#efefef] ${
-                            isLinked ? 'bg-[#cde8ff] font-semibold' : 'hover:bg-[#e5f1fb]'
+                          className={`border-b border-[#e5e7eb] transition-colors ${
+                            isLinked ? 'bg-[#e8f4fd]' : 'hover:bg-[#f6f8fa]'
                           }`}
                         >
-                          <td className="px-2 py-1 w-[84px] text-[#005a9e]">{so.name}</td>
-                          <td className="px-2 py-1 truncate">
-                            {Array.isArray(so.partner_id) ? so.partner_id[1] : '—'}
+                          <td className="px-2.5 py-1.5 whitespace-nowrap font-bold text-[#111]">
+                            {so.name}
                           </td>
-                          <td className="px-2 py-1 w-[62px] text-right uppercase text-[10px] text-[#555]">
-                            {so.locked ? 'Locked' : so.state}
+                          {dateLabel && (
+                            <td className="px-2 py-1.5 whitespace-nowrap text-[#374151] text-[11px]">
+                              {dateLabel}
+                            </td>
+                          )}
+                          <td className="px-2 py-1.5 max-w-[140px] truncate text-[#111]" title={partnerName}>
+                            {partnerName}
                           </td>
-                          <td className="px-2 py-1 text-right">
+                          {salesperson && (
+                            <td className="px-2 py-1.5 whitespace-nowrap text-[#374151] text-[11px]">
+                              <span className="inline-flex items-center gap-1.5">
+                                <span
+                                  className="inline-flex items-center justify-center w-[18px] h-[18px] rounded-[3px] text-white text-[9px] font-bold shrink-0"
+                                  style={{ backgroundColor: getAvatarColor(salesperson) }}
+                                >
+                                  {getInitials(salesperson)}
+                                </span>
+                                <span className="max-w-[110px] truncate" title={salesperson}>{salesperson}</span>
+                              </span>
+                            </td>
+                          )}
+                          {linkedOrder && companyName && (
+                            <td className="px-2 py-1.5 max-w-[130px] truncate text-[#4b5563] text-[11px]" title={companyName}>
+                              {companyName}
+                            </td>
+                          )}
+                          {amountStr && (
+                            <td className="px-2 py-1.5 whitespace-nowrap text-right font-semibold text-[#111] tabular-nums">
+                              {amountStr}
+                            </td>
+                          )}
+                          <td className="px-2 py-1.5 whitespace-nowrap text-center">
+                            <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold leading-tight ${badge.className}`}>
+                              {badge.label}
+                            </span>
+                          </td>
+                          <td className="px-2 py-1.5 whitespace-nowrap text-right">
                             {isLinked ? (
                               <button
                                 type="button"
@@ -1162,7 +1257,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
               )}
             </div>
 
-            {!linkedOrder && <div className="space-y-2 border border-[#c5c5c5] p-2 sm:col-span-5">
+            {!linkedOrder && <div className="space-y-2 border border-[#c5c5c5] p-2 sm:col-span-4">
               <div className="text-[11px] font-semibold text-[#333]">
                 Or Create New Draft Quotation
               </div>
