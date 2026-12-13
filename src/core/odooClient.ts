@@ -442,7 +442,7 @@ export async function ensureOdooBoardProduct(
   const thicknessMm = material.thickness > 0 ? Math.round(material.thickness * 25.4 * 10) / 10 : null;
   const boardsCategoryId = await resolveCategoryId(cfg, 'Goods / Boards', 7);
 
-  // Rule 1: Mandatory duplicate check across BOTH active and archived boards
+  // Rule 1: Mandatory duplicate check across BOTH active and archived boards (Goods / Boards + exact name safety net)
   let rawProduct: OdooProductLite | null = existingBoards
     ? matchBoardToOdooPhysicalBoard(canonicalName, thicknessMm, existingBoards)
     : null;
@@ -454,6 +454,17 @@ export async function ensureOdooBoardProduct(
       ['id', 'name', 'default_code', 'list_price', 'standard_price', 'categ_id', 'type']
     );
     rawProduct = matchBoardToOdooPhysicalBoard(canonicalName, thicknessMm, allBoards);
+  }
+  if (!rawProduct) {
+    // Safety net: also check exact case-insensitive name across all categories (active & archived)
+    const exactMatches = await odooSearchRead<OdooProductLite>(
+      cfg,
+      'product.product',
+      [['active', 'in', [true, false]], ['name', '=ilike', canonicalName], ['type', 'in', ['consu', 'product']]],
+      ['id', 'name', 'default_code', 'list_price', 'standard_price', 'categ_id', 'type'],
+      5
+    );
+    rawProduct = matchBoardToOdooPhysicalBoard(canonicalName, thicknessMm, exactMatches) ?? exactMatches[0] ?? null;
   }
 
   const [pieceUomId, panelUomId, cuttingCategoryId, tmplFields] = await Promise.all([
@@ -521,6 +532,17 @@ export async function ensureOdooBoardProduct(
   let cuttingVariant = matchBoardToOdooCuttingService(exactBoardName, existingCuttingServices) as
     | (OdooProductLite & { product_tmpl_id?: [number, string] | number })
     | null;
+  if (!cuttingVariant) {
+    // Safety net: also check exact case-insensitive cutting service name across all categories (active & archived)
+    const exactCutMatches = await odooSearchRead<OdooProductLite & { product_tmpl_id?: [number, string] | number }>(
+      cfg,
+      'product.product',
+      [['active', 'in', [true, false]], ['name', '=ilike', cuttingServiceName]],
+      ['id', 'name', 'default_code', 'list_price', 'standard_price', 'categ_id', 'type', 'product_tmpl_id'],
+      5
+    );
+    cuttingVariant = exactCutMatches[0] ?? null;
+  }
   let cuttingTmplId: number | undefined = cuttingVariant
     ? Array.isArray(cuttingVariant.product_tmpl_id)
       ? cuttingVariant.product_tmpl_id[0]
