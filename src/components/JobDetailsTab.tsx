@@ -1,6 +1,8 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useProjectStore } from '../store/useProjectStore';
 import { getCurrencyConfig } from '../core/currency';
+import { CustomerRecord } from '../core/types';
+import { searchOdooQuotationCustomers } from '../core/odooClient';
 
 interface JobDetailsTabProps {
   onOpenCustomerSelector?: () => void;
@@ -16,7 +18,194 @@ export const JobDetailsTab: React.FC<JobDetailsTabProps> = ({
     setJobDetails,
     setSettings,
     settings,
+    customers,
   } = useProjectStore();
+
+  const odooEnabled = Boolean(settings.odooAddon?.enabled);
+  const odooConfigured = Boolean(
+    odooEnabled && settings.odooAddon?.serverUrl?.trim() && settings.odooAddon?.apiKey?.trim()
+  );
+
+  // Live type-ahead customer search state (when Odoo Addon is active)
+  const [activeSearchField, setActiveSearchField] = useState<'customerName' | 'contactPerson' | null>(null);
+  const [highlightIdx, setHighlightIdx] = useState(0);
+  const [remoteMatches, setRemoteMatches] = useState<CustomerRecord[]>([]);
+  const [remoteSearching, setRemoteSearching] = useState(false);
+  const searchSeqRef = useRef(0);
+
+  const activeQuery = (
+    activeSearchField === 'customerName'
+      ? jobDetails.customerName ?? ''
+      : activeSearchField === 'contactPerson'
+        ? jobDetails.contactPerson ?? ''
+        : ''
+  ).trim();
+
+  const localMatches = useMemo(() => {
+    if (!odooEnabled || !activeSearchField || !activeQuery) return [];
+    const q = activeQuery.toLowerCase();
+    const prefix: CustomerRecord[] = [];
+    const contains: CustomerRecord[] = [];
+    for (const c of customers) {
+      const nameL = (c.name || '').toLowerCase();
+      const contactL = (c.contactPerson || '').toLowerCase();
+      const phoneL = (c.phone || '').toLowerCase();
+      const cellL = (c.cell || '').toLowerCase();
+      const emailL = (c.email || '').toLowerCase();
+      if (nameL.startsWith(q) || contactL.startsWith(q)) {
+        prefix.push(c);
+      } else if (
+        nameL.includes(q) ||
+        contactL.includes(q) ||
+        phoneL.includes(q) ||
+        cellL.includes(q) ||
+        emailL.includes(q)
+      ) {
+        contains.push(c);
+      }
+    }
+    return [...prefix, ...contains].slice(0, 12);
+  }, [odooEnabled, activeSearchField, activeQuery, customers]);
+
+  useEffect(() => {
+    setHighlightIdx(0);
+  }, [activeQuery, activeSearchField]);
+
+  useEffect(() => {
+    if (!odooConfigured || !activeSearchField || activeQuery.length < 2) {
+      setRemoteMatches([]);
+      setRemoteSearching(false);
+      return;
+    }
+    const seq = ++searchSeqRef.current;
+    const timer = window.setTimeout(() => {
+      setRemoteSearching(true);
+      void searchOdooQuotationCustomers(settings.odooAddon!, activeQuery)
+        .then((rows) => {
+          if (searchSeqRef.current !== seq) return;
+          setRemoteMatches(
+            rows.map((r) => ({
+              id: `customer-odoo-${r.id}`,
+              odooPartnerId: r.id,
+              name: r.name,
+              email: '',
+              phone: '',
+              cell: '',
+              address: '',
+            }))
+          );
+        })
+        .catch(() => {
+          if (searchSeqRef.current === seq) setRemoteMatches([]);
+        })
+        .finally(() => {
+          if (searchSeqRef.current === seq) setRemoteSearching(false);
+        });
+    }, 320);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [odooConfigured, activeSearchField, activeQuery, settings.odooAddon]);
+
+  const combinedMatches = useMemo(() => {
+    const seenPartnerIds = new Set<number>();
+    const seenNames = new Set<string>();
+    const out: (CustomerRecord & { fromLiveOdoo?: boolean })[] = [];
+    for (const c of localMatches) {
+      if (c.odooPartnerId) seenPartnerIds.add(c.odooPartnerId);
+      seenNames.add(c.name.trim().toLowerCase());
+      out.push(c);
+    }
+    for (const r of remoteMatches) {
+      if (r.odooPartnerId && seenPartnerIds.has(r.odooPartnerId)) continue;
+      if (seenNames.has(r.name.trim().toLowerCase())) continue;
+      out.push({ ...r, fromLiveOdoo: true });
+    }
+    return out.slice(0, 12);
+  }, [localMatches, remoteMatches]);
+
+  const applySelectedCustomer = (customer: CustomerRecord) => {
+    setJobDetails((prev) => ({
+      ...prev,
+      customerName: customer.name,
+      contactPerson: customer.contactPerson || customer.name,
+      email: customer.email || prev.email || '',
+      phone: customer.phone || prev.phone || '',
+      cell: customer.cell || prev.cell || '',
+      faxNo: customer.faxNo || prev.faxNo || '',
+      address: customer.address || prev.address || '',
+      taxRegistrationNo: customer.taxRegistrationNo || prev.taxRegistrationNo || '',
+      deliveryAddress1: customer.deliveryAddress1 || prev.deliveryAddress1,
+      deliveryAddress2: customer.deliveryAddress2 || prev.deliveryAddress2,
+      areaName: customer.areaName || prev.areaName,
+      areaCode: customer.areaCode || prev.areaCode,
+      province: customer.province || prev.province,
+      country: customer.country || prev.country,
+      gpsCoords: customer.gpsCoords || prev.gpsCoords,
+    }));
+    setSettings((s) => ({ ...s, customerName: customer.name }));
+    setActiveSearchField(null);
+  };
+
+  const handleCustomerKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!odooEnabled || !combinedMatches.length) {
+      if (e.key === 'Escape') setActiveSearchField(null);
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightIdx((i) => Math.min(combinedMatches.length - 1, i + 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightIdx((i) => Math.max(0, i - 1));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const target = combinedMatches[highlightIdx] || combinedMatches[0];
+      if (target) applySelectedCustomer(target);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setActiveSearchField(null);
+    }
+  };
+
+  const renderSuggestionsDropdown = (field: 'customerName' | 'contactPerson') => {
+    if (!odooEnabled || activeSearchField !== field || !activeQuery) return null;
+    if (!combinedMatches.length && !remoteSearching) return null;
+    return (
+      <div className="absolute left-0 right-0 top-full mt-[1px] z-40 max-h-[200px] overflow-y-auto border border-[#7f9db9] bg-white shadow-md text-[11.5px]">
+        {combinedMatches.map((c, idx) => (
+          <button
+            key={`${c.id}-${idx}`}
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              applySelectedCustomer(c);
+            }}
+            className={`w-full px-2 py-1 text-left flex items-center justify-between gap-2 cursor-pointer border-b border-[#f0f0f0] last:border-b-0 ${
+              idx === highlightIdx ? 'bg-[#cce8ff] text-[#000]' : 'bg-white hover:bg-[#e5f1fb] text-[#111]'
+            }`}
+          >
+            <div className="min-w-0 truncate">
+              <span className="font-medium">{c.name}</span>
+              {(c.cell || c.phone) && (
+                <span className="ml-2 text-[10.5px] text-[#555]">{c.cell || c.phone}</span>
+              )}
+            </div>
+            {(c.odooPartnerId || c.fromLiveOdoo) && (
+              <span className="px-1 py-0.2 rounded bg-[#f3e8ff] text-[#714B67] text-[9.5px] shrink-0">
+                Odoo
+              </span>
+            )}
+          </button>
+        ))}
+        {remoteSearching && (
+          <div className="px-2 py-1 text-[10.5px] text-[#666] italic bg-[#fafafa]">
+            Searching Odoo customers…
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const updateField = (key: keyof typeof jobDetails, value: any) => {
     setJobDetails((prev) => {
@@ -181,12 +370,26 @@ export const JobDetailsTab: React.FC<JobDetailsTabProps> = ({
           <div className={fieldPair}>
             <div className="flex min-w-0 items-center">
               <label htmlFor="job-details-customer-name" className={leftFieldLabel}>Customer</label>
-              <div className="flex min-w-0 flex-1 items-center">
+              <div className="relative flex min-w-0 flex-1 items-center">
                 <input
                   id="job-details-customer-name"
                   type="text"
+                  autoComplete="off"
                   value={jobDetails.customerName ?? ''}
-                  onChange={(e) => updateField('customerName', e.target.value)}
+                  onFocus={() => {
+                    if (odooEnabled) setActiveSearchField('customerName');
+                  }}
+                  onBlur={() => {
+                    window.setTimeout(() => {
+                      setActiveSearchField((cur) => (cur === 'customerName' ? null : cur));
+                    }, 120);
+                  }}
+                  onKeyDown={handleCustomerKeyDown}
+                  onChange={(e) => {
+                    updateField('customerName', e.target.value);
+                    if (odooEnabled) setActiveSearchField('customerName');
+                  }}
+                  placeholder={odooEnabled ? 'Type to search Odoo / MaxCut customers…' : undefined}
                   className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] border-r-0 bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
                 />
                 <button
@@ -197,6 +400,7 @@ export const JobDetailsTab: React.FC<JobDetailsTabProps> = ({
                 >
                   ...
                 </button>
+                {renderSuggestionsDropdown('customerName')}
               </div>
             </div>
             <div className="flex min-w-0 items-center">
@@ -215,13 +419,30 @@ export const JobDetailsTab: React.FC<JobDetailsTabProps> = ({
           <div className={fieldPair}>
             <div className="flex min-w-0 items-center">
               <label htmlFor="job-details-contact-person" className={leftFieldLabel}>Client Name</label>
-              <input
-                id="job-details-contact-person"
-                type="text"
-                value={jobDetails.contactPerson ?? ''}
-                onChange={(e) => updateField('contactPerson', e.target.value)}
-                className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
-              />
+              <div className="relative flex min-w-0 flex-1 items-center">
+                <input
+                  id="job-details-contact-person"
+                  type="text"
+                  autoComplete="off"
+                  value={jobDetails.contactPerson ?? ''}
+                  onFocus={() => {
+                    if (odooEnabled) setActiveSearchField('contactPerson');
+                  }}
+                  onBlur={() => {
+                    window.setTimeout(() => {
+                      setActiveSearchField((cur) => (cur === 'contactPerson' ? null : cur));
+                    }, 120);
+                  }}
+                  onKeyDown={handleCustomerKeyDown}
+                  onChange={(e) => {
+                    updateField('contactPerson', e.target.value);
+                    if (odooEnabled) setActiveSearchField('contactPerson');
+                  }}
+                  placeholder={odooEnabled ? 'Type to search customer / client…' : undefined}
+                  className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                />
+                {renderSuggestionsDropdown('contactPerson')}
+              </div>
             </div>
             <div className="flex min-w-0 items-center">
               <label htmlFor="job-details-cell" className={fieldLabel}>Cell</label>
