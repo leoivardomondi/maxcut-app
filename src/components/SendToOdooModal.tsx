@@ -8,6 +8,7 @@ import {
   Search,
   Send,
   Settings,
+  Unlink,
 } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
 import { computeJobCosting } from '../core/costingEngine';
@@ -421,8 +422,26 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     if (rename) onAutoSaveNamedJob?.(autoName);
   };
 
+  const handleUnlinkOrder = () => {
+    if (!linkedOrder || busy || checkingQuantities || writeInFlight.current) return;
+    const prevName = linkedOrder.orderName;
+    setJobDetails((prev) => ({ ...prev, odooLink: undefined }));
+    setQuantityAudit(null);
+    setStatus({
+      ok: true,
+      text: `Unlinked ${prevName}. You can now link another order or create a new draft quotation.`,
+    });
+  };
+
   const handleLinkOrder = async (link: { orderId: number; orderName: string }, refresh = false) => {
     if (!configured || writeInFlight.current) return;
+    if (linkedOrder && !refresh && linkedOrder.orderId !== link.orderId) {
+      setStatus({
+        ok: false,
+        text: `Unlink ${linkedOrder.orderName} before linking another order.`,
+      });
+      return;
+    }
     writeInFlight.current = true;
     setBusy(true);
     setStatus(null);
@@ -577,6 +596,17 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
               <RefreshCw className="w-3 h-3" /> Refresh Order Details
             </button>
           )}
+          {linkedOrder && (
+            <button
+              type="button"
+              onClick={handleUnlinkOrder}
+              disabled={busy || checkingQuantities}
+              className="mc-odoo-button"
+              title={`Unlink ${linkedOrder.orderName} before linking another order`}
+            >
+              <Unlink className="w-3 h-3" /> Unlink
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenOdooSettings}
@@ -684,8 +714,27 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
                             {so.locked ? 'Locked' : so.state}
                           </td>
                           <td className="px-2 py-1 text-right">
-                            <button type="button" className="mc-odoo-button" disabled={busy || checkingQuantities || isLinked}
-                              onClick={() => void handleLinkOrder({ orderId: so.id, orderName: so.name })}>{isLinked ? 'Linked' : 'Link'}</button>
+                            {isLinked ? (
+                              <button
+                                type="button"
+                                className="mc-odoo-button"
+                                disabled={busy || checkingQuantities}
+                                onClick={handleUnlinkOrder}
+                                title={`Unlink ${so.name}`}
+                              >
+                                <Unlink className="w-3 h-3" /> Unlink
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="mc-odoo-button"
+                                disabled={busy || checkingQuantities || Boolean(linkedOrder)}
+                                title={linkedOrder ? `Unlink ${linkedOrder.orderName} before linking another order` : `Link ${so.name}`}
+                                onClick={() => void handleLinkOrder({ orderId: so.id, orderName: so.name })}
+                              >
+                                Link
+                              </button>
+                            )}
                           </td>
                         </tr>
                       );
