@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { FileSpreadsheet, FolderOpen, Printer, Save, X } from 'lucide-react';
+import { AlertTriangle, FileSpreadsheet, FolderOpen, Printer, Save, X } from 'lucide-react';
+import { checkOdooOrderPrintGuard } from '../core/odooQuantityAudit';
 import { useProjectStore } from '../store/useProjectStore';
 import { edgingPattern, jobEdgingPatternMap, layoutEdges, sheetEdgingIds } from '../core/layoutEdging';
 import { PANEL_TEXT_FONT, placePanelText } from '../core/panelTextLayout';
@@ -140,6 +141,12 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [reportOutput, setReportOutput] = useState<{ text: string; error?: boolean }>();
   const [outputBusy, setOutputBusy] = useState(false);
+  const [printGuardPopup, setPrintGuardPopup] = useState<{
+    kind: 'unconfirmed' | 'no_po';
+    orderName: string;
+    orderState: string;
+    savePdf: boolean;
+  } | null>(null);
   const mcbrsInputRef = useRef<HTMLInputElement | null>(null);
   const reportListRef = useRef<HTMLDivElement | null>(null);
   const [reportDisplayScale, setReportDisplayScale] = useState(() =>
@@ -2122,8 +2129,15 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
 </html>`;
   };
 
-  const handlePrintNow = async (savePdf = false) => {
-    if (outputBusy) return;
+  const isJobLayoutOrLabelsPrint = (): boolean => {
+    if (mode === 'labels') return true;
+    if (activeTab === 'single') {
+      return /layout/i.test(selectedReport);
+    }
+    return Object.entries(batchCopies).some(([name, count]) => count > 0 && /layout/i.test(name));
+  };
+
+  const executePrintNow = async (savePdf = false) => {
     if (isDesktopHost()) {
       flushSync(() => {
         setOutputBusy(true);
@@ -2157,6 +2171,58 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
       w.focus();
       w.print();
     }, 250);
+  };
+
+  const handlePrintNow = async (savePdf = false) => {
+    if (outputBusy) return;
+    const odooCfg = settings.odooAddon;
+    const linkedOrder = jobDetails.odooLink;
+    if (
+      !savePdf &&
+      isJobLayoutOrLabelsPrint() &&
+      odooCfg?.enabled &&
+      odooCfg.serverUrl?.trim() &&
+      odooCfg.apiKey?.trim() &&
+      linkedOrder
+    ) {
+      setOutputBusy(true);
+      try {
+        const guard = await checkOdooOrderPrintGuard(odooCfg, linkedOrder);
+        if (!guard.isConfirmed) {
+          setPrintGuardPopup({
+            kind: 'unconfirmed',
+            orderName: guard.orderName,
+            orderState: guard.orderState,
+            savePdf,
+          });
+          return;
+        }
+        if (!guard.hasPurchaseOrder) {
+          setPrintGuardPopup({
+            kind: 'no_po',
+            orderName: guard.orderName,
+            orderState: guard.orderState,
+            savePdf,
+          });
+          return;
+        }
+      } catch {
+        // Offline fallback: still enforce cached order state if unconfirmed
+        const cachedState = linkedOrder.orderState || 'draft';
+        if (cachedState !== 'sale' && cachedState !== 'done') {
+          setPrintGuardPopup({
+            kind: 'unconfirmed',
+            orderName: linkedOrder.orderName,
+            orderState: cachedState,
+            savePdf,
+          });
+          return;
+        }
+      } finally {
+        setOutputBusy(false);
+      }
+    }
+    await executePrintNow(savePdf);
   };
 
   const handleSaveBatchSeries = () => {
@@ -2520,6 +2586,83 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
               srcDoc={previewHtml}
               className="flex-1 w-full bg-white border-0"
             />
+          </div>
+        </div>
+      )}
+
+      {printGuardPopup && (
+        <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/45 p-4 select-none font-sans">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            className="w-[460px] max-w-[94vw] rounded-[4px] border border-[#555] bg-[#f4f4f4] shadow-2xl overflow-hidden"
+          >
+            <div
+              className={`px-3 py-2 flex items-center justify-between text-white text-[12px] font-semibold ${
+                printGuardPopup.kind === 'unconfirmed' ? 'bg-[#b91c1c]' : 'bg-[#714B67]'
+              }`}
+            >
+              <span className="flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                {printGuardPopup.kind === 'unconfirmed'
+                  ? 'Order Not Confirmed'
+                  : 'Confirm Board Arrival'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPrintGuardPopup(null)}
+                className="hover:opacity-80 cursor-pointer"
+                title="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-2.5 text-[#111]">
+              <p className="text-[14px] font-bold tracking-wide">
+                {printGuardPopup.kind === 'unconfirmed'
+                  ? 'PRINT ON CONFIRMED ORDERS ONLY'
+                  : 'MAKE SURE BOARDS HAVE ARRIVED BEFORE PRINTING'}
+              </p>
+              <p className="text-[12px] text-[#333] leading-relaxed">
+                {printGuardPopup.kind === 'unconfirmed'
+                  ? `Linked order ${printGuardPopup.orderName} is still in "${printGuardPopup.orderState}" status in Odoo. Confirm it into a Sales Order before printing Job Layouts or Labels.`
+                  : `Sales Order ${printGuardPopup.orderName} is confirmed, but no linked Purchase Order was found in Odoo. Please verify that the boards have arrived before proceeding.`}
+              </p>
+            </div>
+
+            <div className="px-4 py-2.5 bg-[#e8e8e8] border-t border-[#cfcfcf] flex items-center justify-end gap-2">
+              {printGuardPopup.kind === 'unconfirmed' ? (
+                <button
+                  type="button"
+                  onClick={() => setPrintGuardPopup(null)}
+                  className="h-[28px] px-4 rounded-[2px] border border-[#991b1b] bg-[#b91c1c] hover:bg-[#991b1b] text-white text-[12px] font-semibold cursor-pointer"
+                >
+                  OK
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setPrintGuardPopup(null)}
+                    className="h-[28px] px-3.5 rounded-[2px] border border-[#8c8c8c] bg-white hover:bg-[#f0f0f0] text-[#111] text-[12px] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const savePdf = printGuardPopup.savePdf;
+                      setPrintGuardPopup(null);
+                      void executePrintNow(savePdf);
+                    }}
+                    className="h-[28px] px-4 rounded-[2px] border border-[#5a3952] bg-[#714B67] hover:bg-[#5f3d56] text-white text-[12px] font-semibold cursor-pointer"
+                  >
+                    Continue Printing
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}

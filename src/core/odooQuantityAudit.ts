@@ -305,6 +305,57 @@ async function salesOrderHasBoardsCategoryLines(cfg: OdooAddonSettings, orderId:
   });
 }
 
+export interface OdooPrintGuardResult {
+  orderName: string;
+  orderState: string;
+  isConfirmed: boolean;
+  hasPurchaseOrder: boolean;
+}
+
+/**
+ * Live check before printing Job Layout or Labels on an Odoo-linked job:
+ * - Unconfirmed order (draft/sent/etc.) -> isConfirmed = false ("PRINT ON CONFIRMED ORDERS ONLY")
+ * - Confirmed Sales Order with no linked Purchase Order -> hasPurchaseOrder = false ("MAKE SURE BOARDS HAVE ARRIVED BEFORE PRINTING")
+ * - Confirmed Sales Order with linked Purchase Order(s) -> safe to print without warning.
+ */
+export async function checkOdooOrderPrintGuard(
+  cfg: OdooAddonSettings,
+  link: OdooJobLink
+): Promise<OdooPrintGuardResult> {
+  const [order] = await odooSearchReadAll<{ id: number; name: string; state?: string; company_id: Relation }>(
+    cfg,
+    'sale.order',
+    [['id', '=', link.orderId]],
+    ['id', 'name', 'state', 'company_id']
+  );
+  if (!order) {
+    const fallbackState = link.orderState || 'draft';
+    return {
+      orderName: link.orderName,
+      orderState: fallbackState,
+      isConfirmed: fallbackState === 'sale' || fallbackState === 'done',
+      hasPurchaseOrder: false,
+    };
+  }
+  const state = order.state || 'draft';
+  const isConfirmed = state === 'sale' || state === 'done';
+  if (!isConfirmed) {
+    return {
+      orderName: order.name,
+      orderState: state,
+      isConfirmed: false,
+      hasPurchaseOrder: false,
+    };
+  }
+  const purchaseOrders = await findPurchaseOrders(cfg, order);
+  return {
+    orderName: order.name,
+    orderState: state,
+    isConfirmed: true,
+    hasPurchaseOrder: purchaseOrders.length > 0,
+  };
+}
+
 export async function auditOdooQuantities(
   cfg: OdooAddonSettings, link: OdooJobLink, requirements: QuantityRequirement[]
 ): Promise<QuantityAuditResult> {
