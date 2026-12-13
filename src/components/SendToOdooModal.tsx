@@ -35,6 +35,7 @@ import {
   OdooProductLite,
 } from '../core/odooProductClassifier';
 import { DEFAULT_ODOO_ADDON_SETTINGS } from '../core/odooProfile';
+import { buildJobSummaryPdfBase64 } from '../core/jobSummaryPdf';
 import { OdooDialog } from './OdooDialog';
 
 interface SendToOdooModalProps {
@@ -548,8 +549,9 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
 
   const handleSendSummary = async () => {
     if (!canSendSummary || !linkedOrder || writeInFlight.current) return;
+    const jobLabel = jobDetails.jobCode || jobDetails.jobName || 'MaxCut job';
     const summary = [
-      `Job: ${jobDetails.jobCode || jobDetails.jobName || 'MaxCut job'}`,
+      `Job: ${jobLabel}`,
       ...(jobDetails.jobReference ? [`Job reference: ${jobDetails.jobReference}`] : []),
       `Panels: ${costing.totalEnabledPanelCount} · Sheets: ${optimizationResult.totalPhysicalSheets} · Layouts: ${optimizationResult.sheets.length}`,
       ...(optimizationResult.totalPhysicalSheets ? [`Sheet waste: ${(100 - optimizationResult.overallYieldPercent).toFixed(2)}%`] : []),
@@ -557,15 +559,57 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
       ...previewLines.filter(line => line.category !== 'Panels' && line.category !== 'Board' && line.category !== 'Cutting')
         .map(line => `${line.maxcutLabel}: ${line.qty} ${line.uomLabel}`),
     ];
+    const pdfBase64 = buildJobSummaryPdfBase64({
+      jobName: jobLabel,
+      jobReference: jobDetails.jobReference || undefined,
+      customerName: linkedOrder.partnerName || jobDetails.customerName || undefined,
+      orderName: linkedOrder.orderName,
+      totalPanels: costing.totalEnabledPanelCount,
+      totalSheets: optimizationResult.totalPhysicalSheets,
+      uniqueLayouts: optimizationResult.sheets.length,
+      overallWastePercent: optimizationResult.totalPhysicalSheets ? 100 - optimizationResult.overallYieldPercent : 0,
+      sheets: costing.materialUtilization
+        .filter((row) => row.physicalSheets > 0)
+        .map((row) => {
+          const mat = materials.find((m) => m.id === row.materialId);
+          const lMm = mat ? Math.round(mat.length * 25.4) : 0;
+          const wMm = mat ? Math.round(mat.width * 25.4) : 0;
+          return {
+            materialName: row.materialName,
+            sheetSizeLabel: lMm && wMm ? `${lMm} x ${wMm} mm` : '-',
+            sheets: row.physicalSheets,
+            wastePercent: row.wastePercent,
+          };
+        }),
+      edging: Object.values(optimizationResult.edgingTotalsByMaterial)
+        .map((ed) => {
+          const requiredMeters = Number(((ed.withWastageFeet || ed.rawFeet || 0) * 0.3048).toFixed(3));
+          return {
+            name: ed.name,
+            requiredMeters,
+            roundedMeters: requiredMeters > 0 ? Math.ceil(Number(requiredMeters.toFixed(4))) : 0,
+          };
+        })
+        .filter((ed) => ed.requiredMeters > 0),
+      totalGrooveMeters: costing.totalGrooveMeters,
+      totalGrooveCount: costing.totalGrooveCount,
+      totalHoleCount: costing.totalHoleCount,
+    });
+    const safeOrderName = linkedOrder.orderName.replace(/[^\w.-]+/g, '_');
+    const pdfFilename = `Job Summary - ${safeOrderName}.pdf`;
     writeInFlight.current = true;
     setBusy(true);
     setStatus(null);
     try {
-      const order = await postOdooJobSummary(cfg, linkedOrder, summary);
+      const order = await postOdooJobSummary(cfg, linkedOrder, summary, {
+        filename: pdfFilename,
+        base64: pdfBase64,
+        mimetype: 'application/pdf',
+      });
       setJobDetails(previous => previous.odooLink?.orderId === order.id
         ? { ...previous, odooLink: { ...previous.odooLink, orderState: order.state, lastSyncedAt: new Date().toISOString() } }
         : previous);
-      setStatus({ ok: true, text: `Posted the job summary as an internal note on ${order.name}.` });
+      setStatus({ ok: true, text: `Posted the job summary (text + ${pdfFilename}) to ${order.name}.` });
     } catch (error) {
       setStatus({ ok: false, text: error instanceof Error ? error.message : String(error) });
     } finally {

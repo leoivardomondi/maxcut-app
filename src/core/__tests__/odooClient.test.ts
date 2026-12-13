@@ -3,6 +3,7 @@ import { desktopHttpRequest } from '../desktopBridge';
 import { createOdooQuotation, fetchDefaultOdooQuotationTemplate, fetchOdooBoardProducts, fetchOdooCustomers,
   fetchOdooOrderLinkDetails, fetchOdooQuotationTemplates, normalizeOdooConnection, postOdooJobSummary, searchOdooQuotationCustomers,
   searchOdooSaleOrders, testOdooConnection } from '../odooClient';
+import { buildJobSummaryPdfBase64 } from '../jobSummaryPdf';
 import type { OdooAddonSettings } from '../types';
 
 vi.mock('../desktopBridge', () => ({ desktopHttpRequest: vi.fn() }));
@@ -187,6 +188,54 @@ describe('Odoo quotation templates', () => {
       expect(request).toHaveBeenCalledTimes(1);
     }
   );
+
+  it('attaches a Job Summary PDF via ir.attachment when posting both text and PDF', async () => {
+    const pdfBase64 = buildJobSummaryPdfBase64({
+      jobName: 'SMART CLASS INTERIOR',
+      customerName: 'SMART INTERIOR DESIGNS',
+      orderName: 'S00029',
+      totalPanels: 375,
+      totalSheets: 64,
+      uniqueLayouts: 42,
+      overallWastePercent: 14.89,
+      sheets: [{ materialName: 'White Particle 18mm', sheetSizeLabel: '2440 x 1220 mm', sheets: 23, wastePercent: 11.2 }],
+      edging: [{ name: 'White 1mm', requiredMeters: 299.4, roundedMeters: 300 }],
+      totalGrooveMeters: 10,
+      totalGrooveCount: 5,
+      totalHoleCount: 16,
+    });
+    expect(Buffer.from(pdfBase64, 'base64').toString('latin1').startsWith('%PDF-1.4')).toBe(true);
+
+    request
+      .mockReset()
+      .mockResolvedValueOnce(response([{ ...sale, locked: false }]))
+      .mockResolvedValueOnce(response(501))
+      .mockResolvedValueOnce(response(101));
+
+    await expect(
+      postOdooJobSummary(cfg, linked, ['White Particle 18mm: 23 sheets'], {
+        filename: 'Job Summary - S00029.pdf',
+        base64: pdfBase64,
+      })
+    ).resolves.toMatchObject({ id: 29 });
+
+    expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+      '/json/2/sale.order/search_read',
+      '/json/2/ir.attachment/create',
+      '/json/2/sale.order/message_post',
+    ]);
+    expect(JSON.parse(request.mock.calls[1][3] || '{}').vals_list[0]).toMatchObject({
+      name: 'Job Summary - S00029.pdf',
+      res_model: 'sale.order',
+      res_id: 29,
+      mimetype: 'application/pdf',
+    });
+    expect(JSON.parse(request.mock.calls[2][3] || '{}')).toMatchObject({
+      ids: [29],
+      attachment_ids: [501],
+      subtype_xmlid: 'mail.mt_note',
+    });
+  });
 
   it('requires re-linking if the saved order number no longer matches', async () => {
     request.mockReset().mockResolvedValueOnce(response([{ ...sale, name: 'S00030', locked: false }]));

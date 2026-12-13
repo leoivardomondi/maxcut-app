@@ -677,8 +677,18 @@ export async function fetchOdooOrderLinkDetails(cfg: OdooAddonSettings, link: { 
   }
 }
 
-export async function postOdooJobSummary(cfg: OdooAddonSettings, link: { orderId: number; orderName: string },
-  lines: readonly string[]): Promise<OdooSaleOrderRecord> {
+export interface OdooPdfAttachment {
+  filename: string;
+  base64: string;
+  mimetype?: string;
+}
+
+export async function postOdooJobSummary(
+  cfg: OdooAddonSettings,
+  link: { orderId: number; orderName: string },
+  lines: readonly string[],
+  attachment?: OdooPdfAttachment
+): Promise<OdooSaleOrderRecord> {
   if (!Number.isInteger(link.orderId) || link.orderId < 1 || !link.orderName.trim()) throw new Error('Link an Odoo order first.');
   if (!lines.some(line => line.trim())) throw new Error('The job summary is empty.');
   const [order] = await odooSearchRead<OdooSaleOrderRecord>(cfg, 'sale.order',
@@ -687,9 +697,26 @@ export async function postOdooJobSummary(cfg: OdooAddonSettings, link: { orderId
   if (order.locked !== false || !['draft', 'sent', 'sale'].includes(order.state)) {
     throw new Error(`${order.name} must be unlocked and active in Odoo before sending a summary.`);
   }
+  let attachmentId: number | undefined;
+  if (attachment?.base64?.trim()) {
+    const safeFilename = (attachment.filename || `Job Summary - ${order.name}.pdf`).trim();
+    const createdAttId = await odooCreate(cfg, 'ir.attachment', {
+      name: safeFilename,
+      type: 'binary',
+      datas: attachment.base64,
+      res_model: 'sale.order',
+      res_id: order.id,
+      mimetype: attachment.mimetype || 'application/pdf',
+    });
+    if (!Number.isInteger(createdAttId) || createdAttId <= 0) {
+      throw new Error('Odoo did not confirm the Job Summary PDF attachment.');
+    }
+    attachmentId = createdAttId;
+  }
   const body = lines.map(line => `<p>${line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`).join('');
   const values = {
     subject: 'MaxCut Job Summary', body, body_is_html: true, message_type: 'comment', subtype_xmlid: 'mail.mt_note',
+    ...(attachmentId ? { attachment_ids: [attachmentId] } : {}),
     context: { mail_post_autofollow: false, mail_post_autofollow_author_skip: true },
   };
   const result = cfg.apiMode === 'jsonrpc'
