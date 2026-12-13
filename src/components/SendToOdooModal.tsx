@@ -126,6 +126,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
   );
   const [offlineQueue, setOfflineQueue] = useState<QueuedOdooAction[]>(() => loadOdooOfflineQueue());
   const [syncingQueue, setSyncingQueue] = useState(false);
+  const syncQueueRef = useRef<() => Promise<void>>(async () => {});
   const [deselectedKeys, setDeselectedKeys] = useState<Record<string, boolean>>({});
   const [quantityAudit, setQuantityAudit] = useState<{ key: string; result?: QuantityAuditResult; error?: string } | null>(null);
   const [checkingQuantities, setCheckingQuantities] = useState(false);
@@ -477,6 +478,14 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     deselectedKeys,
   ]);
 
+  // Auto-flush queued offline actions whenever internet comes back
+  useEffect(() => {
+    if (!isOnline || !configured) return;
+    if (loadOdooOfflineQueue().length > 0) {
+      void syncQueueRef.current();
+    }
+  }, [isOnline, isOpen, configured]);
+
   if (!isOpen) return null;
 
   const auditKey = JSON.stringify([cfg.serverUrl, cfg.database, linkedOrder?.orderId, linkedOrder?.orderName, quantityRequirements]);
@@ -618,14 +627,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
       setSyncingQueue(false);
     }
   };
-
-  // Auto-flush queued offline actions whenever internet comes back
-  useEffect(() => {
-    if (!isOnline || !configured) return;
-    if (loadOdooOfflineQueue().length > 0) {
-      void handleSyncOfflineQueue();
-    }
-  }, [isOnline, isOpen, configured]);
+  syncQueueRef.current = handleSyncOfflineQueue;
 
   // Build authentic MaxCut Reports -> "Job Summary" text + PDF payload
   const buildReportsJobSummaryPayload = (orderName: string, partnerName?: string) => {
