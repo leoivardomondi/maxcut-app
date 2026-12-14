@@ -4,11 +4,8 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
-  Lock,
   MoreVertical,
-  RefreshCw,
   RotateCw,
-  Unlock,
 } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
 import { edgingPattern, jobEdgingPatternMap, layoutEdges, sheetEdgingIds } from '../core/layoutEdging';
@@ -228,25 +225,6 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
     }));
   };
 
-  const handleResetManualEdits = () => {
-    setSettings((prev) => ({
-      ...prev,
-      manualPlacementOverrides: {},
-    }));
-  };
-
-  const handleToggleLockSheet = () => {
-    if (!activeSheet) return;
-    setSettings((prev) => {
-      const curr = prev.lockedSheetIds || [];
-      const exists = curr.includes(activeSheet.id);
-      return {
-        ...prev,
-        lockedSheetIds: exists ? curr.filter((id) => id !== activeSheet.id) : [...curr, activeSheet.id],
-      };
-    });
-  };
-
   const trimIsUniform = useMemo(() => {
     if (!activeSheet) return true;
     const vals = [activeSheet.trimTop, activeSheet.trimBottom, activeSheet.trimLeft, activeSheet.trimRight];
@@ -358,7 +336,6 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
     }));
   };
 
-  const hasManualOverrides = Object.keys(settings.manualPlacementOverrides || {}).length > 0;
   const strokeUnit = Math.max(viewW, viewH) / 700;
   const panelFontScale = (fs.screenPanelFontSize || 48) / 48;
   const dimFontScale = (fs.screenPanelDimFontSize || 42) / 42;
@@ -428,24 +405,6 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                 />
                 <span>Offcuts</span>
               </label>
-              <button
-                type="button"
-                onClick={handleToggleLockSheet}
-                title={activeSheet.locked ? 'Unlock Sheet' : 'Lock Sheet'}
-                className="px-1.5 py-0.5 bg-white/75 border border-[#8e8e8e] rounded-[1px] flex items-center gap-1 cursor-pointer hover:bg-white"
-              >
-                {activeSheet.locked ? <Lock className="w-3 h-3 text-[#b45309]" /> : <Unlock className="w-3 h-3" />}
-                <span>{activeSheet.locked ? 'Locked' : 'Lock'}</span>
-              </button>
-              {hasManualOverrides && (
-                <button
-                  type="button"
-                  onClick={handleResetManualEdits}
-                  className="px-1.5 py-0.5 bg-[#fee2e2] border border-[#dc2626] text-[#991b1b] rounded-[1px] flex items-center gap-1 cursor-pointer"
-                >
-                  <RefreshCw className="w-3 h-3" /> Reset
-                </button>
-              )}
             </div>
           </div>
 
