@@ -500,13 +500,25 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
   const [nameHistory, setNameHistory] = useState<string[]>(() => loadPanelNameHistory());
   const [nameDropdownOpen, setNameDropdownOpen] = useState(false);
   const [nameHighlightIdx, setNameHighlightIdx] = useState(-1);
+  const [reopening, setReopening] = useState(false);
+  const reopenTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       setNameHistory(loadPanelNameHistory());
       setNameDropdownOpen(false);
       setNameHighlightIdx(-1);
+      setReopening(false);
+    } else if (reopenTimerRef.current !== null) {
+      window.clearTimeout(reopenTimerRef.current);
+      reopenTimerRef.current = null;
     }
+    return () => {
+      if (reopenTimerRef.current !== null) {
+        window.clearTimeout(reopenTimerRef.current);
+        reopenTimerRef.current = null;
+      }
+    };
   }, [isOpen]);
 
   const nameSuggestions = useMemo(() => {
@@ -672,7 +684,7 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
     return map;
   }, [edgingMaterials]);
 
-  if (!isOpen) return null;
+  if (!isOpen || reopening) return null;
 
   const lengthInches = Math.max(0, parseDimension(lengthText, unit) ?? 0);
   const widthInches = Math.max(0, parseDimension(widthText, unit) ?? 0);
@@ -815,16 +827,26 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
     } else {
       setPanels((prev) => [...prev, payload]);
       if (keepOpen) {
-        // Preserve previous panel's Name, Length, Width, Quantity, Material, Edging, Grooves, Holes, and Notes
+        // Close and immediately reopen a fresh Add New Panel window with Quantity reset to 1,
+        // while keeping memory of Name, Length, Width, Material, Edging, Grooves, Holes, and Notes.
+        setQuantity(1);
         setLengthText(formatDimension(lengthInches, unit, true));
         setWidthText(formatDimension(widthInches, unit, true));
         const ts = Date.now();
         setGroovesList((prev) => prev.map((g, idx) => ({ ...g, id: `grv-${ts}-${idx}` })));
         setHolesList((prev) => prev.map((h, idx) => ({ ...h, id: `hol-${ts}-${idx}` })));
-        setTimeout(() => {
-          nameInputRef.current?.focus();
-          nameInputRef.current?.select();
-        }, 30);
+        setReopening(true);
+        if (reopenTimerRef.current !== null) {
+          window.clearTimeout(reopenTimerRef.current);
+        }
+        reopenTimerRef.current = window.setTimeout(() => {
+          reopenTimerRef.current = null;
+          setReopening(false);
+          window.setTimeout(() => {
+            nameInputRef.current?.focus();
+            nameInputRef.current?.select();
+          }, 20);
+        }, 70);
       } else {
         onClose();
       }
