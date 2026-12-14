@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { X } from 'lucide-react';
 import { CustomerRecord } from '../core/types';
 import { MaxCutLogo } from './MaxCutLogo';
+import { MaxCutMessageBox } from './MaxCutMessageBox';
 
 type SortColumn = 'name' | 'email' | 'phone' | 'cell';
 type SortDirection = 'asc' | 'desc';
@@ -31,6 +32,7 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
   const [sortDir, setSortDir] = useState<SortDirection>('asc');
   const [isManageMode, setIsManageMode] = useState(false);
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
+  const [pendingDeleteCustomer, setPendingDeleteCustomer] = useState<CustomerRecord | null>(null);
 
   // Add / Edit customer form state
   const [newCustName, setNewCustName] = useState('');
@@ -352,12 +354,7 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
                 {onDeleteCustomer && selectedCustomer && (
                   <button
                     type="button"
-                    onClick={() => {
-                      if (window.confirm(`Delete customer "${selectedCustomer.name}"?`)) {
-                        onDeleteCustomer(selectedCustomer.id);
-                        setSelectedCustomerId(null);
-                      }
-                    }}
+                    onClick={() => setPendingDeleteCustomer(selectedCustomer)}
                     className="text-[12px] text-[#b91c1c] hover:underline cursor-pointer"
                   >
                     Remove
@@ -571,6 +568,26 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
           </div>
         )}
       </div>
+
+      <MaxCutMessageBox
+        isOpen={Boolean(pendingDeleteCustomer)}
+        title="Delete Customer"
+        message={
+          pendingDeleteCustomer
+            ? `Are you sure you want to delete ${pendingDeleteCustomer.name} ?`
+            : ''
+        }
+        icon="question"
+        buttons="yes_no"
+        onConfirm={() => {
+          if (pendingDeleteCustomer && onDeleteCustomer) {
+            onDeleteCustomer(pendingDeleteCustomer.id);
+            setSelectedCustomerId(null);
+          }
+          setPendingDeleteCustomer(null);
+        }}
+        onCancel={() => setPendingDeleteCustomer(null)}
+      />
     </div>
   );
 };

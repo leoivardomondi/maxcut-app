@@ -52,6 +52,7 @@ import { OdooAddonModal } from './components/OdooAddonModal';
 import { SendToOdooModal } from './components/SendToOdooModal';
 import { BoardGrainConfirmModal } from './components/BoardGrainConfirmModal';
 import { DesktopUpdatesModal } from './components/DesktopUpdatesModal';
+import { MaxCutMessageBoxHost } from './components/MaxCutMessageBox';
 import {
   checkGithubReleaseUpdate,
   getSkippedUpdateVersion,
@@ -2739,6 +2740,7 @@ export function App() {
   return (
     <ProjectProvider>
       <MainWorkspace />
+      <MaxCutMessageBoxHost />
     </ProjectProvider>
   );
 }

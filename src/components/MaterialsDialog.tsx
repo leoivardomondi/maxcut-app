@@ -19,6 +19,7 @@ import {
 } from '../core/types';
 import { ExportCsvModal } from './ExportCsvModal';
 import { ImportCsvModal } from './ImportCsvModal';
+import { MaxCutMessageBox, MaxCutMessageIcon } from './MaxCutMessageBox';
 import { exportMaterialsToCsv, importEdgingFromCsv, importMaterialsFromCsv } from '../core/maxcutCsv';
 import { ensureOdooBoardProduct } from '../core/odooClient';
 import {
@@ -139,6 +140,13 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
   };
 
   // Shared fields
+  const [pendingDelete, setPendingDelete] = useState<{
+    title: string;
+    message: string;
+    icon: MaxCutMessageIcon;
+    targetSection: 'sheets' | 'edging' | 'hardware' | 'labour';
+    targetId: string;
+  } | null>(null);
   const [editName, setEditName] = useState('');
   const [editShortName, setEditShortName] = useState('');
   const [editImportCode, setEditImportCode] = useState('');
@@ -529,32 +537,71 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
     if (!selectedId) return;
     if (section === 'sheets') {
       if (materials.length <= 1) return;
+      const item = materials.find((m) => m.id === selectedId);
+      const itemName = item?.name || 'selected sheet material';
       const inUseCount = panels.filter((p) => p.materialId === selectedId).length;
-      if (inUseCount > 0) {
-        const ok = window.confirm(
-          `This sheet material is currently used by ${inUseCount} panel(s) in the active job. Delete anyway?`
-        );
-        if (!ok) return;
-      } else {
-        if (!window.confirm('Delete selected sheet material?')) return;
-      }
-      const next = materials.filter((m) => m.id !== selectedId);
-      setMaterials(next);
-      setSelectedId(next[0]?.id || '');
+      setPendingDelete({
+        title: 'Delete Material',
+        message:
+          inUseCount > 0
+            ? `This sheet material (${itemName}) is currently used by ${inUseCount} panel(s) in the active job.\n\nAre you sure you want to delete ${itemName} ?`
+            : `Are you sure you want to delete ${itemName} ?`,
+        icon: inUseCount > 0 ? 'warning' : 'question',
+        targetSection: 'sheets',
+        targetId: selectedId,
+      });
     } else if (section === 'edging') {
       if (edgingMaterials.length <= 1) return;
-      if (!window.confirm('Delete selected edging material?')) return;
-      const next = edgingMaterials.filter((m) => m.id !== selectedId);
+      const item = edgingMaterials.find((e) => e.id === selectedId);
+      const itemName = item?.name || 'selected edging material';
+      setPendingDelete({
+        title: 'Delete Material',
+        message: `Are you sure you want to delete ${itemName} ?`,
+        icon: 'question',
+        targetSection: 'edging',
+        targetId: selectedId,
+      });
+    } else if (section === 'hardware') {
+      const item = hardwareCatalog.find((h) => h.id === selectedId);
+      const itemName = item?.name || 'selected hardware item';
+      setPendingDelete({
+        title: 'Delete Hardware',
+        message: `Are you sure you want to delete ${itemName} ?`,
+        icon: 'question',
+        targetSection: 'hardware',
+        targetId: selectedId,
+      });
+    } else {
+      const item = labourCatalog.find((l) => l.id === selectedId);
+      const itemName = item?.name || 'selected labour resource';
+      setPendingDelete({
+        title: 'Delete Labour',
+        message: `Are you sure you want to delete ${itemName} ?`,
+        icon: 'question',
+        targetSection: 'labour',
+        targetId: selectedId,
+      });
+    }
+  };
+
+  const confirmDeleteSelected = () => {
+    if (!pendingDelete) return;
+    const { targetSection, targetId } = pendingDelete;
+    setPendingDelete(null);
+    if (targetSection === 'sheets') {
+      const next = materials.filter((m) => m.id !== targetId);
+      setMaterials(next);
+      setSelectedId(next[0]?.id || '');
+    } else if (targetSection === 'edging') {
+      const next = edgingMaterials.filter((m) => m.id !== targetId);
       setEdgingMaterials(next);
       setSelectedId(next[0]?.id || '');
-    } else if (section === 'hardware') {
-      if (!window.confirm('Delete selected hardware item from catalog?')) return;
-      const next = hardwareCatalog.filter((h) => h.id !== selectedId);
+    } else if (targetSection === 'hardware') {
+      const next = hardwareCatalog.filter((h) => h.id !== targetId);
       setHardwareCatalog(next);
       setSelectedId(next[0]?.id || '');
     } else {
-      if (!window.confirm('Delete selected labour resource from catalog?')) return;
-      const next = labourCatalog.filter((l) => l.id !== selectedId);
+      const next = labourCatalog.filter((l) => l.id !== targetId);
       setLabourCatalog(next);
       setSelectedId(next[0]?.id || '');
     }
@@ -2388,6 +2435,16 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
         isOpen={importCsvOpen}
         onClose={() => setImportCsvOpen(false)}
         onImportFileSelected={handleImportCsvFileSelected}
+      />
+
+      <MaxCutMessageBox
+        isOpen={Boolean(pendingDelete)}
+        title={pendingDelete?.title || 'Delete Material'}
+        message={pendingDelete?.message || ''}
+        icon={pendingDelete?.icon || 'question'}
+        buttons="yes_no"
+        onConfirm={confirmDeleteSelected}
+        onCancel={() => setPendingDelete(null)}
       />
     </div>
   );
