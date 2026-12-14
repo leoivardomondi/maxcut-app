@@ -38,6 +38,7 @@ interface AutocompleteMaterialInputProps {
   allowEmpty?: boolean;
   isInvalid?: boolean;
   openOnEmptyFocus?: boolean;
+  autoOpenDropdown?: boolean;
   title?: string;
 }
 
@@ -52,6 +53,7 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
   allowEmpty = true,
   isInvalid = false,
   openOnEmptyFocus = true,
+  autoOpenDropdown = true,
   title = 'Select Material',
 }) => {
   const sortedItems = useMemo(
@@ -125,14 +127,14 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
       setInputText(rawVal);
       setSearchQuery('');
       setHighlightedIndex(-1);
-      setDropdownOpen(rawVal.trim() === '');
+      setDropdownOpen(autoOpenDropdown && rawVal.trim() === '');
       setHasUncommittedMatch(true);
       liveSelect('');
       return;
     }
 
     setSearchQuery(rawVal);
-    setDropdownOpen(true);
+    setDropdownOpen(autoOpenDropdown);
     setHasUncommittedMatch(true);
 
     // Inline prefill (SuggestAppend) + live selection when typing forward and a prefix match exists
@@ -151,7 +153,7 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
       setInputText(prefixMatch.name);
       liveSelect(prefixMatch.id);
       // Close the dropdown automatically once narrowed to a single unique prefix match (like Original MaxCut)
-      setDropdownOpen(prefixIndices.length > 1);
+      setDropdownOpen(autoOpenDropdown && prefixIndices.length > 1);
       const startSel = rawVal.length;
       const endSel = prefixMatch.name.length;
       requestAnimationFrame(() => {
@@ -163,7 +165,7 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
       setHighlightedIndex(prefixIdx);
       setInputText(rawVal);
       liveSelect(prefixMatch.id);
-      setDropdownOpen(true);
+      setDropdownOpen(autoOpenDropdown);
     } else {
       const containsMatch = sortedItems.find(
         (i) => i.name.toLowerCase().includes(lower) || (i.code || '').toLowerCase().includes(lower)
@@ -1100,6 +1102,8 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
                               }
                               inputRef={currentRef}
                               allowEmpty={true}
+                              openOnEmptyFocus={false}
+                              autoOpenDropdown={false}
                               title={`Select ${label} Edging`}
                             />
                           </div>
