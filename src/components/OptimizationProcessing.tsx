@@ -1,27 +1,28 @@
 export function OptimizationProcessing() {
   return (
-    <div className="fixed inset-0 z-[100] grid place-items-center pl-[14%] pt-[8%] cursor-wait select-none">
+    <div className="fixed inset-0 z-[100] grid place-items-center pl-[14%] pt-[8%] bg-transparent cursor-wait select-none">
       <div
         role="status"
         aria-live="polite"
-        className="flex min-w-[144px] min-h-[64px] items-center justify-center gap-3 rounded-[2px] border border-[#d6d6d6] bg-white px-4 py-3 text-[12.5px] font-normal text-[#4a4a4a] shadow-[0_1px_4px_rgba(0,0,0,0.12)]"
+        className="flex min-w-[152px] h-[52px] items-center justify-center gap-3 rounded-[2px] border border-[#b8b8b8] bg-white px-4 text-[12px] font-normal text-[#444444] shadow-[0_2px_8px_rgba(0,0,0,0.14)]"
       >
         <span
           aria-hidden="true"
-          className="relative size-7 shrink-0 animate-spin motion-reduce:animate-none"
+          className="relative size-[24px] shrink-0 motion-reduce:animate-none"
+          style={{ animation: 'spin 0.9s steps(8, end) infinite' }}
         >
-          {Array.from({ length: 10 }, (_, index) => (
+          {Array.from({ length: 8 }, (_, index) => (
             <span
               key={index}
-              className="absolute left-[12px] top-[12px] size-[4px] rounded-full bg-[#0b6eb5]"
+              className="absolute left-[10px] top-[10px] size-[4px] rounded-full bg-[#4a6482]"
               style={{
-                transform: `rotate(${index * 36}deg) translateY(-11px)`,
-                opacity: 0.22 + index * 0.085,
+                transform: `rotate(${index * 45}deg) translateY(-9.5px)`,
+                opacity: 0.14 + index * 0.122,
               }}
             />
           ))}
         </span>
-        <span>Processing...</span>
+        <span className="tracking-[0.01em]">Processing...</span>
       </div>
     </div>
   );
