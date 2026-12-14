@@ -19,6 +19,7 @@ export type QueuedOdooAction =
       autoSummaryLines?: string[];
       autoSummaryAttachment?: OdooPdfAttachment;
       autoSummaryAttachments?: OdooPdfAttachment[];
+      autoSummaryMention?: string;
       lastError?: string;
     }
   | {
@@ -30,6 +31,7 @@ export type QueuedOdooAction =
       summaryLines: string[];
       attachment?: OdooPdfAttachment;
       attachments?: OdooPdfAttachment[];
+      mentionUserName?: string;
       lastError?: string;
     }
   | {
@@ -160,7 +162,13 @@ export async function flushOdooOfflineQueue(
                 ? `Job Layout - ${safeOrderName}.pdf`
                 : `Job Summary - ${safeOrderName}.pdf`,
             }));
-            await postOdooJobSummary(cfg, { orderId: so.id, orderName: so.name }, item.autoSummaryLines, renamedAtts);
+            await postOdooJobSummary(
+              cfg,
+              { orderId: so.id, orderName: so.name },
+              item.autoSummaryLines,
+              renamedAtts,
+              item.autoSummaryMention
+            );
           } catch {
             // Keep the created quotation even if chatter summary needs a manual retry.
           }
@@ -169,7 +177,7 @@ export async function flushOdooOfflineQueue(
         completedCount++;
       } else if (item.kind === 'send_job_summary') {
         const atts = item.attachments?.length ? item.attachments : item.attachment;
-        await postOdooJobSummary(cfg, item.link, item.summaryLines, atts);
+        await postOdooJobSummary(cfg, item.link, item.summaryLines, atts, item.mentionUserName);
         completedCount++;
       } else if (item.kind === 'create_board_product') {
         const res = await ensureOdooBoardProduct(cfg, item.material);

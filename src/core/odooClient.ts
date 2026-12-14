@@ -815,11 +815,50 @@ export interface OdooPdfAttachment {
   mimetype?: string;
 }
 
+async function resolveOdooMentionPartner(
+  cfg: OdooAddonSettings,
+  userName: string
+): Promise<{ partnerId: number; name: string } | null> {
+  const q = userName.trim();
+  if (!q) return null;
+  try {
+    const users = await odooSearchRead<{ id: number; name: string; partner_id: [number, string] | false }>(
+      cfg,
+      'res.users',
+      [['active', '=', true], ['name', 'ilike', q]],
+      ['id', 'name', 'partner_id'],
+      5
+    );
+    const match = users.find((u) => Array.isArray(u.partner_id) && u.partner_id[0] > 0);
+    if (match && Array.isArray(match.partner_id)) {
+      return { partnerId: match.partner_id[0], name: match.partner_id[1] || match.name };
+    }
+  } catch {
+    // Fall back to res.partner lookup if res.users is restricted.
+  }
+  try {
+    const partners = await odooSearchRead<{ id: number; name: string }>(
+      cfg,
+      'res.partner',
+      [['active', '=', true], ['name', 'ilike', q]],
+      ['id', 'name'],
+      5
+    );
+    if (partners[0]?.id) {
+      return { partnerId: partners[0].id, name: partners[0].name };
+    }
+  } catch {
+    // Best-effort lookup; never block sending the lognote.
+  }
+  return null;
+}
+
 export async function postOdooJobSummary(
   cfg: OdooAddonSettings,
   link: { orderId: number; orderName: string },
   lines: readonly string[],
-  attachments?: OdooPdfAttachment | readonly OdooPdfAttachment[]
+  attachments?: OdooPdfAttachment | readonly OdooPdfAttachment[],
+  mentionUserName?: string
 ): Promise<OdooSaleOrderRecord> {
   if (!Number.isInteger(link.orderId) || link.orderId < 1 || !link.orderName.trim()) throw new Error('Link an Odoo order first.');
   if (!lines.some(line => line.trim())) throw new Error('The job summary is empty.');
@@ -851,10 +890,23 @@ export async function postOdooJobSummary(
     }
     attachmentIds.push(createdAttId);
   }
-  const body = lines.map(line => `<p>${line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`).join('');
+  const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  let mentionPrefix = '';
+  const partnerIds: number[] = [];
+  if (mentionUserName?.trim()) {
+    const resolved = await resolveOdooMentionPartner(cfg, mentionUserName);
+    if (resolved) {
+      partnerIds.push(resolved.partnerId);
+      mentionPrefix = `<p><a href="#" class="o_mail_redirect" data-oe-model="res.partner" data-oe-id="${resolved.partnerId}">@${escapeHtml(resolved.name)}</a></p>`;
+    } else {
+      mentionPrefix = `<p>@${escapeHtml(mentionUserName.trim())}</p>`;
+    }
+  }
+  const body = mentionPrefix + lines.map(line => `<p>${escapeHtml(line)}</p>`).join('');
   const values = {
     subject: 'MaxCut Job Summary', body, body_is_html: true, message_type: 'comment', subtype_xmlid: 'mail.mt_note',
     ...(attachmentIds.length ? { attachment_ids: attachmentIds } : {}),
+    ...(partnerIds.length ? { partner_ids: partnerIds } : {}),
     context: { mail_post_autofollow: false, mail_post_autofollow_author_skip: true },
   };
   const result = cfg.apiMode === 'jsonrpc'

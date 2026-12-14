@@ -873,6 +873,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
       attachment: summaryAttachment,
       attachments,
       rectangleCount,
+      mentionUserName: rectangleCount >= 1 ? 'Leoivard' : undefined,
     };
   };
 
@@ -926,6 +927,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
         autoSummaryLines: autoSummary.summaryLines,
         autoSummaryAttachment: autoSummary.attachment,
         autoSummaryAttachments: autoSummary.attachments,
+        autoSummaryMention: autoSummary.mentionUserName,
       });
       setOfflineQueue(next);
       setStatus({
@@ -958,7 +960,8 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
           cfg,
           { orderId: so.id, orderName: so.name },
           autoPayload.summaryLines,
-          autoPayload.attachments
+          autoPayload.attachments,
+          autoPayload.mentionUserName
         );
         setJobDetails((prev) =>
           prev.odooLink?.orderId === so.id
@@ -986,7 +989,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
   const handleSendSummary = async () => {
     if (!canSendSummary || !linkedOrder || writeInFlight.current) return;
     const jobLabel = jobDetails.jobCode || jobDetails.jobName || 'MaxCut job';
-    const { summaryLines: summary, attachment, attachments } = buildReportsJobSummaryPayload(
+    const { summaryLines: summary, attachment, attachments, mentionUserName } = buildReportsJobSummaryPayload(
       linkedOrder.orderName,
       linkedOrder.partnerName || jobDetails.customerName || undefined
     );
@@ -1001,6 +1004,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
         summaryLines: summary,
         attachment,
         attachments,
+        mentionUserName,
       });
       setOfflineQueue(next);
       setStatus({
@@ -1018,7 +1022,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     setBusy(true);
     setStatus(null);
     try {
-      const order = await postOdooJobSummary(cfg, linkedOrder, summary, attachments);
+      const order = await postOdooJobSummary(cfg, linkedOrder, summary, attachments, mentionUserName);
       setJobDetails(previous => previous.odooLink?.orderId === order.id
         ? { ...previous, odooLink: { ...previous.odooLink, orderState: order.state, lastSyncedAt: new Date().toISOString() } }
         : previous);
