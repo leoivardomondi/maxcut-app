@@ -865,8 +865,8 @@ export async function postOdooJobSummary(
   const [order] = await odooSearchRead<OdooSaleOrderRecord>(cfg, 'sale.order',
     [['id', '=', link.orderId], ['name', '=', link.orderName]], ['id', 'name', 'partner_id', 'state', 'locked'], 1);
   if (!order || order.id !== link.orderId || order.name !== link.orderName) throw new Error('The linked order could not be verified. Search and link it again.');
-  if (order.locked !== false || !['draft', 'sent', 'sale'].includes(order.state)) {
-    throw new Error(`${order.name} must be unlocked and active in Odoo before sending a summary.`);
+  if (!['draft', 'sent', 'sale', 'done'].includes(order.state)) {
+    throw new Error(`${order.name} is cancelled or inactive in Odoo and cannot receive a job summary.`);
   }
   const attachmentList: OdooPdfAttachment[] = !attachments
     ? []

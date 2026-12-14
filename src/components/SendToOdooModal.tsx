@@ -549,7 +549,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
   const canCheckQuantities = Boolean(linkedOrder && cfg.enabled && cfg.serverUrl && cfg.apiKey &&
     quantityRequirements.length && !isOptimizationStale && !isOptimizing && !optimizationResult.unplacedParts.length);
   const currentOrder = orders.find(order => order.id === linkedOrder?.orderId && order.name === linkedOrder.orderName);
-  const blockedOrder = Boolean(currentOrder && (currentOrder.locked === true || currentOrder.state === 'cancel'));
+  const blockedOrder = Boolean(currentOrder && currentOrder.state === 'cancel');
   const ready = !isOptimizing && (!panels.length || (!isOptimizationStale && !optimizationResult.unplacedParts.length));
   const chosen = previewLines.filter(line => line.selected);
   const canCreate = !linkedOrder && configured && ready && !loadingProducts && (!catalogError || odooProducts.length > 0) && chosen.length > 0 &&
@@ -1166,7 +1166,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
         )}
 
         {blockedOrder && <p className="border border-[#bc5860] bg-[#fef2f2] p-2 text-[#991b1b]">
-          {linkedOrder?.orderName} is locked or cancelled. To refresh its status, search for the order number again.
+          {linkedOrder?.orderName} is cancelled. To refresh its status, search for the order number again.
         </p>}
 
         {/* Step 1: Link or Create Quotation */}
