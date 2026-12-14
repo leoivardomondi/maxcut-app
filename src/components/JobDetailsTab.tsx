@@ -121,7 +121,9 @@ export const JobDetailsTab: React.FC<JobDetailsTabProps> = ({
       if (seenNames.has(r.name.trim().toLowerCase())) continue;
       out.push({ ...r, fromLiveOdoo: true });
     }
-    return out.slice(0, 12);
+    return out
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+      .slice(0, 12);
   }, [localMatches, remoteMatches]);
 
   const applySelectedCustomer = (customer: CustomerRecord) => {

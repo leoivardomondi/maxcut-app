@@ -98,22 +98,26 @@ export const MaterialSelectorModal: React.FC<MaterialSelectorModalProps> = ({
 
   const filteredSheets = useMemo(() => {
     const q = filterText.trim().toLowerCase();
-    if (!q) return materials;
-    return materials.filter(
-      (m) =>
-        m.name.toLowerCase().includes(q) ||
-        (m.code || '').toLowerCase().includes(q)
-    );
+    const list = !q
+      ? materials
+      : materials.filter(
+          (m) =>
+            m.name.toLowerCase().includes(q) ||
+            (m.code || '').toLowerCase().includes(q)
+        );
+    return [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   }, [materials, filterText]);
 
   const filteredEdging = useMemo(() => {
     const q = filterText.trim().toLowerCase();
-    if (!q) return edgingMaterials;
-    return edgingMaterials.filter(
-      (e) =>
-        e.name.toLowerCase().includes(q) ||
-        (e.code || '').toLowerCase().includes(q)
-    );
+    const list = !q
+      ? edgingMaterials
+      : edgingMaterials.filter(
+          (e) =>
+            e.name.toLowerCase().includes(q) ||
+            (e.code || '').toLowerCase().includes(q)
+        );
+    return [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   }, [edgingMaterials, filterText]);
 
   if (!target) return null;

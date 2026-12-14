@@ -17,6 +17,7 @@ import {
   ensureOdooBoardProduct,
   fetchOdooBoardProducts,
   fetchOdooCustomers,
+  fetchOdooEdgingProducts,
   normalizeOdooConnection,
   testOdooConnection,
 } from '../core/odooClient';
@@ -24,7 +25,9 @@ import {
   areBoardsStrictlyCompatible,
   decomposeBoardName,
   matchBoardToOdooPhysicalBoard,
+  odooEdgingRollToMaxCutName,
   OdooProductLite,
+  parseEdgingAttributes,
 } from '../core/odooProductClassifier';
 import { OdooDialog } from './OdooDialog';
 import { isDesktopHost } from '../core/desktopBridge';
@@ -46,6 +49,8 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
     odooProfileError,
     materials,
     setMaterials,
+    edgingMaterials,
+    setEdgingMaterials,
     customers,
     setCustomers,
   } = useProjectStore();
@@ -58,6 +63,7 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [odooProducts, setOdooProducts] = useState<OdooProductLite[]>([]);
+  const [odooEdgingProducts, setOdooEdgingProducts] = useState<OdooProductLite[]>([]);
   const [productsLoaded, setProductsLoaded] = useState(false);
   const [odooCustomers, setOdooCustomers] = useState<CustomerRecord[] | null>(null);
   const hasPassword = Boolean(savedCfg.adminPasswordHash);
@@ -100,20 +106,81 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
     return library.some(material => material.odooProductId === product.id ||
       areBoardsStrictlyCompatible(decomposeBoardName(material.name), attrs));
   };
-  const newBoards = useMemo(() => odooProducts.filter(product => !boardAlreadyPresent(product, materials)),
-    [odooProducts, materials]);
+  const formatOdooEdging = (product: OdooProductLite): { maxcutName: string; thicknessMm: number; widthMm: number | null } | null => {
+    const roll = odooEdgingRollToMaxCutName(product.name);
+    if (roll) {
+      return { maxcutName: roll.name, thicknessMm: roll.thicknessMm, widthMm: roll.widthMm };
+    }
+    const parsed = parseEdgingAttributes(product.name);
+    if (!parsed.color) return null;
+    const colorTitle = parsed.color
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(' ');
+    const thicknessMm = parsed.thicknessMm ?? 1;
+    const widthSuffix = parsed.widthMm ? ` ${parsed.widthMm}mm` : '';
+    return {
+      maxcutName: `${colorTitle} ${thicknessMm}mm${widthSuffix}`,
+      thicknessMm,
+      widthMm: parsed.widthMm,
+    };
+  };
+  const edgingAlreadyPresent = (product: OdooProductLite, library: typeof edgingMaterials) => {
+    const formatted = formatOdooEdging(product);
+    const parsed = parseEdgingAttributes(product.name);
+    const normFormatted = (formatted?.maxcutName || product.name).trim().toLowerCase();
+    return library.some((edge) => {
+      if (edge.odooProductId === product.id) return true;
+      if (edge.name.trim().toLowerCase() === normFormatted) return true;
+      const existingParsed = parseEdgingAttributes(edge.name);
+      const existingThick = existingParsed.thicknessMm ?? Math.round(edge.thickness * 25.4 * 10) / 10;
+      const existingWidth = existingParsed.widthMm ?? null;
+      return Boolean(
+        parsed.color &&
+        existingParsed.color === parsed.color &&
+        (parsed.thicknessMm === null || existingThick === parsed.thicknessMm) &&
+        (parsed.widthMm ?? null) === existingWidth
+      );
+    });
+  };
+  const newBoards = useMemo(
+    () =>
+      odooProducts
+        .filter(product => !boardAlreadyPresent(product, materials))
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })),
+    [odooProducts, materials]
+  );
+  const newEdging = useMemo(() => {
+    const seen = new Set<string>();
+    const out: Array<{ product: OdooProductLite; maxcutName: string; thicknessMm: number; widthMm: number | null }> = [];
+    for (const product of odooEdgingProducts) {
+      if (edgingAlreadyPresent(product, edgingMaterials)) continue;
+      const formatted = formatOdooEdging(product);
+      if (!formatted) continue;
+      const key = formatted.maxcutName.trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push({ product, ...formatted });
+    }
+    return out.sort((a, b) => a.maxcutName.localeCompare(b.maxcutName, undefined, { sensitivity: 'base' }));
+  }, [odooEdgingProducts, edgingMaterials]);
   const maxcutBoardsToExport = useMemo(() => {
     if (!productsLoaded) return [];
-    return materials.filter((m) => {
-      if (/\(copy\)\s*$/i.test(m.name)) return false;
-      if (m.odooProductId && odooProducts.some((p) => p.id === m.odooProductId)) return false;
-      const thickMm = m.thickness > 0 ? Math.round(m.thickness * 25.4 * 10) / 10 : null;
-      return !matchBoardToOdooPhysicalBoard(m.name, thickMm, odooProducts);
-    });
+    return materials
+      .filter((m) => {
+        if (/\(copy\)\s*$/i.test(m.name)) return false;
+        if (m.odooProductId && odooProducts.some((p) => p.id === m.odooProductId)) return false;
+        const thickMm = m.thickness > 0 ? Math.round(m.thickness * 25.4 * 10) / 10 : null;
+        return !matchBoardToOdooPhysicalBoard(m.name, thickMm, odooProducts);
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   }, [materials, odooProducts, productsLoaded]);
   const newCustomers = useMemo(() => {
     const known = new Set(customers.map(customer => customer.odooPartnerId));
-    return (odooCustomers || []).filter(customer => !known.has(customer.odooPartnerId));
+    return (odooCustomers || [])
+      .filter(customer => !known.has(customer.odooPartnerId))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   }, [odooCustomers, customers]);
 
   if (!isOpen) return null;
@@ -154,12 +221,16 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
     setBusy(true);
     setStatusMsg(null);
     try {
-      const prods = await fetchOdooBoardProducts(savedCfg);
+      const [prods, edgings] = await Promise.all([
+        fetchOdooBoardProducts(savedCfg),
+        fetchOdooEdgingProducts(savedCfg).catch(() => [] as OdooProductLite[]),
+      ]);
       setOdooProducts(prods);
+      setOdooEdgingProducts(edgings);
       setProductsLoaded(true);
       setStatusMsg({
         ok: true,
-        text: `Scanned ${prods.length} active Goods / Boards products from Odoo.`,
+        text: `Scanned ${prods.length} active Goods / Boards and ${edgings.length} edging product(s) from Odoo.`,
       });
     } catch (err) {
       setStatusMsg({
@@ -202,9 +273,41 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
       ]);
     }
 
+    if (newEdging.length > 0) {
+      // Never overwrite existing edging materials — only append unmatched new ones in MaxCut format.
+      setEdgingMaterials((prev) => [
+        ...prev,
+        ...newEdging
+          .filter((item) => !edgingAlreadyPresent(item.product, prev))
+          .map(({ product: op, maxcutName, thicknessMm, widthMm }) => {
+            const costM = op.standard_price ?? 0;
+            const priceM = op.list_price ?? costM;
+            return {
+              id: `edge-odoo-${op.id}`,
+              name: maxcutName,
+              code: typeof op.default_code === 'string' && op.default_code.trim() ? op.default_code.trim() : maxcutName.slice(0, 12),
+              importCode: typeof op.default_code === 'string' ? op.default_code : undefined,
+              odooProductId: op.id,
+              thickness: thicknessMm / 25.4,
+              displayThickness: thicknessMm / 25.4,
+              width: (widthMm ?? 22) / 25.4,
+              rollLength: 100000 / 25.4,
+              costPerMeter: costM,
+              pricePerMeter: priceM,
+              costPerFoot: costM * 0.3048,
+              pricePerFoot: priceM * 0.3048,
+              wastagePercent: 10,
+              sellMethod: 'linear' as const,
+              taxApply1: true,
+              color: '#f6f195',
+            };
+          }),
+      ]);
+    }
+
     setStatusMsg({
       ok: true,
-      text: `Imported ${newBoards.length} sheet material(s) from Odoo. MaxCut will ask you to confirm grain direction before any imported board is used in a job.`,
+      text: `Imported ${newBoards.length} sheet material(s) and ${newEdging.length} new edging material(s) from Odoo (existing edging preserved).`,
     });
   };
 
@@ -683,12 +786,12 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={busy || !newBoards.length}
+                  disabled={busy || (!newBoards.length && !newEdging.length)}
                   onClick={handleImportProductsFromOdoo}
                   className="mc-odoo-button"
                 >
                   <CloudDownload className="size-3.5" />
-                  Import from Odoo ({newBoards.length})
+                  Import from Odoo ({newBoards.length + newEdging.length})
                 </button>
               </div>
             </div>
@@ -725,21 +828,27 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
 
               <div className="border border-[#adadad] bg-white flex flex-col max-h-[245px]">
                 <div className="px-2 py-1 text-[11px] font-semibold bg-[#f0f0f0] border-b border-[#adadad]">
-                  Odoo → MaxCut (New in Odoo: {newBoards.length})
+                  Odoo → MaxCut (New: {newBoards.length} boards, {newEdging.length} edging)
                 </div>
                 <div className="overflow-auto flex-1">
                   <table className="w-full border-collapse text-left text-[11px]">
                     <tbody>
                       {newBoards.map((product) => (
-                        <tr key={product.id} className="border-b border-[#ebebeb] hover:bg-[#e5f1fb]">
+                        <tr key={`board-${product.id}`} className="border-b border-[#ebebeb] hover:bg-[#e5f1fb]">
                           <td className="px-2 py-1">{product.name}</td>
-                          <td className="px-2 py-1 text-right text-[#555] whitespace-nowrap">{product.default_code || '—'}</td>
+                          <td className="px-2 py-1 text-right text-[#555] whitespace-nowrap">{product.default_code || 'Board'}</td>
                         </tr>
                       ))}
-                      {!newBoards.length && (
+                      {newEdging.map((item) => (
+                        <tr key={`edge-${item.product.id}`} className="border-b border-[#ebebeb] hover:bg-[#e5f1fb]">
+                          <td className="px-2 py-1">{item.maxcutName}</td>
+                          <td className="px-2 py-1 text-right text-[#555] whitespace-nowrap">Edging</td>
+                        </tr>
+                      ))}
+                      {!newBoards.length && !newEdging.length && (
                         <tr>
                           <td colSpan={2} className="px-2 py-5 text-center text-[#555]">
-                            {productsLoaded ? 'No new boards to import from Odoo.' : 'Click Scan Odoo Boards to compare.'}
+                            {productsLoaded ? 'No new boards or edging to import from Odoo.' : 'Click Scan Odoo Boards to compare.'}
                           </td>
                         </tr>
                       )}

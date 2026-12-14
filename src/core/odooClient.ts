@@ -7,6 +7,7 @@
 import { desktopHttpRequest } from './desktopBridge';
 import { CustomerRecord, OdooAddonSettings, SheetMaterial } from './types';
 import {
+  classifyOdooProduct,
   matchBoardToOdooCuttingService,
   matchBoardToOdooPhysicalBoard,
   OdooProductLite,
@@ -345,7 +346,29 @@ export async function fetchOdooBoardProducts(cfg: OdooAddonSettings): Promise<Od
     cfg, 'product.product', [['active', '=', true], ['categ_id', 'in', [...ids]], ['type', 'in', goodsTypes]],
     ['id', 'name', 'default_code', 'list_price', 'standard_price', 'categ_id', 'type']
   );
-  return products.filter(p => p.categ_id && ids.has(p.categ_id[0]) && goodsTypes.includes(p.type || ''));
+  return products
+    .filter(p => p.categ_id && ids.has(p.categ_id[0]) && goodsTypes.includes(p.type || ''))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+}
+
+export async function fetchOdooEdgingProducts(cfg: OdooAddonSettings): Promise<OdooProductLite[]> {
+  const products = await odooSearchReadAll<OdooProductLite>(
+    cfg,
+    'product.product',
+    [
+      ['active', '=', true],
+      '|',
+      ['name', 'ilike', 'edge band'],
+      ['categ_id.complete_name', 'ilike', 'edging'],
+    ],
+    ['id', 'name', 'default_code', 'list_price', 'standard_price', 'categ_id', 'type']
+  );
+  return products
+    .filter((p) => {
+      const role = classifyOdooProduct(p.name, p.categ_id ? p.categ_id[1] : '');
+      return role === 'edging_roll' || role === 'edging_service';
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
 
 export interface EnsureOdooBoardResult {

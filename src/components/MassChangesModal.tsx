@@ -402,7 +402,9 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
                         onChange={(e) => setTargetMaterialId(e.target.value)}
                         className="flex-1 border border-[#7f9db9] bg-white px-2 py-1 text-[12px]"
                       >
-                        {materials.map((m) => (
+                        {[...materials]
+                      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+                      .map((m) => (
                           <option key={m.id} value={m.id}>
                             {m.name} ({Math.round(m.length * 25.4)}x{Math.round(m.width * 25.4)}x{Math.round(m.thickness * 25.4)}mm)
                           </option>
@@ -574,7 +576,9 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
                             onChange={(e) => setTargetEdgingId(e.target.value)}
                             className="flex-1 border border-[#7f9db9] bg-white px-2 py-1"
                           >
-                            {edgingMaterials.map((e) => (
+                            {[...edgingMaterials]
+                      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+                      .map((e) => (
                               <option key={e.id} value={e.id}>
                                 {e.name} ({Math.round(e.thickness * 25.4)}mm)
                               </option>
