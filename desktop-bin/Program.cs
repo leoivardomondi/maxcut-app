@@ -103,6 +103,8 @@ namespace MaxCutStudio
         private readonly DesktopUpdate updates;
         private readonly AddonProfile addonProfile = new AddonProfile(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaxCutStudio"));
+        private readonly UserDataStore userDataStore = new UserDataStore(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaxCutStudio"));
 
         internal MainForm(string initialFilePath, bool enableDevTools, DesktopUpdate updates)
         {
@@ -379,6 +381,17 @@ namespace MaxCutStudio
                     else addonProfile.Save(msg.ContainsKey("profile") ? msg["profile"] as string : null);
                     PostResponse(new Dictionary<string, object> {
                         { "requestId", requestId }, { "ok", true }, { "profile", profile }
+                    });
+                    return;
+                }
+
+                if (action == "getUserData" || action == "saveUserData")
+                {
+                    string data = null;
+                    if (action == "getUserData") data = userDataStore.Load();
+                    else userDataStore.Save(msg.ContainsKey("data") ? msg["data"] as string : null);
+                    PostResponse(new Dictionary<string, object> {
+                        { "requestId", requestId }, { "ok", true }, { "data", data }
                     });
                     return;
                 }

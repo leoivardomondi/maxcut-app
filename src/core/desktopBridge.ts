@@ -52,6 +52,22 @@ export function desktopReadOriginalMaxCut(browse: boolean) {
   );
 }
 
+export function desktopLoadUserData() {
+  return sendRequest<{ ok: boolean; data?: string | null; error?: string }>(
+    'getUserData',
+    {},
+    15000
+  );
+}
+
+export function desktopSaveUserData(data: string) {
+  return sendRequest<{ ok: boolean; error?: string }>(
+    'saveUserData',
+    { data },
+    15000
+  );
+}
+
 type PendingResolver = {
   resolve: (value: unknown) => void;
   timer: number;

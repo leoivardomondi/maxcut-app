@@ -32,6 +32,7 @@ import { exportProjectToMc3Xml, parseMc3File } from '../core/maxcutProjectFile';
 import { DEFAULT_ODOO_ADDON_SETTINGS, loadOdooProfile, saveOdooProfile, withoutOdooAddon } from '../core/odooProfile';
 import { ensureOdooCustomer } from '../core/odooClient';
 import { enqueueOdooOfflineAction, isLikelyOfflineError } from '../core/odooOfflineQueue';
+import { loadPersistentUserData, savePersistentUserData } from '../core/persistentUserData';
 
 export type ActiveTab = 'job_details' | 'input' | 'layout' | 'summary';
 
@@ -1259,6 +1260,91 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [isDirty, setIsDirty] = useState<boolean>(false);
   const hasMountedRef = useRef(false);
   const suppressNextDirtyRef = useRef(false);
+
+  // Durable disk persistence (%LOCALAPPDATA%\MaxCutStudio\UserData\catalog.json)
+  // Ensures imported contacts, materials, edging, catalogs, and settings survive version upgrades.
+  const userDataHydratedRef = useRef(false);
+  const userDataSaveTimerRef = useRef<number | null>(null);
+  const userDataPayloadRef = useRef({
+    unit,
+    materials,
+    edgingMaterials,
+    customers,
+    hardwareCatalog,
+    labourCatalog,
+    libraryItems,
+    recentFiles,
+    settings: projectSettings,
+  });
+  userDataPayloadRef.current = {
+    unit,
+    materials,
+    edgingMaterials,
+    customers,
+    hardwareCatalog,
+    labourCatalog,
+    libraryItems,
+    recentFiles,
+    settings: projectSettings,
+  };
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const disk = await loadPersistentUserData();
+        if (!active) return;
+        if (disk) {
+          suppressNextDirtyRef.current = true;
+          if (disk.unit) setUnit(disk.unit);
+          if (disk.materials && disk.materials.length > 0) setMaterials(disk.materials);
+          if (disk.edgingMaterials && disk.edgingMaterials.length > 0) setEdgingMaterials(disk.edgingMaterials);
+          if (disk.customers) setCustomers(disk.customers);
+          if (disk.hardwareCatalog) setHardwareCatalog(disk.hardwareCatalog);
+          if (disk.labourCatalog) setLabourCatalog(disk.labourCatalog);
+          if (disk.libraryItems) setLibraryItems(disk.libraryItems);
+          if (disk.recentFiles) setRecentFiles(disk.recentFiles);
+          if (disk.settings) setProjectSettings(withoutOdooAddon(mergeSettings(disk.settings)));
+        } else {
+          // First run on this version: migrate existing localStorage data to durable disk storage immediately.
+          await savePersistentUserData(userDataPayloadRef.current);
+        }
+      } finally {
+        if (active) userDataHydratedRef.current = true;
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!userDataHydratedRef.current) return;
+    if (userDataSaveTimerRef.current !== null) {
+      window.clearTimeout(userDataSaveTimerRef.current);
+    }
+    userDataSaveTimerRef.current = window.setTimeout(() => {
+      userDataSaveTimerRef.current = null;
+      void savePersistentUserData(userDataPayloadRef.current);
+    }, 400);
+    return () => {
+      if (userDataSaveTimerRef.current !== null) {
+        window.clearTimeout(userDataSaveTimerRef.current);
+        userDataSaveTimerRef.current = null;
+      }
+    };
+  }, [unit, materials, edgingMaterials, customers, hardwareCatalog, labourCatalog, libraryItems, recentFiles, projectSettings]);
+
+  useEffect(() => {
+    const flushUserData = () => {
+      if (!userDataHydratedRef.current) return;
+      if (userDataSaveTimerRef.current !== null) {
+        window.clearTimeout(userDataSaveTimerRef.current);
+        userDataSaveTimerRef.current = null;
+      }
+      void savePersistentUserData(userDataPayloadRef.current);
+    };
+    window.addEventListener('beforeunload', flushUserData);
+    return () => window.removeEventListener('beforeunload', flushUserData);
+  }, []);
 
   useEffect(() => {
     if (!hasMountedRef.current) {
