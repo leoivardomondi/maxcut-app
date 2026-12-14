@@ -1642,9 +1642,14 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [currentPlan, emptyResult, edgingMaterials, edgingItems, groups]);
 
   const reOptimize = useCallback(() => {
+    if (currentPlan) {
+      // No changes in input items or layout settings: preserve the existing panel layout without moving panels.
+      setActiveTab('layout');
+      return;
+    }
     setOptimizationRequested(true);
     setOptimizationRevision(revision => revision + 1);
-  }, []);
+  }, [currentPlan, setActiveTab]);
 
   const optimizeWithoutReference = useCallback(() => runOptimization(effectivePanels, materials,
     edgingMaterials, { ...settings, referenceLayouts: undefined }, grainMatchGroups),
