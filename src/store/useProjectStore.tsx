@@ -963,7 +963,30 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setOdooAddon(profile);
     setOdooProfileError(undefined);
   };
-  const [currentFilePath, setCurrentFilePath] = useState<string | null>(null);
+  const CURRENT_FILE_PATH_KEY = 'maxcut_current_file_path_v1';
+  const [currentFilePath, setCurrentFilePathRaw] = useState<string | null>(() => {
+    try {
+      const saved = localStorage.getItem(CURRENT_FILE_PATH_KEY);
+      // Only restore if it looks like an absolute path (drive letter or UNC/root)
+      return saved && (/^[a-zA-Z]:[\\/]/.test(saved) || saved.startsWith('\\\\') || saved.startsWith('/'))
+        ? saved
+        : null;
+    } catch {
+      return null;
+    }
+  });
+  const setCurrentFilePath: React.Dispatch<React.SetStateAction<string | null>> = useCallback((update) => {
+    setCurrentFilePathRaw((prev) => {
+      const next = typeof update === 'function' ? update(prev) : update;
+      try {
+        if (next) localStorage.setItem(CURRENT_FILE_PATH_KEY, next);
+        else localStorage.removeItem(CURRENT_FILE_PATH_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
   const [selectedItem, setSelectedItem] = useState<SelectedInputItem | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 

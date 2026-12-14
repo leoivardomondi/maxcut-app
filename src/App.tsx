@@ -99,6 +99,7 @@ const MainWorkspace: React.FC = () => {
     isDirty,
     markJobSaved,
     currentFilePath,
+    recentFiles,
     clearNewProject,
     unit,
     setUnit,
@@ -262,7 +263,7 @@ const MainWorkspace: React.FC = () => {
           const targetPath = `${dir}\\${cleanName}.mc3`;
           const res = await desktopSaveFile(targetPath, mc3Xml);
           if (res.ok) {
-            markJobSaved(res.filePath || targetPath, `${cleanName}.mc3`);
+            markJobSaved(cleanName, res.filePath || targetPath);
             return;
           }
         }
@@ -1010,12 +1011,22 @@ const MainWorkspace: React.FC = () => {
 
   const handleSaveProject = (afterAction: 'new' | 'open' | 'exit' | null = null): boolean => {
     if (isDesktopHost()) {
-      if (currentFilePath) {
+      const targetPath =
+        currentFilePath && (/^[a-zA-Z]:[\\/]/.test(currentFilePath) || currentFilePath.startsWith('\\\\'))
+          ? currentFilePath
+          : recentFiles.find(
+              (r) =>
+                r.path &&
+                jobDetails.jobName &&
+                jobDetails.jobName !== 'New Job' &&
+                r.name.replace(/\.mc3$/i, '').toLowerCase() === jobDetails.jobName.trim().toLowerCase()
+            )?.path || null;
+      if (targetPath) {
         void (async () => {
           const xml = exportProjectMc3Xml();
-          const res = await desktopSaveFile(currentFilePath, xml);
+          const res = await desktopSaveFile(targetPath, xml);
           if (res.ok) {
-            markJobSaved(jobDetails.jobName || undefined, currentFilePath);
+            markJobSaved(jobDetails.jobName || undefined, res.filePath || targetPath);
             executePendingPostSaveAction(afterAction);
           } else {
             alert(res.error || 'Failed to save file.');
