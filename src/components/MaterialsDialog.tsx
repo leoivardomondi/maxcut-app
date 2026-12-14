@@ -19,7 +19,7 @@ import {
 } from '../core/types';
 import { ExportCsvModal } from './ExportCsvModal';
 import { ImportCsvModal } from './ImportCsvModal';
-import { exportMaterialsToCsv, importMaterialsFromCsv } from '../core/maxcutCsv';
+import { exportMaterialsToCsv, importEdgingFromCsv, importMaterialsFromCsv } from '../core/maxcutCsv';
 import { ensureOdooBoardProduct } from '../core/odooClient';
 import {
   enqueueOdooOfflineAction,
@@ -979,91 +979,48 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
       if (section === 'sheets') {
         const imported = importMaterialsFromCsv(cleanText, delimiter, qualifier);
         if (imported.length > 0) {
-          const existingNames = new Set(materials.map((m) => m.name.toLowerCase()));
-          const additions = imported.filter((m) => !existingNames.has(m.name.toLowerCase()));
+          const existingNames = new Set(materials.map((m) => m.name.trim().toLowerCase()));
+          const additions = imported.filter((m) => !existingNames.has(m.name.trim().toLowerCase()));
+          const skippedCount = imported.length - additions.length;
           if (additions.length > 0) {
             setMaterials((prev) => {
-              const existing = new Set(prev.map((m) => m.name.toLowerCase()));
-              const unique = imported.filter((m) => !existing.has(m.name.toLowerCase()));
+              const existing = new Set(prev.map((m) => m.name.trim().toLowerCase()));
+              const unique = imported.filter((m) => !existing.has(m.name.trim().toLowerCase()));
               return [...prev, ...unique];
             });
-            // Immediately sync newly imported boards to Odoo when Odoo Addon is enabled
-            const odooCfg = settings.odooAddon;
-            if (odooCfg?.enabled && odooCfg.serverUrl?.trim() && odooCfg.apiKey?.trim()) {
-              void (async () => {
-                for (const board of additions) {
-                  try {
-                    const res = await ensureOdooBoardProduct(odooCfg, board);
-                    setMaterials((prev) =>
-                      prev.map((m) =>
-                        m.id === board.id
-                          ? {
-                              ...m,
-                              odooProductId: res.product.id,
-                              ...(res.serviceProduct ? { odooServiceProductId: res.serviceProduct.id } : {}),
-                            }
-                          : m
-                      )
-                    );
-                  } catch (err) {
-                    if (isLikelyOfflineError(err)) {
-                      enqueueOdooOfflineAction({
-                        id: `odoo-board-${board.id}-${Date.now()}`,
-                        kind: 'create_board_product',
-                        createdAt: new Date().toISOString(),
-                        jobLabel: board.name,
-                        materialId: board.id,
-                        material: {
-                          name: board.name,
-                          code: board.code,
-                          importCode: board.importCode,
-                          thickness: board.thickness,
-                          costPerSheet: board.costPerSheet,
-                          pricePerSheet: board.pricePerSheet,
-                        },
-                      });
-                    }
-                  }
-                }
-              })();
-            }
           }
+          setOdooSyncNotice({
+            ok: true,
+            text:
+              additions.length > 0
+                ? `Imported ${additions.length} sheet material(s) from CSV${skippedCount > 0 ? ` (${skippedCount} already existed)` : ''}.`
+                : `All ${imported.length} sheet material(s) in CSV already exist in your catalog.`,
+          });
+        } else {
+          setOdooSyncNotice({ ok: false, text: 'No valid sheet materials were found in the selected CSV file.' });
         }
       } else if (section === 'edging') {
-        const lines = cleanText.split(/\r?\n/).filter((l) => l.trim().length > 0);
-        const start = lines[0]?.toLowerCase().includes('name') ? 1 : 0;
-        const additions: EdgingMaterial[] = [];
-        const existing = new Set(edgingMaterials.map((e) => e.name.toLowerCase()));
-        for (let i = start; i < lines.length; i++) {
-          const cols = parseLine(lines[i]);
-          const name = cols[0];
-          if (!name || existing.has(name.toLowerCase())) continue;
-          const thkMm = parseFloat(cols[2]) || 1;
-          const widthMm = parseFloat(cols[3]) || 22;
-          const rollMm = parseFloat(cols[4]) || 15000;
-          const costM = parseFloat(cols[5]) || 0;
-          const priceM = parseFloat(cols[6]) || costM;
-          const waste = parseFloat(cols[7]) || 10;
-          additions.push({
-            id: `edge-imp-${Date.now()}-${i}`,
-            name,
-            code: cols[1] || name.substring(0, 10),
-            thickness: thkMm / 25.4,
-            displayThickness: thkMm / 25.4,
-            width: widthMm / 25.4,
-            rollLength: rollMm / 25.4,
-            costPerMeter: costM,
-            pricePerMeter: priceM,
-            costPerFoot: costM * 0.3048,
-            pricePerFoot: priceM * 0.3048,
-            wastagePercent: waste,
-            sellMethod: 'linear',
-            taxApply1: true,
-            color: '#f6f195',
+        const imported = importEdgingFromCsv(cleanText, delimiter, qualifier);
+        if (imported.length > 0) {
+          const existing = new Set(edgingMaterials.map((e) => e.name.trim().toLowerCase()));
+          const additions = imported.filter((e) => !existing.has(e.name.trim().toLowerCase()));
+          const skippedCount = imported.length - additions.length;
+          if (additions.length > 0) {
+            setEdgingMaterials((prev) => {
+              const seen = new Set(prev.map((e) => e.name.trim().toLowerCase()));
+              const unique = imported.filter((e) => !seen.has(e.name.trim().toLowerCase()));
+              return [...prev, ...unique];
+            });
+          }
+          setOdooSyncNotice({
+            ok: true,
+            text:
+              additions.length > 0
+                ? `Imported ${additions.length} edging material(s) from CSV${skippedCount > 0 ? ` (${skippedCount} already existed)` : ''}.`
+                : `All ${imported.length} edging material(s) in CSV already exist in your catalog.`,
           });
-        }
-        if (additions.length > 0) {
-          setEdgingMaterials((prev) => [...prev, ...additions]);
+        } else {
+          setOdooSyncNotice({ ok: false, text: 'No valid edging materials were found in the selected CSV file.' });
         }
       } else if (section === 'hardware') {
         const lines = cleanText.split(/\r?\n/).filter((l) => l.trim().length > 0);

@@ -1,4 +1,4 @@
-import { SheetMaterial } from './types';
+import { EdgingMaterial, SheetMaterial } from './types';
 
 export const MAXCUT_MATERIAL_CSV_HEADERS = [
   'Name',
@@ -186,14 +186,18 @@ export function importMaterialsFromCsv(
   preferredDelimiter = ',',
   preferredQualifier = '"'
 ): SheetMaterial[] {
-  const rawLines = csvContent.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
+  const rawLines = csvContent
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
   if (rawLines.length === 0) return [];
 
   let lineIdx = 0;
   let delimiter = preferredDelimiter;
   const qualifier = preferredQualifier;
 
-  // Check for Sep= directive
+  // Check for Sep= directive (e.g. "Sep=,")
   if (rawLines[0].toLowerCase().startsWith('sep=')) {
     delimiter = rawLines[0].substring(4).trim() || delimiter;
     lineIdx++;
@@ -238,47 +242,172 @@ export function importMaterialsFromCsv(
     if (!name || name === 'Name') continue;
 
     const shortName = getCol(cols, ['short name', 'shortname', 'code']);
+    const supplierWebsite = getCol(cols, ['supplierwebsite', 'supplier website']);
+    const importCode = getCol(cols, ['import code', 'importcode']);
     const thicknessStr = getCol(cols, ['thickness']) || (cols.length > 4 ? cols[4] : '18 mm');
     const lengthStr = getCol(cols, ['length']) || (cols.length > 5 ? cols[5] : '2440 mm');
     const widthStr = getCol(cols, ['width']) || (cols.length > 6 ? cols[6] : '1220 mm');
     const grainStr = getCol(cols, ['has grain', 'grain']) || (cols.length > 7 ? cols[7] : 'false');
-    const costStr = getCol(cols, ['cost', 'price']) || '0';
+    const costStr = getCol(cols, ['cost']) || '0';
+    const priceStr = getCol(cols, ['price']) || costStr;
+    const tax1Str = getCol(cols, ['tax apply 1']);
+    const tax2Str = getCol(cols, ['tax apply 2']);
+    const priceMethodStr = getCol(cols, [
+      'pricemethod (1 = per full sheet / 0 = per sqm)',
+      'price method',
+      'pricemethod',
+    ]);
+    const reportTagsRaw = getCol(cols, ['report tags']);
+    const reportTags = reportTagsRaw === "''" || reportTagsRaw === '""' ? '' : reportTagsRaw;
+    const overrideKerfStr = getCol(cols, ['override saw kerf']);
     const kerfStr = getCol(cols, ['saw kerf', 'kerf']) || '3.5 mm';
     const trimTopStr = getCol(cols, ['sheet trim top', 'trim top']) || '0 mm';
     const trimLeftStr = getCol(cols, ['sheet trim left', 'trim left']) || '0 mm';
     const trimBottomStr = getCol(cols, ['sheet trim bottom', 'trim bottom']) || '0 mm';
     const trimRightStr = getCol(cols, ['sheet trim right', 'trim right']) || '0 mm';
+    const wastageStr = getCol(cols, ['wastage %', 'wastage']) || '0';
+    const overrideGlobalTrimStr = getCol(cols, ['override global sheet trim']);
+    const subSizeUsageStr = getCol(cols, [
+      'material sub size usage (0 = use any number of available sub sizes to minimize wastage / 1 = use only for the last sheet of the material)',
+      'material sub size usage',
+    ]);
 
     const thickness = parseDimensionToInches(thicknessStr) || 18 / 25.4;
     const length = parseDimensionToInches(lengthStr) || 2440 / 25.4;
     const width = parseDimensionToInches(widthStr) || 1220 / 25.4;
-    const kerf = parseDimensionToInches(kerfStr) || 3.5 / 25.4;
+    const parsedKerf = parseDimensionToInches(kerfStr);
+    const overrideKerf = overrideKerfStr.toLowerCase() === 'true' || overrideKerfStr === '1';
+    const kerf = parsedKerf > 0 ? parsedKerf : 3.5 / 25.4;
     const trimTop = parseDimensionToInches(trimTopStr);
     const trimLeft = parseDimensionToInches(trimLeftStr);
     const trimBottom = parseDimensionToInches(trimBottomStr);
     const trimRight = parseDimensionToInches(trimRightStr);
     const hasGrain = grainStr.toLowerCase() === 'true' || grainStr === '1';
     const cost = parseFloat(costStr.replace(/[^0-9.-]/g, '')) || 0;
+    const price = parseFloat(priceStr.replace(/[^0-9.-]/g, '')) || cost;
+    const wastagePercent = parseFloat(wastageStr.replace(/[^0-9.-]/g, '')) || 0;
 
     const safeId = `mat-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}-${results.length}`;
 
     results.push({
       id: safeId,
       name,
-      code: shortName || name.substring(0, 10).toUpperCase(),
+      code: shortName,
+      supplier: supplierWebsite || undefined,
+      importCode: importCode || undefined,
       length,
       width,
       thickness,
       kerf,
+      overrideKerf,
       trimTop,
       trimBottom,
       trimLeft,
       trimRight,
+      overrideTrim: overrideGlobalTrimStr.toLowerCase() === 'true' || overrideGlobalTrimStr === '1',
       hasGrain,
       costPerSheet: cost,
+      pricePerSheet: price,
+      taxApply1: tax1Str ? tax1Str.toLowerCase() === 'true' || tax1Str === '1' : true,
+      taxApply2: tax2Str ? tax2Str.toLowerCase() === 'true' || tax2Str === '1' : false,
+      sellMethod: priceMethodStr === '0' ? 'area' : 'full_sheet',
+      reportTags: reportTags ? reportTags.split(/[;,]/).map((s) => s.trim()).filter(Boolean) : undefined,
+      wastagePercent,
+      subSizeMethod: subSizeUsageStr === '0' ? 'minimize_wastage' : 'last_sheet_only',
       color: '#b84a00',
     });
   }
 
+  return results;
+}
+
+/**
+ * Import Edging Materials from CSV (supports Original MaxCut Sep=, directive and quoted fields)
+ */
+export function importEdgingFromCsv(
+  csvContent: string,
+  preferredDelimiter = ',',
+  preferredQualifier = '"'
+): EdgingMaterial[] {
+  const rawLines = csvContent
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+  if (rawLines.length === 0) return [];
+
+  let lineIdx = 0;
+  let delimiter = preferredDelimiter;
+  const qualifier = preferredQualifier;
+
+  if (rawLines[0].toLowerCase().startsWith('sep=')) {
+    delimiter = rawLines[0].substring(4).trim() || delimiter;
+    lineIdx++;
+  }
+  if (lineIdx >= rawLines.length) return [];
+
+  const firstCols = parseCsvLine(rawLines[lineIdx], delimiter, qualifier).map((h) =>
+    h.trim().replace(/^["']|["']$/g, '').toLowerCase()
+  );
+  const hasHeader = firstCols.some((c) => c === 'name' || c.includes('thickness'));
+  const colIndexMap: Record<string, number> = {};
+  if (hasHeader) {
+    firstCols.forEach((col, idx) => {
+      colIndexMap[col] = idx;
+    });
+    lineIdx++;
+  }
+
+  const getCol = (cols: string[], possibleNames: string[], fallbackIdx?: number): string => {
+    for (const n of possibleNames) {
+      const idx = colIndexMap[n.toLowerCase()];
+      if (idx !== undefined && idx < cols.length) return cols[idx].trim();
+    }
+    if (!hasHeader && fallbackIdx !== undefined && fallbackIdx < cols.length) {
+      return cols[fallbackIdx].trim();
+    }
+    return '';
+  };
+
+  const results: EdgingMaterial[] = [];
+  for (; lineIdx < rawLines.length; lineIdx++) {
+    const cols = parseCsvLine(rawLines[lineIdx], delimiter, qualifier);
+    if (!cols.length) continue;
+    const name = getCol(cols, ['name'], 0);
+    if (!name || name === 'Name') continue;
+
+    const code = getCol(cols, ['short name', 'shortname', 'code'], 1);
+    const thicknessStr = getCol(cols, ['thickness', 'thickness (mm)'], 2) || '1 mm';
+    const widthStr = getCol(cols, ['width', 'width (mm)'], 3) || '22 mm';
+    const rollStr = getCol(cols, ['roll length', 'roll length (mm)', 'length'], 4) || '15000 mm';
+    const costStr = getCol(cols, ['cost', 'cost/m'], 5) || '0';
+    const priceStr = getCol(cols, ['price', 'price/m'], 6) || costStr;
+    const wasteStr = getCol(cols, ['wastage %', 'wastage'], 7) || '10';
+
+    const thickness = parseDimensionToInches(thicknessStr) || 1 / 25.4;
+    const width = parseDimensionToInches(widthStr) || 22 / 25.4;
+    const rollLength = parseDimensionToInches(rollStr) || 15000 / 25.4;
+    const costM = parseFloat(costStr.replace(/[^0-9.-]/g, '')) || 0;
+    const priceM = parseFloat(priceStr.replace(/[^0-9.-]/g, '')) || costM;
+    const waste = parseFloat(wasteStr.replace(/[^0-9.-]/g, '')) || 10;
+
+    results.push({
+      id: `edge-imp-${Date.now()}-${results.length}`,
+      name,
+      code,
+      thickness,
+      displayThickness: thickness,
+      width,
+      rollLength,
+      costPerMeter: costM,
+      pricePerMeter: priceM,
+      costPerFoot: costM * 0.3048,
+      pricePerFoot: priceM * 0.3048,
+      wastagePercent: waste,
+      sellMethod: 'linear',
+      taxApply1: true,
+      color: '#f6f195',
+    });
+  }
   return results;
 }
