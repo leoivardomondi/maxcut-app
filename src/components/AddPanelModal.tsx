@@ -781,8 +781,8 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
       setPanels((prev) => [...prev, payload]);
       if (keepOpen) {
         setName('');
-        setLengthText(`0${suffix}`);
-        setWidthText(`0${suffix}`);
+        setLengthText(formatDimension(lengthInches, unit, true));
+        setWidthText(formatDimension(widthInches, unit, true));
         setQuantity(1);
         setNotes('');
         setNote2('');
