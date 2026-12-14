@@ -83,7 +83,12 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
   } = useProjectStore();
 
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
-  const [panelMenu, setPanelMenu] = useState<{ anchor: HTMLButtonElement; sheet: number; instanceId: string } | null>(null);
+  const [panelMenu, setPanelMenu] = useState<{
+    anchor?: HTMLButtonElement;
+    point?: { x: number; y: number };
+    sheet: number;
+    instanceId: string;
+  } | null>(null);
   const [showCutSteps, setShowCutSteps] = useState(false);
   const [showOffcuts, setShowOffcuts] = useState(false);
   const [showComparison, setShowComparison] = useState(false);
@@ -720,7 +725,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                     onPointerDown={(e) => {
                       e.stopPropagation();
                       setSelectedInstanceId(part.instanceId);
-                      if (activeSheet.locked) return;
+                      if (e.button !== 0 || activeSheet.locked) return;
                       setDragState({
                         instanceId: part.instanceId,
                         startClientX: e.clientX,
@@ -732,7 +737,17 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                         h: part.height,
                       });
                     }}
-                    style={{ cursor: activeSheet.locked ? 'pointer' : 'grab' }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setSelectedInstanceId(part.instanceId);
+                      setPanelMenu({
+                        point: { x: e.clientX, y: e.clientY },
+                        sheet: safeIndex,
+                        instanceId: part.instanceId,
+                      });
+                    }}
+                    style={{ cursor: 'default' }}
                   >
                     <rect
                       x={vx}
@@ -966,6 +981,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
           {selectedPart && panelMenu?.sheet === safeIndex && panelMenu.instanceId === selectedPart.instanceId && (
             <LayoutPanelActions
               anchor={panelMenu.anchor}
+              point={panelMenu.point}
               label={`${selectedPart.name || 'Panel'} · ${formatPartLabel(selectedPart, activeSheet.parts.indexOf(selectedPart))}`}
               materialName={activeSheet.materialName}
               panel={selectedSourcePanel}

@@ -4,7 +4,8 @@ import { ChevronRight } from 'lucide-react';
 import type { PanelItem } from '../core/types';
 
 interface Props {
-  anchor: HTMLButtonElement;
+  anchor?: HTMLButtonElement | null;
+  point?: { x: number; y: number } | null;
   label: string;
   materialName: string;
   panel: PanelItem | null;
@@ -29,28 +30,30 @@ const edgingOptions = [
   { label: 'Exclude edging thickness', value: 'exclude' },
 ] as const;
 
-export function LayoutPanelActions({ anchor, label, materialName, panel, onClose, onUpdate,
+export function LayoutPanelActions({ anchor, point, label, materialName, panel, onClose, onUpdate,
   onGoToInput, onEditPanel, onEditMaterial, onExport }: Props) {
   const menuRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const [expanded, setExpanded] = useState<'rotation' | 'edging'>();
-  const footprint = anchor.getBoundingClientRect();
-  const left = Math.max(8, Math.min(footprint.right - 12, window.innerWidth - 272));
-  const top = Math.max(8, Math.min(footprint.bottom + 4, window.innerHeight - 278));
+  const footprint = anchor?.getBoundingClientRect();
+  const rawLeft = point ? point.x : footprint ? footprint.right - 12 : 8;
+  const rawTop = point ? point.y : footprint ? footprint.bottom + 4 : 8;
+  const left = Math.max(8, Math.min(rawLeft, window.innerWidth - 272));
+  const top = Math.max(8, Math.min(rawTop, window.innerHeight - 278));
 
   useEffect(() => {
     const close = () => closeRef.current();
     function handleOutside(event: PointerEvent) {
       if (event.target instanceof Node &&
-        !anchor.contains(event.target) && !menuRef.current?.contains(event.target)) close();
+        !anchor?.contains(event.target) && !menuRef.current?.contains(event.target)) close();
     }
     function handleKey(event: KeyboardEvent) {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
       close();
-      anchor.focus();
+      anchor?.focus();
     }
     function handleScroll(event: Event) {
       if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
