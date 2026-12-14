@@ -21,6 +21,7 @@ import { LayoutComparison } from './LayoutComparison';
 import { LayoutPanelActions } from './LayoutPanelActions';
 import { ReOptimizationOverlay } from './ReOptimizationOverlay';
 import { ShortcutBadge } from './TopToolbar';
+import { prefetchOdooPrintGuard } from '../core/odooQuantityAudit';
 
 interface SheetLayoutTabProps {
   selectedSheetIndex: number;
@@ -71,6 +72,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
     panels,
     setPanels,
     groups,
+    jobDetails,
     settings,
     setSettings,
     optimizationResult,
@@ -85,6 +87,15 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
   const [showCutSteps, setShowCutSteps] = useState(false);
   const [showOffcuts, setShowOffcuts] = useState(false);
   const [showComparison, setShowComparison] = useState(false);
+
+  // Prefetch Odoo print guard status in the background so clicking Print is instant (0ms)
+  useEffect(() => {
+    const odooCfg = settings.odooAddon;
+    const linkedOrder = jobDetails.odooLink;
+    if (odooCfg?.enabled && odooCfg.serverUrl?.trim() && odooCfg.apiKey?.trim() && linkedOrder) {
+      prefetchOdooPrintGuard(odooCfg, linkedOrder);
+    }
+  }, [settings.odooAddon, jobDetails.odooLink]);
   const machiningTotals = useMemo(
     () =>
       computeTotalGrooveLengthMeters(panels, groups, {

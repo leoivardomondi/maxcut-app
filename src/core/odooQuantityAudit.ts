@@ -347,48 +347,115 @@ export interface OdooPrintGuardResult {
   hasPurchaseOrder: boolean;
 }
 
+const PRINT_GUARD_CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
+const printGuardCache = new Map<string, { result: OdooPrintGuardResult; expiresAt: number }>();
+const printGuardInFlight = new Map<string, Promise<OdooPrintGuardResult>>();
+
+function printGuardCacheKey(cfg: OdooAddonSettings, link: OdooJobLink): string {
+  return `${cfg.serverUrl}|${cfg.database}|${link.orderId}|${link.orderName}`;
+}
+
+export function getCachedOdooPrintGuard(
+  cfg: OdooAddonSettings,
+  link: OdooJobLink
+): OdooPrintGuardResult | null {
+  const entry = printGuardCache.get(printGuardCacheKey(cfg, link));
+  if (!entry || Date.now() > entry.expiresAt) return null;
+  return entry.result;
+}
+
+export function prefetchOdooPrintGuard(cfg: OdooAddonSettings, link: OdooJobLink): void {
+  if (getCachedOdooPrintGuard(cfg, link)) return;
+  void checkOdooOrderPrintGuard(cfg, link).catch(() => {});
+}
+
 /**
- * Live check before printing Job Layout or Labels on an Odoo-linked job:
- * - Unconfirmed order (draft/sent/etc.) -> isConfirmed = false ("PRINT ON CONFIRMED ORDERS ONLY")
- * - Confirmed Sales Order with no linked Purchase Order -> hasPurchaseOrder = false ("MAKE SURE BOARDS HAVE ARRIVED BEFORE PRINTING")
- * - Confirmed Sales Order with linked Purchase Order(s) -> safe to print without warning.
+ * Fast, cached live check before printing Job Layout or Labels on an Odoo-linked job:
+ * - Queries sale.order + direct purchase.order in parallel (1 round-trip fast path)
+ * - Caches result for 2 minutes and deduplicates in-flight prefetches so clicking Print is instant.
  */
 export async function checkOdooOrderPrintGuard(
   cfg: OdooAddonSettings,
-  link: OdooJobLink
+  link: OdooJobLink,
+  forceRefresh = false
 ): Promise<OdooPrintGuardResult> {
-  const [order] = await odooSearchReadAll<{ id: number; name: string; state?: string; company_id: Relation }>(
-    cfg,
-    'sale.order',
-    [['id', '=', link.orderId]],
-    ['id', 'name', 'state', 'company_id']
-  );
-  if (!order) {
-    const fallbackState = link.orderState || 'draft';
-    return {
-      orderName: link.orderName,
-      orderState: fallbackState,
-      isConfirmed: fallbackState === 'sale' || fallbackState === 'done',
-      hasPurchaseOrder: false,
-    };
+  const key = printGuardCacheKey(cfg, link);
+  if (!forceRefresh) {
+    const cached = getCachedOdooPrintGuard(cfg, link);
+    if (cached) return cached;
+    const running = printGuardInFlight.get(key);
+    if (running) return running;
   }
-  const state = order.state || 'draft';
-  const isConfirmed = state === 'sale' || state === 'done';
-  if (!isConfirmed) {
+
+  const task = (async (): Promise<OdooPrintGuardResult> => {
+    // Fast path: fetch sale.order and direct confirmed POs referencing orderName in parallel (1 round-trip!)
+    const [orders, directPos] = await Promise.all([
+      odooSearchRead<{ id: number; name: string; state?: string; company_id: Relation }>(
+        cfg,
+        'sale.order',
+        [['id', '=', link.orderId]],
+        ['id', 'name', 'state', 'company_id'],
+        1
+      ),
+      odooSearchRead<PurchaseOrder>(
+        cfg,
+        'purchase.order',
+        [['state', 'in', ['purchase', 'done']], ['origin', 'ilike', link.orderName]],
+        ['id', 'name', 'origin'],
+        10
+      ).catch(() => [] as PurchaseOrder[]),
+    ]);
+
+    const order = orders[0];
+    if (!order) {
+      const fallbackState = link.orderState || 'draft';
+      return {
+        orderName: link.orderName,
+        orderState: fallbackState,
+        isConfirmed: fallbackState === 'sale' || fallbackState === 'done',
+        hasPurchaseOrder: false,
+      };
+    }
+
+    const state = order.state || 'draft';
+    const isConfirmed = state === 'sale' || state === 'done';
+    if (!isConfirmed) {
+      return {
+        orderName: order.name,
+        orderState: state,
+        isConfirmed: false,
+        hasPurchaseOrder: false,
+      };
+    }
+
+    // Check if any direct PO matches the exact SO reference (avoids MO lookups completely!)
+    if (directPos.some((po) => containsReference(po.origin, order.name))) {
+      return {
+        orderName: order.name,
+        orderState: state,
+        isConfirmed: true,
+        hasPurchaseOrder: true,
+      };
+    }
+
+    // Fallback: check POs linked indirectly via Manufacturing Orders
+    const purchaseOrders = await findPurchaseOrders(cfg, order);
     return {
       orderName: order.name,
       orderState: state,
-      isConfirmed: false,
-      hasPurchaseOrder: false,
+      isConfirmed: true,
+      hasPurchaseOrder: purchaseOrders.length > 0,
     };
+  })();
+
+  printGuardInFlight.set(key, task);
+  try {
+    const result = await task;
+    printGuardCache.set(key, { result, expiresAt: Date.now() + PRINT_GUARD_CACHE_TTL_MS });
+    return result;
+  } finally {
+    printGuardInFlight.delete(key);
   }
-  const purchaseOrders = await findPurchaseOrders(cfg, order);
-  return {
-    orderName: order.name,
-    orderState: state,
-    isConfirmed: true,
-    hasPurchaseOrder: purchaseOrders.length > 0,
-  };
 }
 
 export async function auditOdooQuantities(

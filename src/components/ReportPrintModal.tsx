@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { AlertTriangle, FileSpreadsheet, FolderOpen, Printer, Save, X } from 'lucide-react';
-import { checkOdooOrderPrintGuard } from '../core/odooQuantityAudit';
+import {
+  checkOdooOrderPrintGuard,
+  getCachedOdooPrintGuard,
+  prefetchOdooPrintGuard,
+} from '../core/odooQuantityAudit';
 import { useProjectStore } from '../store/useProjectStore';
 import { edgingPattern, jobEdgingPatternMap, layoutEdges, sheetEdgingIds } from '../core/layoutEdging';
 import { PANEL_TEXT_FONT, placePanelText } from '../core/panelTextLayout';
@@ -152,6 +156,15 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
   const [reportDisplayScale, setReportDisplayScale] = useState(() =>
     isDesktopHost() ? window.devicePixelRatio || 1 : 1);
   const [reportListPadding, setReportListPadding] = useState(0);
+
+  useEffect(() => {
+    if (!mode) return;
+    const odooCfg = settings.odooAddon;
+    const linkedOrder = jobDetails.odooLink;
+    if (odooCfg?.enabled && odooCfg.serverUrl?.trim() && odooCfg.apiKey?.trim() && linkedOrder) {
+      prefetchOdooPrintGuard(odooCfg, linkedOrder);
+    }
+  }, [mode, settings.odooAddon, jobDetails.odooLink]);
 
   useEffect(() => {
     if (!mode || !isDesktopHost()) return;
@@ -2185,6 +2198,31 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
       odooCfg.apiKey?.trim() &&
       linkedOrder
     ) {
+      // Instant 0ms path: if prefetched/cached result is already ready, show popup immediately
+      const cachedGuard = getCachedOdooPrintGuard(odooCfg, linkedOrder);
+      if (cachedGuard) {
+        if (!cachedGuard.isConfirmed) {
+          setPrintGuardPopup({
+            kind: 'unconfirmed',
+            orderName: cachedGuard.orderName,
+            orderState: cachedGuard.orderState,
+            savePdf,
+          });
+          return;
+        }
+        if (!cachedGuard.hasPurchaseOrder) {
+          setPrintGuardPopup({
+            kind: 'no_po',
+            orderName: cachedGuard.orderName,
+            orderState: cachedGuard.orderState,
+            savePdf,
+          });
+          return;
+        }
+        await executePrintNow(savePdf);
+        return;
+      }
+
       setOutputBusy(true);
       try {
         const guard = await checkOdooOrderPrintGuard(odooCfg, linkedOrder);
