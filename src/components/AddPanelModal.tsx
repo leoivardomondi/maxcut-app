@@ -72,29 +72,50 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
   const [isFocused, setIsFocused] = useState(false);
 
   const lastKeyWasBackspaceRef = useRef(false);
+  const liveSelectedIdRef = useRef<string | null>(null);
+  const listContainerRef = useRef<HTMLDivElement>(null);
 
   // Keep inputText synced when selectedId changes externally (e.g. Material Selector, Edged All Round, No Edging)
   useEffect(() => {
+    if (liveSelectedIdRef.current !== null && liveSelectedIdRef.current === selectedId) {
+      liveSelectedIdRef.current = null;
+      return;
+    }
+    liveSelectedIdRef.current = null;
     setInputText(committedItem?.name ?? '');
     setSearchQuery('');
     setHasUncommittedMatch(false);
     setDropdownOpen(false);
-  }, [committedItem?.id, committedItem?.name]);
+  }, [committedItem?.id, committedItem?.name, selectedId]);
 
+  // Keep full ascending list visible (like native Windows ComboBox) when prefix-matching,
+  // or filter by substring if no prefix match exists.
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return sortedItems;
-    const startsWithMatches = sortedItems.filter((i) =>
-      i.name.toLowerCase().startsWith(q)
-    );
+    const hasPrefix = sortedItems.some((i) => i.name.toLowerCase().startsWith(q));
+    if (hasPrefix) return sortedItems;
     const containsMatches = sortedItems.filter(
       (i) =>
-        !i.name.toLowerCase().startsWith(q) &&
-        (i.name.toLowerCase().includes(q) ||
-          (i.code || '').toLowerCase().includes(q))
+        i.name.toLowerCase().includes(q) ||
+        (i.code || '').toLowerCase().includes(q)
     );
-    return [...startsWithMatches, ...containsMatches];
+    return containsMatches.length > 0 ? containsMatches : sortedItems;
   }, [sortedItems, searchQuery]);
+
+  // Auto-scroll highlighted match into view inside the dropdown
+  useEffect(() => {
+    if (!dropdownOpen || highlightedIndex < 0 || !listContainerRef.current) return;
+    const row = listContainerRef.current.querySelector<HTMLElement>(
+      `[data-combo-idx="${highlightedIndex}"]`
+    );
+    row?.scrollIntoView({ block: 'nearest' });
+  }, [dropdownOpen, highlightedIndex]);
+
+  const liveSelect = (id: string) => {
+    liveSelectedIdRef.current = id;
+    onSelectId(id);
+  };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const rawVal = e.target.value;
@@ -106,22 +127,23 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
       setHighlightedIndex(-1);
       setDropdownOpen(rawVal.trim() === '');
       setHasUncommittedMatch(true);
+      liveSelect('');
       return;
     }
 
     setSearchQuery(rawVal);
     setDropdownOpen(true);
-    setHighlightedIndex(0);
     setHasUncommittedMatch(true);
 
-    // Inline prefill (SuggestAppend) when typing forward and a prefix match exists
+    // Inline prefill (SuggestAppend) + live selection when typing forward and a prefix match exists
     const lower = rawVal.toLowerCase();
-    const prefixMatch = !isDeleting
-      ? sortedItems.find((i) => i.name.toLowerCase().startsWith(lower))
-      : undefined;
+    const prefixIdx = sortedItems.findIndex((i) => i.name.toLowerCase().startsWith(lower));
+    const prefixMatch = prefixIdx >= 0 ? sortedItems[prefixIdx] : undefined;
 
-    if (prefixMatch) {
+    if (prefixMatch && !isDeleting) {
+      setHighlightedIndex(prefixIdx);
       setInputText(prefixMatch.name);
+      liveSelect(prefixMatch.id);
       const startSel = rawVal.length;
       const endSel = prefixMatch.name.length;
       requestAnimationFrame(() => {
@@ -129,8 +151,19 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
           inputRef.current.setSelectionRange(startSel, endSel);
         }
       });
-    } else {
+    } else if (prefixMatch) {
+      setHighlightedIndex(prefixIdx);
       setInputText(rawVal);
+      liveSelect(prefixMatch.id);
+    } else {
+      const containsMatch = sortedItems.find(
+        (i) => i.name.toLowerCase().includes(lower) || (i.code || '').toLowerCase().includes(lower)
+      );
+      setHighlightedIndex(containsMatch ? 0 : -1);
+      setInputText(rawVal);
+      if (containsMatch) {
+        liveSelect(containsMatch.id);
+      }
     }
   };
 
@@ -180,6 +213,7 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
       setHighlightedIndex(nextIdx);
       if (nextIdx >= 0 && filteredItems[nextIdx]) {
         setInputText(filteredItems[nextIdx].name);
+        liveSelect(filteredItems[nextIdx].id);
         setHasUncommittedMatch(true);
       }
       return;
@@ -200,6 +234,7 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
       setHighlightedIndex(prevIdx);
       if (prevIdx >= 0 && filteredItems[prevIdx]) {
         setInputText(filteredItems[prevIdx].name);
+        liveSelect(filteredItems[prevIdx].id);
         setHasUncommittedMatch(true);
       }
       return;
@@ -327,7 +362,10 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
 
         {/* Active Dropdown List (ascending alphabetical order) */}
         {dropdownOpen && isFocused && (filteredItems.length > 0 || showAddNewOption) && (
-          <div className="absolute left-0 right-0 top-full z-50 max-h-[230px] overflow-y-auto border border-[#7a7a7a] bg-white shadow-md">
+          <div
+            ref={listContainerRef}
+            className="absolute left-0 right-0 top-full z-50 max-h-[230px] overflow-y-auto border border-[#7a7a7a] bg-white shadow-md"
+          >
             {showAddNewOption && (
               <div
                 onMouseDown={(e) => {
@@ -345,6 +383,7 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
               return (
                 <div
                   key={item.id}
+                  data-combo-idx={idx}
                   onMouseDown={(e) => {
                     e.preventDefault(); // keep input focused so pressing Enter moves to next field!
                     commitCandidate(item);
@@ -352,7 +391,7 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
                   onMouseEnter={() => setHighlightedIndex(idx)}
                   className={`px-1.5 py-[2px] text-[11px] cursor-pointer truncate ${
                     isHighlighted
-                      ? 'bg-[#0078d7] text-white'
+                      ? 'bg-[#e5e5e5] text-[#111] font-normal'
                       : 'text-[#111] hover:bg-[#0078d7] hover:text-white'
                   }`}
                 >
