@@ -739,6 +739,42 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
     return map;
   }, [edgingMaterials]);
 
+  const savePanelRef = useRef<(keepOpen: boolean) => void>(() => {});
+
+  const hasPendingGrainConfirm = Boolean(
+    materials.find((m) => m.id === materialId)?.needsGrainConfirmation
+  );
+
+  useEffect(() => {
+    if (!isOpen || reopening) return;
+    const onWindowKeyDown = (e: KeyboardEvent) => {
+      if (
+        selectorTarget ||
+        showPanelDefaultsModal ||
+        groovesHolesOpen ||
+        showTagsModal ||
+        hasPendingGrainConfirm
+      ) {
+        return;
+      }
+      const isEnter = e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter';
+      if (!isEnter || !(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      savePanelRef.current(Boolean(e.shiftKey));
+    };
+    window.addEventListener('keydown', onWindowKeyDown, true);
+    return () => window.removeEventListener('keydown', onWindowKeyDown, true);
+  }, [
+    isOpen,
+    reopening,
+    selectorTarget,
+    showPanelDefaultsModal,
+    groovesHolesOpen,
+    showTagsModal,
+    hasPendingGrainConfirm,
+  ]);
+
   if (!isOpen || reopening) return null;
 
   const lengthInches = Math.max(0, parseDimension(lengthText, unit) ?? 0);
@@ -908,22 +944,10 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
     }
   };
 
+  savePanelRef.current = savePanel;
+
   const handleGlobalKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (selectorTarget) return;
-
-    if (e.key === 'Enter' && e.shiftKey && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      e.stopPropagation();
-      savePanel(true);
-      return;
-    }
-
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      e.stopPropagation();
-      savePanel(false);
-      return;
-    }
 
     if (e.key === 'Escape') {
       e.preventDefault();
