@@ -4,6 +4,8 @@ import { useProjectStore } from '../store/useProjectStore';
 import { formatDimension, parseDimension } from '../core/units';
 import { EdgingInputItem, EdgingMaterial } from '../core/types';
 import { MaterialSelectorModal, MaterialSelectorTarget } from './MaterialSelectorModal';
+import { loadPanelNameHistory, recordPanelNameHistory } from '../core/panelNameHistory';
+import { NameHistoryInput } from './NameHistoryInput';
 
 interface AddEdgingModalProps {
   isOpen: boolean;
@@ -36,6 +38,7 @@ export const AddEdgingModal: React.FC<AddEdgingModalProps> = ({
   } = useProjectStore();
 
   const [name, setName] = useState('');
+  const [nameHistory, setNameHistory] = useState<string[]>(() => loadPanelNameHistory());
   const [lengthText, setLengthText] = useState('0 mm');
   const [quantity, setQuantity] = useState(1);
   const [edgingMaterialId, setEdgingMaterialId] = useState('');
@@ -69,6 +72,8 @@ export const AddEdgingModal: React.FC<AddEdgingModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+
+    setNameHistory(loadPanelNameHistory());
 
     if (editingItem) {
       setName(editingItem.name || '');
@@ -144,6 +149,10 @@ export const AddEdgingModal: React.FC<AddEdgingModalProps> = ({
       machiningCharge: machiningCharge !== '<None>' ? machiningCharge : undefined,
       notes: notes.trim() || undefined,
     };
+
+    if (name.trim()) {
+      setNameHistory(recordPanelNameHistory(name.trim()));
+    }
 
     if (editingItem) {
       setEdgingItems((prev) =>
@@ -250,17 +259,15 @@ export const AddEdgingModal: React.FC<AddEdgingModalProps> = ({
               {showShortcuts && (
                 <ShortcutBadge label="Enter" className="-top-2.5 left-0.5" />
               )}
-              <input
-                ref={nameInputRef}
-                type="text"
+              <NameHistoryInput
+                inputRef={nameInputRef}
                 value={name}
-                onChange={(e) => setName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    lengthInputRef.current?.focus();
-                    lengthInputRef.current?.select();
-                  }
+                onChange={setName}
+                history={nameHistory}
+                onHistoryChange={setNameHistory}
+                onEnterNext={() => {
+                  lengthInputRef.current?.focus();
+                  lengthInputRef.current?.select();
                 }}
                 className="w-full h-[22px] border border-[#0078d7] bg-white px-2 text-[11px] text-[#111] focus:outline-none"
               />

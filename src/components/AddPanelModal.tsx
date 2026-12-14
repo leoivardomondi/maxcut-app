@@ -22,9 +22,10 @@ import { GroovesHolesModal } from './GroovesHolesModal';
 import { BoardGrainConfirmModal } from './BoardGrainConfirmModal';
 import {
   loadPanelNameHistory,
+  mergeProjectNamesIntoHistory,
   recordPanelNameHistory,
-  removePanelNameHistory,
 } from '../core/panelNameHistory';
+import { NameHistoryInput } from './NameHistoryInput';
 
 interface AutocompleteItem {
   id: string;
@@ -499,16 +500,12 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
   const [selectorTarget, setSelectorTarget] =
     useState<MaterialSelectorTarget | null>(null);
   const [nameHistory, setNameHistory] = useState<string[]>(() => loadPanelNameHistory());
-  const [nameDropdownOpen, setNameDropdownOpen] = useState(false);
-  const [nameHighlightIdx, setNameHighlightIdx] = useState(-1);
   const [reopening, setReopening] = useState(false);
   const reopenTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (isOpen) {
-      setNameHistory(loadPanelNameHistory());
-      setNameDropdownOpen(false);
-      setNameHighlightIdx(-1);
+      setNameHistory(mergeProjectNamesIntoHistory(panels.map((p) => p.name)));
       setReopening(false);
     } else if (reopenTimerRef.current !== null) {
       window.clearTimeout(reopenTimerRef.current);
@@ -520,20 +517,7 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
         reopenTimerRef.current = null;
       }
     };
-  }, [isOpen]);
-
-  const nameSuggestions = useMemo(() => {
-    const q = name.trim().toLowerCase();
-    if (!q) return nameHistory;
-    const startsWith: string[] = [];
-    const contains: string[] = [];
-    for (const item of nameHistory) {
-      const lower = item.toLowerCase();
-      if (lower.startsWith(q)) startsWith.push(item);
-      else if (lower.includes(q)) contains.push(item);
-    }
-    return [...startsWith, ...contains];
-  }, [name, nameHistory]);
+  }, [isOpen, panels]);
 
   // Refs for Enter-to-advance across all form fields
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -909,8 +893,6 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
     if (name.trim()) {
       setNameHistory(recordPanelNameHistory(name.trim()));
     }
-    setNameDropdownOpen(false);
-    setNameHighlightIdx(-1);
 
     if (editingPanel) {
       setPanels((prev) => prev.map((p) => (p.id === editingPanel.id ? payload : p)));
@@ -1010,109 +992,16 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
                     Enter
                   </span>
                 )}
-                <input
-                  ref={nameInputRef}
-                  type="text"
+                <NameHistoryInput
+                  inputRef={nameInputRef}
                   autoFocus
                   value={name}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    setName(nextVal);
-                    setNameDropdownOpen(nextVal.trim().length > 0);
-                    setNameHighlightIdx(-1);
-                  }}
-                  onBlur={() => {
-                    setNameDropdownOpen(false);
-                    setNameHighlightIdx(-1);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'ArrowDown') {
-                      if (nameSuggestions.length > 0) {
-                        e.preventDefault();
-                        setNameDropdownOpen(true);
-                        setNameHighlightIdx((prev) =>
-                          prev < nameSuggestions.length - 1 ? prev + 1 : 0
-                        );
-                      }
-                      return;
-                    }
-                    if (e.key === 'ArrowUp') {
-                      if (nameDropdownOpen && nameSuggestions.length > 0) {
-                        e.preventDefault();
-                        setNameHighlightIdx((prev) =>
-                          prev > 0 ? prev - 1 : nameSuggestions.length - 1
-                        );
-                      }
-                      return;
-                    }
-                    if (e.key === 'Escape' && nameDropdownOpen) {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setNameDropdownOpen(false);
-                      setNameHighlightIdx(-1);
-                      return;
-                    }
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      if (
-                        nameDropdownOpen &&
-                        nameHighlightIdx >= 0 &&
-                        nameSuggestions[nameHighlightIdx]
-                      ) {
-                        setName(nameSuggestions[nameHighlightIdx]);
-                        setNameDropdownOpen(false);
-                        setNameHighlightIdx(-1);
-                        return;
-                      }
-                      setNameDropdownOpen(false);
-                      focusField(lengthInputRef);
-                    }
-                  }}
+                  onChange={setName}
+                  history={nameHistory}
+                  onHistoryChange={setNameHistory}
+                  onEnterNext={() => focusField(lengthInputRef)}
                   className="w-full h-[21px] border border-[#0078d7] bg-white px-1.5 text-[11px] text-[#111] focus:outline-none"
                 />
-                {nameDropdownOpen && nameSuggestions.length > 0 && (
-                  <div className="absolute left-0 right-0 top-full z-50 bg-white border border-[#8c8c8c] border-t-0 shadow-[0_3px_8px_rgba(0,0,0,0.16)] max-h-[210px] overflow-y-auto">
-                    {nameSuggestions.map((entry, idx) => {
-                      const isHighlighted = idx === nameHighlightIdx;
-                      return (
-                        <div
-                          key={entry}
-                          onMouseEnter={() => setNameHighlightIdx(idx)}
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            setName(entry);
-                            setNameDropdownOpen(false);
-                            setNameHighlightIdx(-1);
-                          }}
-                          className={`h-[29px] px-2 flex items-center justify-between text-[12px] text-[#111] cursor-pointer ${
-                            isHighlighted
-                              ? 'bg-[#e5f3fb] border border-[#70c0e7]'
-                              : 'border border-transparent hover:bg-[#e5f3fb] hover:border-[#70c0e7]'
-                          }`}
-                        >
-                          <span className="truncate pr-2">{entry}</span>
-                          <button
-                            type="button"
-                            tabIndex={-1}
-                            title="Remove from history"
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              const next = removePanelNameHistory(entry);
-                              setNameHistory(next);
-                              setNameHighlightIdx((prev) =>
-                                prev >= next.length ? next.length - 1 : prev
-                              );
-                            }}
-                            className="w-[18px] h-[18px] shrink-0 bg-[#dedede] hover:bg-[#e81123] hover:text-white border border-[#7a7a7a] hover:border-[#b91c1c] rounded-[1px] text-[11px] leading-none text-[#111] flex items-center justify-center cursor-pointer"
-                          >
-                            x
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
             </div>
 
