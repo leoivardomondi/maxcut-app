@@ -780,18 +780,15 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
     } else {
       setPanels((prev) => [...prev, payload]);
       if (keepOpen) {
-        setName('');
+        // Preserve previous panel's Name, Length, Width, Quantity, Material, Edging, Grooves, Holes, and Notes
         setLengthText(formatDimension(lengthInches, unit, true));
         setWidthText(formatDimension(widthInches, unit, true));
-        setQuantity(1);
-        setNotes('');
-        setNote2('');
-        setNote3('');
-        setNote4('');
-        setGroovesList([]);
-        setHolesList([]);
+        const ts = Date.now();
+        setGroovesList((prev) => prev.map((g, idx) => ({ ...g, id: `grv-${ts}-${idx}` })));
+        setHolesList((prev) => prev.map((h, idx) => ({ ...h, id: `hol-${ts}-${idx}` })));
         setTimeout(() => {
           nameInputRef.current?.focus();
+          nameInputRef.current?.select();
         }, 30);
       } else {
         onClose();
