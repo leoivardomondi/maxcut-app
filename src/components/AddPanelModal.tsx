@@ -341,7 +341,6 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
     edgingMaterials,
     groups,
     setPanels,
-    saveToLibrary,
     settings,
   } = useProjectStore();
 
@@ -441,7 +440,7 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
     setLengthText(`0${suffix}`);
     setWidthText(`0${suffix}`);
     setQuantity(1);
-    setMaterialId(settings.defaultMaterialId || materials[0]?.id || '');
+    setMaterialId(settings.defaultMaterialId || '');
     setEdging({});
     setLongExpText(formatDimension(pd?.longExpansion ?? 0, unit, true));
     setShortExpText(formatDimension(pd?.shortExpansion ?? 0, unit, true));
@@ -525,6 +524,10 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
     } else {
       resetForm();
     }
+    const focusTimer = window.setTimeout(() => {
+      nameInputRef.current?.focus();
+    }, 20);
+    return () => window.clearTimeout(focusTimer);
   }, [isOpen, editingPanel, unit]);
 
   const edgingMap = useMemo(() => {
@@ -613,7 +616,7 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
       setValidationError(`Width is below minimum allowed (${formatDimension(minWid, unit, true)}).`);
       return null;
     }
-    const finalMaterialId = materialId || materials[0]?.id || '';
+    const finalMaterialId = materialId;
     if (!finalMaterialId) {
       setValidationError('Please select a Sheet Material.');
       return null;
@@ -1492,47 +1495,34 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
                 >
                   Panel Material Tags
                 </button>
-                <div className="grid grid-cols-3 gap-1 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setGroovesHolesTab('grooves');
-                      setGroovesHolesOpen(true);
-                    }}
-                    className="h-[21px] border border-[#15803d] bg-[#f0fdf4] hover:bg-[#dcfce7] text-[10px] text-[#14532d] cursor-pointer font-medium truncate px-1"
-                  >
-                    Grooves ({groovesList.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setGroovesHolesTab('holes');
-                      setGroovesHolesOpen(true);
-                    }}
-                    className="h-[21px] border border-[#6d28d9] bg-[#f5f3ff] hover:bg-[#ede9fe] text-[10px] text-[#4c1d95] cursor-pointer font-medium truncate px-1"
-                  >
-                    Holes ({holesList.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const p = buildPanelPayload();
-                      if (!p) return;
-                      const { id: _id, ...rest } = p;
-                      saveToLibrary({
-                        id: `ulib-panel-${Date.now()}`,
-                        kind: 'panel',
-                        name: p.name || 'Saved Panel',
-                        panelData: rest,
-                      });
-                      alert(`"${p.name}" saved to Library.`);
-                    }}
-                    className="h-[21px] border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] hover:from-[#e5f1fb] hover:to-[#cce4f7] text-[10px] text-[#111] cursor-pointer truncate px-1"
-                    title="Save to Library"
-                  >
-                    Save Lib
-                  </button>
-                </div>
+                {(showGrooving || showHoles) && (
+                  <div className="grid grid-cols-2 gap-1 pt-0.5">
+                    {showGrooving && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGroovesHolesTab('grooves');
+                          setGroovesHolesOpen(true);
+                        }}
+                        className="h-[21px] border border-[#15803d] bg-[#f0fdf4] hover:bg-[#dcfce7] text-[10px] text-[#14532d] cursor-pointer font-medium truncate px-1"
+                      >
+                        Grooves ({groovesList.length})
+                      </button>
+                    )}
+                    {showHoles && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGroovesHolesTab('holes');
+                          setGroovesHolesOpen(true);
+                        }}
+                        className="h-[21px] border border-[#6d28d9] bg-[#f5f3ff] hover:bg-[#ede9fe] text-[10px] text-[#4c1d95] cursor-pointer font-medium truncate px-1"
+                      >
+                        Holes ({holesList.length})
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Checkboxes aligned right */}
