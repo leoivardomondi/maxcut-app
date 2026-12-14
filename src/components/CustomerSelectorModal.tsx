@@ -169,9 +169,9 @@ export const CustomerSelectorModal: React.FC<CustomerSelectorModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[0.5px] select-none font-sans text-[12px] text-[#111]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-transparent select-none font-sans text-[12px] text-[#111]">
       {/* Dialog Frame — matched to Original MaxCut 2.9.6.8 Customer Selector */}
-      <div className="relative w-[clamp(760px,74vw,1160px)] max-w-[95vw] h-[clamp(540px,83vh,840px)] max-h-[92vh] rounded-[6px] border border-[#8c8c8c] bg-white shadow-[0_10px_34px_rgba(0,0,0,0.38)] flex flex-col overflow-hidden">
+      <div className="relative w-[clamp(760px,74vw,1160px)] max-w-[95vw] h-[clamp(540px,83vh,840px)] max-h-[92vh] rounded-[8px] border border-[#a8a8a8] bg-white shadow-[0_12px_36px_rgba(0,0,0,0.28),0_0_1px_rgba(0,0,0,0.28)] flex flex-col overflow-hidden">
         {/* Title Bar */}
         <div className="flex items-center justify-between bg-white h-[30px] px-2.5 shrink-0">
           <div className="flex items-center gap-2">

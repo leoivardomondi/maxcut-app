@@ -1176,11 +1176,11 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4"
       onClick={() => setImportExportMenuOpen(false)}
     >
       <div
-        className="w-[clamp(760px,74vw,1120px)] max-w-[95vw] h-[clamp(540px,84vh,820px)] max-h-[90vh] bg-[#f0f0f0] border border-[#707070] shadow-[0_12px_36px_rgba(0,0,0,0.45)] flex flex-col select-none text-[12px] text-[#111] rounded-[3px] overflow-hidden"
+        className="w-[clamp(760px,74vw,1120px)] max-w-[95vw] h-[clamp(540px,84vh,820px)] max-h-[90vh] bg-[#f0f0f0] border border-[#a8a8a8] shadow-[0_12px_36px_rgba(0,0,0,0.28),0_0_1px_rgba(0,0,0,0.28)] flex flex-col select-none text-[12px] text-[#111] rounded-[8px] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Title Bar */}
@@ -1420,6 +1420,7 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
                 <tbody>
                   {rows.map((row) => {
                     const sel = row.id === selectedId;
+                    const isUnfocusedParent = Boolean(pendingDelete) || editorOpen || exportCsvOpen || importCsvOpen;
                     return (
                       <tr
                         key={row.id}
@@ -1430,7 +1431,9 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
                         }}
                         className={`cursor-pointer ${
                           sel
-                            ? 'bg-gradient-to-b from-[#d8efff] to-[#b5dffb] text-[#143366]'
+                            ? isUnfocusedParent
+                              ? 'bg-gradient-to-b from-[#f3f3f3] to-[#dcdcdc] text-[#143366]'
+                              : 'bg-gradient-to-b from-[#d8efff] to-[#b5dffb] text-[#143366]'
                             : 'hover:bg-[#f0f7ff] text-[#284580]'
                         }`}
                       >
@@ -1469,11 +1472,11 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
       {/* Stacked Material / Resource Details Dialog (Single Scrollable Page Matching Real MaxCut) */}
       {editorOpen && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-transparent p-4"
           onClick={() => setEditorOpen(false)}
         >
           <div
-            className="w-[clamp(680px,54vw,980px)] max-w-[95vw] bg-[#f0f0f0] border border-[#707070] shadow-2xl rounded-[3px] flex flex-col max-h-[90vh] overflow-hidden"
+            className="w-[clamp(680px,54vw,980px)] max-w-[95vw] bg-[#f0f0f0] border border-[#a8a8a8] shadow-[0_12px_36px_rgba(0,0,0,0.28),0_0_1px_rgba(0,0,0,0.28)] rounded-[8px] flex flex-col max-h-[90vh] overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Title Bar */}

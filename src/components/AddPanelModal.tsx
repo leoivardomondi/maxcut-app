@@ -824,10 +824,10 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
   return (
     <div
       onKeyDown={handleGlobalKeyDown}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/20 pointer-events-auto select-none"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-transparent pointer-events-auto select-none"
     >
       {/* Dialog Frame — matched 1:1 to Original MaxCut measured proportions (73.9% w x 86.4% h) */}
-      <div className="w-[clamp(740px,74vw,1120px)] h-[clamp(580px,86vh,760px)] max-w-[94vw] max-h-[90vh] flex flex-col rounded-[6px] border border-[#707070] bg-[#f0f0f0] text-[#111] shadow-[0_8px_28px_rgba(0,0,0,0.38)] overflow-hidden font-sans text-[11px]">
+      <div className="w-[clamp(740px,74vw,1120px)] h-[clamp(580px,86vh,760px)] max-w-[94vw] max-h-[90vh] flex flex-col rounded-[8px] border border-[#a8a8a8] bg-[#f0f0f0] text-[#111] shadow-[0_12px_36px_rgba(0,0,0,0.28),0_0_1px_rgba(0,0,0,0.28)] overflow-hidden font-sans text-[11px]">
         {/* Classic Windows Dialog Title Bar */}
         <div className="flex items-center justify-between bg-white px-2.5 py-1 border-b border-[#d8d8d8]">
           <div className="flex items-center gap-1.5">

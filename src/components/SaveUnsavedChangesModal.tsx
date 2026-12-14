@@ -40,7 +40,7 @@ export const SaveUnsavedChangesModal: React.FC<SaveUnsavedChangesModalProps> = (
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/25 backdrop-blur-[0.5px] select-none font-sans">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-transparent select-none font-sans">
       {/* Dialog Frame - matches media_1793055646814_764e996a.png 1:1 */}
       <div className="w-[clamp(460px,34vw,600px)] max-w-[94vw] max-h-[90vh] rounded-[6px] border border-[#707070] bg-[#ffffff] shadow-[0_10px_35px_rgba(0,0,0,0.35)] overflow-hidden">
         {/* Title Bar */}

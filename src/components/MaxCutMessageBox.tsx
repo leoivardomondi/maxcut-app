@@ -145,7 +145,7 @@ export const MaxCutMessageBox: React.FC<MaxCutMessageBoxProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[140] flex items-center justify-center bg-black/10 select-none"
+      className="fixed inset-0 z-[140] flex items-center justify-center bg-transparent select-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="maxcut-msgbox-title"
@@ -156,9 +156,9 @@ export const MaxCutMessageBox: React.FC<MaxCutMessageBoxProps> = ({
         }
       }}
     >
-      <div className="min-w-[345px] max-w-[460px] rounded-[7px] border border-[#8e8e8e] bg-white shadow-[0_8px_28px_rgba(0,0,0,0.30)] overflow-hidden font-sans">
+      <div className="min-w-[360px] max-w-[460px] rounded-[8px] border border-[#b0b0b0] bg-white shadow-[0_8px_28px_rgba(0,0,0,0.24),0_1px_4px_rgba(0,0,0,0.12)] overflow-hidden font-sans">
         {/* Native Windows Title Bar */}
-        <div className="h-[30px] px-3 bg-white flex items-center justify-between">
+        <div className="h-[32px] px-3.5 bg-white flex items-center justify-between">
           <span id="maxcut-msgbox-title" className="text-[12px] font-normal text-[#111] truncate pr-4">
             {title}
           </span>
@@ -166,14 +166,14 @@ export const MaxCutMessageBox: React.FC<MaxCutMessageBoxProps> = ({
             type="button"
             onClick={handleClose}
             aria-label="Close"
-            className="w-[28px] h-[24px] -mr-1.5 flex items-center justify-center text-[#9a9a9a] hover:bg-[#e81123] hover:text-white rounded-[3px] transition-colors cursor-pointer"
+            className="w-[28px] h-[24px] -mr-2 flex items-center justify-center text-[#a6a6a6] hover:bg-[#e81123] hover:text-white rounded-[3px] transition-colors cursor-pointer"
           >
-            <X className="w-3.5 h-3.5" strokeWidth={1.6} />
+            <X className="w-3.5 h-3.5" strokeWidth={1.4} />
           </button>
         </div>
 
         {/* Body */}
-        <div className="px-5 pt-3 pb-6 bg-white flex items-center gap-3.5">
+        <div className="px-5 pt-4 pb-6 bg-white flex items-center gap-3.5">
           <GlossyIcon icon={icon} />
           <div className="text-[12px] leading-[1.45] text-[#111] whitespace-pre-line break-words">
             {message}
@@ -181,12 +181,12 @@ export const MaxCutMessageBox: React.FC<MaxCutMessageBoxProps> = ({
         </div>
 
         {/* Bottom Action Strip */}
-        <div className="px-4 py-3 bg-[#f0f0f0] border-t border-[#e4e4e4] flex items-center justify-end gap-2">
+        <div className="px-5 py-3 bg-[#f0f0f0] flex items-center justify-end gap-2">
           <button
             ref={primaryBtnRef}
             type="button"
             onClick={onConfirm}
-            className="min-w-[78px] h-[24px] px-3 bg-gradient-to-b from-[#f4f4f4] to-[#e0e0e0] hover:from-[#eaf3fc] hover:to-[#d4e7fa] border border-[#5f5f5f] focus:border-[#0078d7] focus:shadow-[inset_0_0_0_1px_#0078d7] rounded-[1px] text-[12px] text-[#111] cursor-pointer outline-none"
+            className="min-w-[82px] h-[25px] px-3 bg-gradient-to-b from-[#f6f6f6] to-[#e4e4e4] hover:from-[#eaf3fc] hover:to-[#d4e7fa] border border-[#5f5f5f] focus:border-[#0078d7] focus:shadow-[inset_0_0_0_1px_#0078d7] rounded-[1px] text-[12px] text-[#111] cursor-pointer outline-none"
           >
             {primaryText}
           </button>
@@ -194,7 +194,7 @@ export const MaxCutMessageBox: React.FC<MaxCutMessageBoxProps> = ({
             <button
               type="button"
               onClick={handleClose}
-              className="min-w-[78px] h-[24px] px-3 bg-gradient-to-b from-[#f4f4f4] to-[#e0e0e0] hover:from-[#eaf3fc] hover:to-[#d4e7fa] border border-[#adadad] hover:border-[#0078d7] rounded-[1px] text-[12px] text-[#111] cursor-pointer outline-none"
+              className="min-w-[82px] h-[25px] px-3 bg-gradient-to-b from-[#f5f5f5] to-[#e9e9e9] hover:from-[#eaf3fc] hover:to-[#d4e7fa] border border-[#c2c2c2] hover:border-[#0078d7] rounded-[1px] text-[12px] text-[#111] cursor-pointer outline-none"
             >
               {secondaryText}
             </button>
