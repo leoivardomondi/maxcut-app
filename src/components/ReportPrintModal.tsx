@@ -240,7 +240,10 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
   if (!mode) return outputNotice || null;
 
   const company = settings.companyProfile!;
-  const jobCode = jobDetails.jobCode || jobDetails.jobName || 'New Job';
+  const rawJobCode = jobDetails.jobCode || jobDetails.jobName || 'New Job';
+  const odooConnected = Boolean(settings.odooAddon?.enabled);
+  const jobRef = (jobDetails.jobReference || '').trim();
+  const jobCode = odooConnected && jobRef ? jobRef : rawJobCode;
   const todayStr = new Date().toLocaleDateString();
 
   const renderCompanyHeaderHtml = (docTitle: string, withBarcode = false): string => {
@@ -267,8 +270,8 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
         </div>
         <div style="text-align:right;min-width:190px;">
           <div style="font-size:16px;font-weight:700;text-transform:uppercase;color:#111;">${esc(docTitle)}</div>
-          <div style="font-size:10.5px;color:#333;">Job Code: <strong>${esc(jobCode)}</strong> · Date: ${esc(todayStr)}</div>
-          ${jobDetails.jobReference ? `<div style="font-size:10px;color:#555;">Ref: ${esc(jobDetails.jobReference)}</div>` : ''}
+          <div style="font-size:10.5px;color:#333;">${odooConnected && jobRef ? 'Job Reference' : 'Job Code'}: <strong>${esc(jobCode)}</strong> · Date: ${esc(todayStr)}</div>
+          ${jobRef && !(odooConnected && jobRef) ? `<div style="font-size:10px;color:#555;">Ref: ${esc(jobRef)}</div>` : ''}
           ${jobDetails.dateRequired ? `<div style="font-size:10px;color:#555;">Required: ${esc(jobDetails.dateRequired)}</div>` : ''}
           ${withBarcode ? `<div style="margin-top:4px;max-width:190px;margin-left:auto;">${generateCode39Svg(jobCode, 24)}</div>` : ''}
         </div>
@@ -1788,8 +1791,11 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
       : new Date().toLocaleDateString();
 
     const totalPartsCount = records.length;
-    const jobHeadingShort = (company.companyName || jobDetails.jobReference || jobCode || 'MaxCut').trim();
-    const jobRefCombined = `${jobCode}${jobDetails.jobReference ? ` - ${jobDetails.jobReference}` : ''}`;
+    const jobHeadingShort = (company.companyName || jobRef || jobCode || 'MaxCut').trim();
+    const jobRefCombined =
+      odooConnected && jobRef
+        ? jobRef
+        : `${jobCode}${jobRef && jobRef !== jobCode ? ` - ${jobRef}` : ''}`;
 
     const renderCard = (rec: (typeof records)[number], partIdx: number) => {
       const topTxt = rec.edgL1 ? `${rec.cutLengthStr} - ${rec.edgL1}` : rec.cutLengthStr;
@@ -2160,7 +2166,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
       try {
         const reportName = activeTab === 'batch' ? `Batch ${mode === 'labels' ? 'Labels' : 'Reports'}`
           : mode === 'labels' ? selectedLabel : selectedReport;
-        const fileName = `${jobCode.slice(0, 80)} - ${reportName.slice(0, 70)}`.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+        const fileName = `${rawJobCode.slice(0, 80)} - ${reportName.slice(0, 70)}`.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
         const result = await desktopOutputReport(buildCombinedDocumentHtml(), `MaxCut - ${fileName}.pdf`, savePdf);
         if (!result.ok) setReportOutput({ text: result.error || 'The PDF could not be generated.', error: true });
         else if (savePdf) setReportOutput({ text: `Saved ${result.fileName || 'PDF'} to Downloads.` });
