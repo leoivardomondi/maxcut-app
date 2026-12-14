@@ -656,8 +656,8 @@ function mergeSettings(raw?: Partial<OptimizationSettings>): OptimizationSetting
       ...DEFAULT_SETTINGS.panelDefaults!,
       ...(raw.panelDefaults || {}),
     },
-    lockedSheetIds: raw.lockedSheetIds || [],
-    manualPlacementOverrides: raw.manualPlacementOverrides || {},
+    lockedSheetIds: [],
+    manualPlacementOverrides: {},
   };
 }
 
@@ -1823,10 +1823,10 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     setSettings((prev) => mergeSettings({
       ...prev,
-      referenceLayouts: undefined,
-      lockedSheetIds: undefined,
-      manualPlacementOverrides: undefined,
       ...data.settings,
+      referenceLayouts: undefined,
+      lockedSheetIds: [],
+      manualPlacementOverrides: {},
     }));
     if (filePath) setCurrentFilePath(filePath);
     if (fileName) addRecentFile(fileName, filePath);
