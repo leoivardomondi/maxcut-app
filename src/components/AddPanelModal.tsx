@@ -871,7 +871,7 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
       id: editingPanel
         ? editingPanel.id
         : `panel-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: name.trim() || 'Panel',
+      name: name.trim(),
       groupTag: groupTag.trim() || assignedGroup?.name || '',
       groupId: groupId || undefined,
       materialId: finalMaterialId,
