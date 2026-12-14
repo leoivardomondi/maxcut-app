@@ -4,6 +4,7 @@ import {
   FileSpreadsheet,
   MinusCircle,
   PlusCircle,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
@@ -145,7 +146,11 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
     message: string;
     icon: MaxCutMessageIcon;
     targetSection: 'sheets' | 'edging' | 'hardware' | 'labour';
-    targetId: string;
+    targetId?: string;
+    deleteAll?: boolean;
+    step?: 1 | 2;
+    confirmLabel?: string;
+    cancelLabel?: string;
   } | null>(null);
   const [editName, setEditName] = useState('');
   const [editShortName, setEditShortName] = useState('');
@@ -536,7 +541,6 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
   const handleDeleteSelected = () => {
     if (!selectedId) return;
     if (section === 'sheets') {
-      if (materials.length <= 1) return;
       const item = materials.find((m) => m.id === selectedId);
       const itemName = item?.name || 'selected sheet material';
       const inUseCount = panels.filter((p) => p.materialId === selectedId).length;
@@ -551,7 +555,6 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
         targetId: selectedId,
       });
     } else if (section === 'edging') {
-      if (edgingMaterials.length <= 1) return;
       const item = edgingMaterials.find((e) => e.id === selectedId);
       const itemName = item?.name || 'selected edging material';
       setPendingDelete({
@@ -584,10 +587,75 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
     }
   };
 
+  const handleDeleteAll = () => {
+    if (section === 'sheets') {
+      if (materials.length === 0) return;
+      const inUseCount = panels.filter((p) =>
+        materials.some((m) => m.id === p.materialId)
+      ).length;
+      setPendingDelete({
+        title: 'Delete All Sheet Materials',
+        message:
+          inUseCount > 0
+            ? `CAUTION: You are about to permanently delete all ${materials.length} sheet material(s).\n\n${inUseCount} panel(s) in the active job currently use these materials.\n\nAre you sure you want to continue?`
+            : `CAUTION: You are about to permanently delete all ${materials.length} sheet material(s).\n\nAre you sure you want to continue?`,
+        icon: 'warning',
+        targetSection: 'sheets',
+        deleteAll: true,
+        step: 1,
+      });
+    } else if (section === 'edging') {
+      if (edgingMaterials.length === 0) return;
+      setPendingDelete({
+        title: 'Delete All Edging Materials',
+        message: `CAUTION: You are about to permanently delete all ${edgingMaterials.length} edging material(s).\n\nAre you sure you want to continue?`,
+        icon: 'warning',
+        targetSection: 'edging',
+        deleteAll: true,
+        step: 1,
+      });
+    }
+  };
+
   const confirmDeleteSelected = () => {
     if (!pendingDelete) return;
+    if (pendingDelete.deleteAll) {
+      if (pendingDelete.step === 1) {
+        const count =
+          pendingDelete.targetSection === 'sheets'
+            ? materials.length
+            : edgingMaterials.length;
+        const kindLabel =
+          pendingDelete.targetSection === 'sheets'
+            ? 'sheet material(s)'
+            : 'edging material(s)';
+        setPendingDelete({
+          title: 'Confirm Delete All',
+          message: `This action cannot be undone.\n\nDelete all ${count} ${kindLabel} now?`,
+          icon: 'error',
+          targetSection: pendingDelete.targetSection,
+          deleteAll: true,
+          step: 2,
+          confirmLabel: 'Delete All',
+          cancelLabel: 'Cancel',
+        });
+        return;
+      }
+      const targetSection = pendingDelete.targetSection;
+      setPendingDelete(null);
+      if (targetSection === 'sheets') {
+        setMaterials([]);
+        setSelectedId('');
+      } else if (targetSection === 'edging') {
+        setEdgingMaterials([]);
+        setSelectedId('');
+      }
+      return;
+    }
+
     const { targetSection, targetId } = pendingDelete;
     setPendingDelete(null);
+    if (!targetId) return;
     if (targetSection === 'sheets') {
       const next = materials.filter((m) => m.id !== targetId);
       setMaterials(next);
@@ -1260,6 +1328,18 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
             <MinusCircle className="w-4 h-4 text-[#dc2626] fill-[#fee2e2]" />
             <span>Delete</span>
           </button>
+          {(section === 'sheets' || section === 'edging') && (
+            <button
+              type="button"
+              disabled={section === 'sheets' ? materials.length === 0 : edgingMaterials.length === 0}
+              onClick={handleDeleteAll}
+              title={`Delete all ${section === 'sheets' ? 'sheet' : 'edging'} materials (requires confirmation)`}
+              className="h-[24px] px-2 hover:bg-[#fee2e2] border border-transparent hover:border-[#dc2626] rounded-[2px] flex items-center gap-1.5 text-[12px] text-[#991b1b] disabled:opacity-45 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5 text-[#dc2626]" />
+              <span>Delete All</span>
+            </button>
+          )}
 
           <div className="h-5 w-px bg-[#a8a8a8] mx-1" />
 
@@ -2446,6 +2526,8 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
         message={pendingDelete?.message || ''}
         icon={pendingDelete?.icon || 'question'}
         buttons="yes_no"
+        confirmLabel={pendingDelete?.confirmLabel}
+        cancelLabel={pendingDelete?.cancelLabel}
         onConfirm={confirmDeleteSelected}
         onCancel={() => setPendingDelete(null)}
       />
