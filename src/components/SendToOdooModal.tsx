@@ -763,6 +763,20 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
       (e) => (e.withWastageFeet || e.rawFeet || 0) > 0
     );
 
+    // Internal Odoo chatter lognote code: count physical boards with 1 panel and < 4% wastage
+    const rectangleCount = sheets.reduce((sum, s) => {
+      if (s.parts.length !== 1) return sum;
+      const wastePct =
+        s.totalSheetAreaSqIn > 0
+          ? Math.max(0, 100 - (s.usedAreaSqIn / s.totalSheetAreaSqIn) * 100)
+          : Math.max(0, 100 - (s.yieldPercent || 0));
+      return wastePct < 4 ? sum + (s.repeatCount || 1) : sum;
+    }, 0);
+    const rectangleCode =
+      rectangleCount > 0
+        ? `${rectangleCount} ${rectangleCount === 1 ? 'RECTANGLE' : 'RECTANGLES'}`
+        : undefined;
+
     const summaryLines = [
       `Job Summary - ${jobLabel}`,
       ...(partnerName ? [`Client Name : ${partnerName}`] : []),
@@ -781,6 +795,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
         const meters = Number(((ed.withWastageFeet || ed.rawFeet || 0) * 0.3048).toFixed(2));
         return `${ed.name} : ${formatDimension((ed.withWastageFeet || ed.rawFeet) * 12, unit, true)} (${meters} m)`;
       }),
+      ...(rectangleCode ? [rectangleCode] : []),
     ];
 
     const pdfBase64 = buildJobSummaryPdfBase64({
