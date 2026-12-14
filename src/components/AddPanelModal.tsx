@@ -33,9 +33,11 @@ interface AutocompleteMaterialInputProps {
   onSelectId: (id: string) => void;
   onAdvanceNext: () => void;
   onOpenSelector: () => void;
+  onAddNewMaterial?: () => void;
   inputRef: React.RefObject<HTMLInputElement>;
   allowEmpty?: boolean;
   isInvalid?: boolean;
+  openOnEmptyFocus?: boolean;
   title?: string;
 }
 
@@ -45,21 +47,28 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
   onSelectId,
   onAdvanceNext,
   onOpenSelector,
+  onAddNewMaterial,
   inputRef,
   allowEmpty = true,
   isInvalid = false,
+  openOnEmptyFocus = true,
   title = 'Select Material',
 }) => {
+  const sortedItems = useMemo(
+    () => [...items].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })),
+    [items]
+  );
+
   const committedItem = useMemo(
-    () => items.find((i) => i.id === selectedId) ?? null,
-    [items, selectedId]
+    () => sortedItems.find((i) => i.id === selectedId) ?? null,
+    [sortedItems, selectedId]
   );
 
   const [inputText, setInputText] = useState(committedItem?.name ?? '');
   const [searchQuery, setSearchQuery] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [hasUncommittedMatch, setHasUncommittedMatch] = useState(false);
-  const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [isFocused, setIsFocused] = useState(false);
 
   const lastKeyWasBackspaceRef = useRef(false);
@@ -74,18 +83,18 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return items;
-    const startsWithMatches = items.filter((i) =>
+    if (!q) return sortedItems;
+    const startsWithMatches = sortedItems.filter((i) =>
       i.name.toLowerCase().startsWith(q)
     );
-    const containsMatches = items.filter(
+    const containsMatches = sortedItems.filter(
       (i) =>
         !i.name.toLowerCase().startsWith(q) &&
         (i.name.toLowerCase().includes(q) ||
           (i.code || '').toLowerCase().includes(q))
     );
     return [...startsWithMatches, ...containsMatches];
-  }, [items, searchQuery]);
+  }, [sortedItems, searchQuery]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const rawVal = e.target.value;
@@ -94,7 +103,8 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
     if (rawVal.trim() === '' || rawVal.trim() === '0') {
       setInputText(rawVal);
       setSearchQuery('');
-      setDropdownOpen(false);
+      setHighlightedIndex(-1);
+      setDropdownOpen(rawVal.trim() === '');
       setHasUncommittedMatch(true);
       return;
     }
@@ -107,7 +117,7 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
     // Inline prefill (SuggestAppend) when typing forward and a prefix match exists
     const lower = rawVal.toLowerCase();
     const prefixMatch = !isDeleting
-      ? items.find((i) => i.name.toLowerCase().startsWith(lower))
+      ? sortedItems.find((i) => i.name.toLowerCase().startsWith(lower))
       : undefined;
 
     if (prefixMatch) {
@@ -163,10 +173,12 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
       }
       const nextIdx =
         filteredItems.length > 0
-          ? (highlightedIndex + 1) % filteredItems.length
-          : 0;
+          ? highlightedIndex < 0
+            ? 0
+            : (highlightedIndex + 1) % filteredItems.length
+          : -1;
       setHighlightedIndex(nextIdx);
-      if (filteredItems[nextIdx]) {
+      if (nextIdx >= 0 && filteredItems[nextIdx]) {
         setInputText(filteredItems[nextIdx].name);
         setHasUncommittedMatch(true);
       }
@@ -181,10 +193,12 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
       }
       const prevIdx =
         filteredItems.length > 0
-          ? (highlightedIndex - 1 + filteredItems.length) % filteredItems.length
-          : 0;
+          ? highlightedIndex <= 0
+            ? filteredItems.length - 1
+            : highlightedIndex - 1
+          : -1;
       setHighlightedIndex(prevIdx);
-      if (filteredItems[prevIdx]) {
+      if (prevIdx >= 0 && filteredItems[prevIdx]) {
         setInputText(filteredItems[prevIdx].name);
         setHasUncommittedMatch(true);
       }
@@ -215,9 +229,9 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
           return;
         }
         const candidate =
-          filteredItems[highlightedIndex] ??
-          items.find((i) => i.name.toLowerCase() === trimmed.toLowerCase()) ??
-          filteredItems[0] ??
+          (highlightedIndex >= 0 ? filteredItems[highlightedIndex] : undefined) ??
+          (trimmed ? sortedItems.find((i) => i.name.toLowerCase() === trimmed.toLowerCase()) : undefined) ??
+          (trimmed ? filteredItems[0] : undefined) ??
           null;
         if (candidate) {
           commitCandidate(candidate);
@@ -258,7 +272,8 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
     }, 140);
   };
 
-  const showRedInvalid = isInvalid && !isFocused && !inputText.trim();
+  const showRedInvalid = isInvalid && !inputText.trim();
+  const showAddNewOption = Boolean(onAddNewMaterial) && !searchQuery.trim();
 
   return (
     <div className="relative flex-1 flex items-center gap-1">
@@ -270,21 +285,61 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
           onFocus={(e) => {
             setIsFocused(true);
             e.target.select();
+            if (!inputText.trim() && openOnEmptyFocus) {
+              setSearchQuery('');
+              setHighlightedIndex(-1);
+              setDropdownOpen(true);
+            }
           }}
           onBlur={handleBlur}
           onChange={handleInputChange}
           onKeyDown={handleKeyDown}
           onDoubleClick={onOpenSelector}
-          className={`w-full h-[21px] border border-[#7a7a7a] focus:border-[#0078d7] px-1.5 text-[11px] focus:outline-none ${
+          className={`w-full h-[21px] border border-[#7a7a7a] focus:border-[#0078d7] pl-1.5 pr-5 text-[11px] focus:outline-none ${
             showRedInvalid
               ? 'bg-[#ff0000] text-[#111]'
               : 'bg-white text-[#111]'
           }`}
         />
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label={`Toggle ${title} list`}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            if (dropdownOpen && isFocused) {
+              setDropdownOpen(false);
+            } else {
+              inputRef.current?.focus();
+              setSearchQuery('');
+              setHighlightedIndex(-1);
+              setDropdownOpen(true);
+            }
+          }}
+          className={`absolute right-[1px] top-[1px] bottom-[1px] w-[16px] flex items-center justify-center border-l cursor-pointer ${
+            isFocused
+              ? 'border-[#7eb4ea] bg-gradient-to-b from-[#ecf4fc] to-[#dcecfa] text-[#111]'
+              : 'border-[#c4c4c4] bg-gradient-to-b from-[#f3f3f3] to-[#dcdcdc] text-[#222]'
+          }`}
+        >
+          <span className="text-[8px] leading-none">▼</span>
+        </button>
 
-        {/* Active Search Dropdown List */}
-        {dropdownOpen && isFocused && filteredItems.length > 0 && (
-          <div className="absolute left-0 right-0 top-full z-50 max-h-[155px] overflow-y-auto border border-[#0078d7] bg-white shadow-md">
+        {/* Active Dropdown List (ascending alphabetical order) */}
+        {dropdownOpen && isFocused && (filteredItems.length > 0 || showAddNewOption) && (
+          <div className="absolute left-0 right-0 top-full z-50 max-h-[230px] overflow-y-auto border border-[#7a7a7a] bg-white shadow-md">
+            {showAddNewOption && (
+              <div
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setDropdownOpen(false);
+                  onAddNewMaterial?.();
+                }}
+                className="px-1.5 py-[2px] text-[11px] text-[#111] hover:bg-[#0078d7] hover:text-white cursor-pointer truncate"
+              >
+                &lt;Add New Material&gt;
+              </div>
+            )}
             {filteredItems.map((item, idx) => {
               const isHighlighted = idx === highlightedIndex;
               return (
@@ -295,10 +350,10 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
                     commitCandidate(item);
                   }}
                   onMouseEnter={() => setHighlightedIndex(idx)}
-                  className={`px-2 py-0.5 text-[11px] cursor-pointer truncate ${
+                  className={`px-1.5 py-[2px] text-[11px] cursor-pointer truncate ${
                     isHighlighted
                       ? 'bg-[#0078d7] text-white'
-                      : 'text-[#0c2d83] hover:bg-[#e5f3ff]'
+                      : 'text-[#111] hover:bg-[#0078d7] hover:text-white'
                   }`}
                 >
                   {item.name}
@@ -897,9 +952,11 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
                     )
                   }
                   onOpenSelector={() => setSelectorTarget({ type: 'sheet' })}
+                  onAddNewMaterial={() => onOpenMaterialsManager('sheets')}
                   inputRef={materialInputRef}
                   allowEmpty={false}
                   isInvalid={isMaterialInvalid}
+                  openOnEmptyFocus={true}
                   title="Select Sheet Material"
                 />
               </div>
