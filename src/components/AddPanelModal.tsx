@@ -1305,18 +1305,18 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
           <div className="col-span-4 flex flex-col justify-between">
             <div>
               {/* Gray Panel Visual Preview Box (Matches Screenshot 1) */}
-              <div className="bg-[#d4d4d4] px-2 pt-2 pb-1.5 flex flex-col items-center">
+              <div className="bg-[#cccccc] border border-white rounded-[2px] px-2 pt-2 pb-1.5 flex flex-col items-center">
                 {(() => {
                   const hasL1 = Boolean(showEdging && eL1);
                   const hasL2 = Boolean(showEdging && eL2);
                   const hasW1 = Boolean(showEdging && eW1);
                   const hasW2 = Boolean(showEdging && eW2);
 
-                  // Core brown panel coordinates: x=70..146 (w=76), y=36..154 (h=118)
+                  // Core brown panel coordinates: x=70..146 (w=76), y=34..146 (h=112)
                   const pX = 70;
-                  const pY = 36;
+                  const pY = 34;
                   const pW = 76;
-                  const pH = 118;
+                  const pH = 112;
                   const stripThick = 7;
 
                   // Bracket bounds expand to include any attached edging strips!
@@ -1326,7 +1326,7 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
                   const bracketBottomY = hasW2 ? pY + pH + stripThick : pY + pH;
 
                   return (
-                      <svg viewBox="0 0 210 170" className="w-[clamp(200px,18vw,280px)] h-auto aspect-[210/170]">
+                      <svg viewBox="0 0 210 184" className="w-[clamp(200px,18vw,280px)] h-auto aspect-[210/184]">
                       <defs>
                         <linearGradient
                           id="grainArrowGrad"
@@ -1421,11 +1421,11 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
                         width={pW}
                         height={pH}
                         fill="#b84a00"
-                        stroke="#4a1d00"
-                        strokeWidth="0.9"
+                        stroke="#000000"
+                        strokeWidth="1"
                       />
 
-                      {/* Left Edging Strip (Length 1) — Yellow/Cream Strip + Vertical Label */}
+                      {/* Left Edging Strip (Length 1) — Yellow Strip + Top-to-Bottom Vertical Label */}
                       {hasL1 && eL1 && (
                         <>
                           <rect
@@ -1433,25 +1433,25 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
                             y={pY}
                             width={stripThick}
                             height={pH}
-                            fill="#f6f195"
-                            stroke="#444"
-                            strokeWidth="0.8"
+                            fill="#ffff80"
+                            stroke="#000000"
+                            strokeWidth="0.9"
                           />
                           <text
-                            x={pX - stripThick - 4}
+                            x={pX - stripThick - 7}
                             y={pY + pH / 2}
                             textAnchor="middle"
                             fill="#111"
                             fontSize="8.5"
                             fontFamily="sans-serif"
-                            transform={`rotate(-90, ${pX - stripThick - 4}, ${pY + pH / 2})`}
+                            transform={`rotate(90, ${pX - stripThick - 7}, ${pY + pH / 2})`}
                           >
                             {eL1.name} {formatDimension(eL1.thickness, unit, true)}
                           </text>
                         </>
                       )}
 
-                      {/* Right Edging Strip (Length 2) — Yellow/Cream Strip + Vertical Label */}
+                      {/* Right Edging Strip (Length 2) — Yellow Strip + Top-to-Bottom Vertical Label */}
                       {hasL2 && eL2 && (
                         <>
                           <rect
@@ -1459,18 +1459,18 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
                             y={pY}
                             width={stripThick}
                             height={pH}
-                            fill="#f6f195"
-                            stroke="#444"
-                            strokeWidth="0.8"
+                            fill="#ffff80"
+                            stroke="#000000"
+                            strokeWidth="0.9"
                           />
                           <text
-                            x={pX + pW + stripThick + 4}
+                            x={pX + pW + stripThick + 7}
                             y={pY + pH / 2}
                             textAnchor="middle"
                             fill="#111"
                             fontSize="8.5"
                             fontFamily="sans-serif"
-                            transform={`rotate(90, ${pX + pW + stripThick + 4}, ${
+                            transform={`rotate(90, ${pX + pW + stripThick + 7}, ${
                               pY + pH / 2
                             })`}
                           >
@@ -1486,9 +1486,9 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
                           y={pY - stripThick}
                           width={pW}
                           height={stripThick}
-                          fill="#f6f195"
-                          stroke="#444"
-                          strokeWidth="0.8"
+                          fill="#ffff80"
+                          stroke="#000000"
+                          strokeWidth="0.9"
                         />
                       )}
 
@@ -1499,9 +1499,9 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
                           y={pY + pH}
                           width={pW}
                           height={stripThick}
-                          fill="#f6f195"
-                          stroke="#444"
-                          strokeWidth="0.8"
+                          fill="#ffff80"
+                          stroke="#000000"
+                          strokeWidth="0.9"
                         />
                       )}
 
@@ -1563,7 +1563,7 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
                         {formatDimension(innerWidth, unit, true)}
                       </text>
 
-                      {/* Authentic MaxCut Grain Direction Emblem (bottom-right) */}
+                      {/* Authentic MaxCut Grain Direction Emblem (bottom-right below panel) */}
                       {selectedMaterial && (
                         <image
                           href={
@@ -1575,10 +1575,10 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
                                 ? '/icons/maxcut/grain_follows_panel_width_50x50.png'
                                 : '/icons/maxcut/grainupdown.png'
                           }
-                          x={162}
-                          y={116}
-                          width={34}
-                          height={34}
+                          x={160}
+                          y={144}
+                          width={38}
+                          height={38}
                         />
                       )}
                     </svg>
