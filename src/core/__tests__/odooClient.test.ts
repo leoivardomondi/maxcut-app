@@ -181,13 +181,19 @@ describe('Odoo quotation templates', () => {
       body: '<p>Board &lt;Sample&gt;: 4 sheets</p>' });
   });
 
-  it.each([{ ...sale, locked: true }, sale, { ...sale, state: 'cancel', locked: false }])(
-    'refuses a locked, unverified, or cancelled record', async (order) => {
-      request.mockReset().mockResolvedValueOnce(response([order]));
-      await expect(postOdooJobSummary(cfg, linked, ['4 sheets'])).rejects.toThrow('must be unlocked and active');
-      expect(request).toHaveBeenCalledTimes(1);
+  it.each([{ ...sale, locked: true }, sale])(
+    'allows posting a summary to locked or confirmed active orders', async (order) => {
+      request.mockReset().mockResolvedValueOnce(response([order])).mockResolvedValueOnce(response(101));
+      await expect(postOdooJobSummary(cfg, linked, ['4 sheets'])).resolves.toMatchObject({ id: 29 });
+      expect(request).toHaveBeenCalledTimes(2);
     }
   );
+
+  it('refuses a cancelled record', async () => {
+    request.mockReset().mockResolvedValueOnce(response([{ ...sale, state: 'cancel', locked: false }]));
+    await expect(postOdooJobSummary(cfg, linked, ['4 sheets'])).rejects.toThrow('is cancelled or inactive in Odoo');
+    expect(request).toHaveBeenCalledTimes(1);
+  });
 
   it('attaches a Job Summary PDF via ir.attachment when posting both text and PDF', async () => {
     const pdfBase64 = buildJobSummaryPdfBase64({
