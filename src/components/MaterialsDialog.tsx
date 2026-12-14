@@ -1172,7 +1172,7 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
       onClick={() => setImportExportMenuOpen(false)}
     >
       <div
-        className="w-[clamp(740px,62vw,1120px)] max-w-[95vw] h-[clamp(500px,76vh,820px)] max-h-[90vh] bg-[#f0f0f0] border border-[#707070] shadow-[0_12px_36px_rgba(0,0,0,0.45)] flex flex-col select-none text-[12px] text-[#111] rounded-[3px] overflow-hidden"
+        className="w-[clamp(760px,74vw,1120px)] max-w-[95vw] h-[clamp(540px,84vh,820px)] max-h-[90vh] bg-[#f0f0f0] border border-[#707070] shadow-[0_12px_36px_rgba(0,0,0,0.45)] flex flex-col select-none text-[12px] text-[#111] rounded-[3px] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Title Bar */}

@@ -302,13 +302,13 @@ export const MaterialSelectorModal: React.FC<MaterialSelectorModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-transparent pointer-events-auto select-none">
-      {/* Material Selector Window Frame */}
-      <div className="w-[clamp(680px,54vw,960px)] max-w-[95vw] max-h-[90vh] flex flex-col rounded-[6px] border border-[#707070] bg-white text-[#111] shadow-[0_10px_32px_rgba(0,0,0,0.42)] overflow-hidden font-sans text-[11px]">
+      {/* Material Selector Window Frame — matched to Original MaxCut 14" proportions (74vw x 84vh) */}
+      <div className="w-[clamp(760px,74vw,1080px)] h-[clamp(540px,84vh,760px)] max-w-[94vw] max-h-[90vh] flex flex-col rounded-[6px] border border-[#707070] bg-white text-[#111] shadow-[0_10px_32px_rgba(0,0,0,0.42)] overflow-hidden font-sans text-[12px]">
         {/* Window Title Bar */}
-        <div className="flex items-center justify-between bg-white px-2.5 py-1.5">
+        <div className="flex items-center justify-between bg-white px-2.5 py-1.5 shrink-0">
           <div className="flex items-center gap-1.5">
             <MaxCutLogoIcon />
-            <span className="text-[11px] text-[#222]">Material Selector</span>
+            <span className="text-[12px] text-[#222]">Material Selector</span>
           </div>
           <button
             type="button"
@@ -320,40 +320,40 @@ export const MaterialSelectorModal: React.FC<MaterialSelectorModalProps> = ({
         </div>
 
         {/* Inner Content Padding */}
-        <div className="px-2.5 pb-2.5">
-          {/* Metallic Grey Header Banner */}
-          <div className="bg-gradient-to-b from-[#d8d8d8] via-[#c4c4c4] to-[#b0b0b0] px-3 py-2 border-b border-[#999]">
-            <h2 className="text-[20px] font-normal text-[#111] tracking-tight drop-shadow-[0_1px_1px_rgba(255,255,255,0.85)]">
+        <div className="px-2.5 pb-2.5 flex-1 min-h-0 flex flex-col">
+          {/* Soft Grey Header Banner */}
+          <div className="bg-gradient-to-b from-[#e6e6e6] to-[#d6d6d6] px-3.5 py-2.5 border-b border-[#bebebe] shrink-0">
+            <h2 className="text-[21px] font-normal text-[#111] tracking-tight">
               {bannerTitle}
             </h2>
           </div>
 
           {/* Main Gray Content Area (#e3e3e3) */}
-          <div className="bg-[#e3e3e3] p-3 flex gap-5">
-            {/* Left Scrollable Table Box */}
-            <div className="w-[436px] h-[360px] shrink-0 border border-[#a0a0a0] bg-white flex flex-col overflow-hidden">
-              <div className="flex-1 overflow-y-scroll overflow-x-scroll">
+          <div className="bg-[#e3e3e3] p-3 flex gap-6 flex-1 min-h-0">
+            {/* Left Scrollable Table Box (~60% width, full dynamic height) */}
+            <div className="w-[60%] min-w-[440px] flex-1 border border-[#9a9a9a] bg-white flex flex-col overflow-hidden">
+              <div className="flex-1 overflow-y-scroll overflow-x-auto">
                 {isSheet ? (
-                  <table className="w-max min-w-full border-collapse text-[11px]">
+                  <table className="w-full border-collapse text-[12px]">
                     <thead className="sticky top-0 z-10 bg-[#f5f5f5]">
                       <tr className="border-b border-[#d0d0d0] text-[#111]">
-                        <th className="w-[22px] border-r border-[#d5d5d5] py-1" />
-                        <th className="w-[140px] border-r border-[#d5d5d5] px-2 py-1 font-normal text-center">
+                        <th className="w-[24px] border-r border-[#d5d5d5] py-1.5" />
+                        <th className="border-r border-[#d5d5d5] px-2.5 py-1.5 font-normal text-center">
                           Name
                         </th>
-                        <th className="w-[62px] border-r border-[#d5d5d5] px-1.5 py-1 font-normal text-center">
+                        <th className="w-[74px] border-r border-[#d5d5d5] px-2 py-1.5 font-normal text-center">
                           Length
                         </th>
-                        <th className="w-[58px] border-r border-[#d5d5d5] px-1.5 py-1 font-normal text-center">
+                        <th className="w-[70px] border-r border-[#d5d5d5] px-2 py-1.5 font-normal text-center">
                           Width
                         </th>
-                        <th className="w-[58px] border-r border-[#d5d5d5] px-1.5 py-1 font-normal text-center">
+                        <th className="w-[68px] border-r border-[#d5d5d5] px-2 py-1.5 font-normal text-center">
                           Thickness
                         </th>
-                        <th className="w-[95px] border-r border-[#d5d5d5] px-1.5 py-1 font-normal text-center">
+                        <th className="w-[105px] border-r border-[#d5d5d5] px-2 py-1.5 font-normal text-center">
                           Price
                         </th>
-                        <th className="w-[45px] px-1.5 py-1 font-normal text-center">
+                        <th className="w-[52px] px-2 py-1.5 font-normal text-center">
                           Grain
                         </th>
                       </tr>
@@ -366,29 +366,29 @@ export const MaterialSelectorModal: React.FC<MaterialSelectorModalProps> = ({
                             key={mat.id}
                             onClick={() => setSelectedId(mat.id)}
                             onDoubleClick={() => handleConfirm(mat.id)}
-                            className={`cursor-pointer text-[#0c2d83] ${
+                            className={`cursor-pointer text-[#111] ${
                               isRowSelected
-                                ? 'bg-gradient-to-b from-[#d2ebff] to-[#abd5f9] outline outline-1 outline-[#7da2ce]'
-                                : 'hover:bg-[#eef6fd]'
+                                ? 'bg-[#d6effc]'
+                                : 'hover:bg-[#eef7fd]'
                             }`}
                           >
-                            <td className="w-[22px] py-[2px]" />
-                            <td className="px-1.5 py-[2px] whitespace-nowrap truncate max-w-[140px]">
+                            <td className="w-[24px] py-[3px]" />
+                            <td className="px-2 py-[3px] whitespace-nowrap truncate max-w-[210px]">
                               {mat.name}
                             </td>
-                            <td className="px-1.5 py-[2px] whitespace-nowrap">
+                            <td className="px-2 py-[3px] whitespace-nowrap">
                               {formatDimension(mat.length, unit, true)}
                             </td>
-                            <td className="px-1.5 py-[2px] whitespace-nowrap">
+                            <td className="px-2 py-[3px] whitespace-nowrap">
                               {formatDimension(mat.width, unit, true)}
                             </td>
-                            <td className="px-1.5 py-[2px] whitespace-nowrap">
+                            <td className="px-2 py-[3px] whitespace-nowrap">
                               {formatDimension(mat.thickness, unit, true)}
                             </td>
-                            <td className="px-1.5 py-[2px] whitespace-nowrap">
+                            <td className="px-2 py-[3px] whitespace-nowrap">
                               {getSheetPriceLabel(mat.name, mat.costPerSheet)}
                             </td>
-                            <td className="px-1.5 py-[2px] whitespace-nowrap">
+                            <td className="px-2 py-[3px] whitespace-nowrap">
                               {mat.hasGrain ? 'True' : 'False'}
                             </td>
                           </tr>
@@ -397,20 +397,20 @@ export const MaterialSelectorModal: React.FC<MaterialSelectorModalProps> = ({
                     </tbody>
                   </table>
                 ) : (
-                  <table className="w-max min-w-full border-collapse text-[11px]">
+                  <table className="w-full border-collapse text-[12px]">
                     <thead className="sticky top-0 z-10 bg-[#f5f5f5]">
                       <tr className="border-b border-[#d0d0d0] text-[#111]">
-                        <th className="w-[22px] border-r border-[#d5d5d5] py-1" />
-                        <th className="w-[155px] border-r border-[#d5d5d5] px-2 py-1 font-normal text-center">
+                        <th className="w-[24px] border-r border-[#d5d5d5] py-1.5" />
+                        <th className="border-r border-[#d5d5d5] px-2.5 py-1.5 font-normal text-center">
                           Name
                         </th>
-                        <th className="w-[82px] border-r border-[#d5d5d5] px-1.5 py-1 font-normal text-center">
+                        <th className="w-[92px] border-r border-[#d5d5d5] px-2 py-1.5 font-normal text-center">
                           Roll Length
                         </th>
-                        <th className="w-[64px] border-r border-[#d5d5d5] px-1.5 py-1 font-normal text-center">
+                        <th className="w-[72px] border-r border-[#d5d5d5] px-2 py-1.5 font-normal text-center">
                           Thickness
                         </th>
-                        <th className="w-[98px] px-1.5 py-1 font-normal text-center">
+                        <th className="w-[112px] px-2 py-1.5 font-normal text-center">
                           Price
                         </th>
                       </tr>
@@ -423,23 +423,23 @@ export const MaterialSelectorModal: React.FC<MaterialSelectorModalProps> = ({
                             key={ed.id}
                             onClick={() => setSelectedId(ed.id)}
                             onDoubleClick={() => handleConfirm(ed.id)}
-                            className={`cursor-pointer text-[#0c2d83] ${
+                            className={`cursor-pointer text-[#111] ${
                               isRowSelected
-                                ? 'bg-gradient-to-b from-[#d2ebff] to-[#abd5f9] outline outline-1 outline-[#7da2ce]'
-                                : 'hover:bg-[#eef6fd]'
+                                ? 'bg-[#d6effc]'
+                                : 'hover:bg-[#eef7fd]'
                             }`}
                           >
-                            <td className="w-[22px] py-[2px]" />
-                            <td className="px-1.5 py-[2px] whitespace-nowrap truncate max-w-[155px]">
+                            <td className="w-[24px] py-[3px]" />
+                            <td className="px-2 py-[3px] whitespace-nowrap truncate max-w-[220px]">
                               {ed.name}
                             </td>
-                            <td className="px-1.5 py-[2px] whitespace-nowrap">
+                            <td className="px-2 py-[3px] whitespace-nowrap">
                               {getEdgingRollLengthLabel(ed.name)}
                             </td>
-                            <td className="px-1.5 py-[2px] whitespace-nowrap">
+                            <td className="px-2 py-[3px] whitespace-nowrap">
                               {formatDimension(ed.thickness, unit, true)}
                             </td>
-                            <td className="px-1.5 py-[2px] whitespace-nowrap">
+                            <td className="px-2 py-[3px] whitespace-nowrap">
                               {getEdgingPriceLabel(ed.name, ed.costPerFoot)}
                             </td>
                           </tr>
@@ -452,13 +452,13 @@ export const MaterialSelectorModal: React.FC<MaterialSelectorModalProps> = ({
             </div>
 
             {/* Right Selected Material Details Summary */}
-            <div className="flex-1 flex flex-col justify-end pb-14 pl-2">
+            <div className="w-[38%] shrink-0 flex flex-col justify-end pb-20 pl-3">
               {isSheet && activeSheetMat && (
                 <div>
-                  <div className="text-[19px] font-normal text-[#111] mb-2 leading-tight">
+                  <div className="text-[21px] font-normal text-[#111] mb-2.5 leading-tight">
                     {activeSheetMat.name}
                   </div>
-                  <div className="pl-3.5 space-y-1.5 text-[12px] text-[#333]">
+                  <div className="pl-3.5 space-y-1.5 text-[12.5px] text-[#333]">
                     <div>
                       {formatDimension(activeSheetMat.length, unit, true)} x{' '}
                       {formatDimension(activeSheetMat.width, unit, true)} x{' '}
@@ -471,11 +471,11 @@ export const MaterialSelectorModal: React.FC<MaterialSelectorModalProps> = ({
                       )}
                     </div>
                     <div>Grain: {activeSheetMat.hasGrain ? 'Yes' : 'No'}</div>
-                    <div className="pt-1">
+                    <div className="pt-2">
                       <button
                         type="button"
                         onClick={openEditMaterialPopup}
-                        className="text-[#5b9bd5] hover:text-[#0000ee] underline cursor-pointer"
+                        className="text-[#4a8cc7] hover:text-[#0000ee] underline cursor-pointer"
                       >
                         Edit Material
                       </button>
@@ -486,10 +486,10 @@ export const MaterialSelectorModal: React.FC<MaterialSelectorModalProps> = ({
 
               {!isSheet && activeEdgingMat && (
                 <div>
-                  <div className="text-[19px] font-normal text-[#111] mb-2 leading-tight">
+                  <div className="text-[21px] font-normal text-[#111] mb-2.5 leading-tight">
                     {activeEdgingMat.name}
                   </div>
-                  <div className="pl-3.5 space-y-1.5 text-[12px] text-[#333]">
+                  <div className="pl-3.5 space-y-1.5 text-[12.5px] text-[#333]">
                     <div>
                       {getEdgingRollLengthLabel(activeEdgingMat.name).replace(
                         ' mm',
@@ -503,11 +503,11 @@ export const MaterialSelectorModal: React.FC<MaterialSelectorModalProps> = ({
                         activeEdgingMat.costPerFoot
                       )}
                     </div>
-                    <div className="pt-3">
+                    <div className="pt-4">
                       <button
                         type="button"
                         onClick={openEditMaterialPopup}
-                        className="text-[#5b9bd5] hover:text-[#0000ee] underline cursor-pointer"
+                        className="text-[#4a8cc7] hover:text-[#0000ee] underline cursor-pointer"
                       >
                         Edit Material
                       </button>
@@ -519,22 +519,22 @@ export const MaterialSelectorModal: React.FC<MaterialSelectorModalProps> = ({
           </div>
 
           {/* Bottom Footer Bar: Filter Input + Add/Remove Materials + Ok / Cancel */}
-          <div className="pt-2.5 flex items-center justify-between bg-white">
+          <div className="pt-2.5 flex items-center justify-between gap-4 bg-white shrink-0">
             <input
               type="text"
               value={filterText}
               onChange={(e) => setFilterText(e.target.value)}
               placeholder="Filter Materials list"
-              className="w-[436px] h-[23px] border border-[#333] bg-white px-2 text-[11px] italic text-[#222] placeholder:text-[#222] focus:not-italic focus:outline-none"
+              className="flex-1 max-w-[58%] h-[25px] border border-[#333] bg-white px-2 text-[12px] italic text-[#222] placeholder:text-[#222] focus:not-italic focus:outline-none"
             />
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   onOpenMaterialsManager(isSheet ? 'sheets' : 'edging');
                 }}
-                className="text-[11px] text-[#0000ee] underline cursor-pointer mr-2"
+                className="text-[12px] text-[#0000ee] underline cursor-pointer mr-3"
               >
                 Add / Remove Materials
               </button>
@@ -542,7 +542,7 @@ export const MaterialSelectorModal: React.FC<MaterialSelectorModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleConfirm()}
-                className="w-[64px] h-[24px] border border-[#8e8f8f] bg-gradient-to-b from-[#f2f2f2] to-[#d8d8d8] hover:from-[#e8f1fb] hover:to-[#cde4fc] hover:border-[#0078d7] text-[11px] text-[#111] rounded-[2px] cursor-pointer"
+                className="w-[76px] h-[25px] border border-[#8e8f8f] bg-gradient-to-b from-[#f2f2f2] to-[#d8d8d8] hover:from-[#e8f1fb] hover:to-[#cde4fc] hover:border-[#0078d7] text-[12px] text-[#111] rounded-[2px] cursor-pointer"
               >
                 Ok
               </button>
@@ -550,7 +550,7 @@ export const MaterialSelectorModal: React.FC<MaterialSelectorModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-[64px] h-[24px] border border-[#8e8f8f] bg-gradient-to-b from-[#f2f2f2] to-[#d8d8d8] hover:from-[#e6e6e6] hover:to-[#cccccc] text-[11px] text-[#111] rounded-[2px] cursor-pointer"
+                className="w-[76px] h-[25px] border border-[#8e8f8f] bg-gradient-to-b from-[#f2f2f2] to-[#d8d8d8] hover:from-[#e6e6e6] hover:to-[#cccccc] text-[12px] text-[#111] rounded-[2px] cursor-pointer"
               >
                 Cancel
               </button>
