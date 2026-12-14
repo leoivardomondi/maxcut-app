@@ -92,9 +92,102 @@ namespace MaxCutStudio
         }
     }
 
+    public class SplashForm : Form
+    {
+        private readonly Image logoImage;
+        private readonly float scale;
+
+        public SplashForm(string distDir)
+        {
+            using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
+            {
+                scale = Math.Max(1.0f, g.DpiX / 96.0f);
+            }
+
+            this.FormBorderStyle = FormBorderStyle.None;
+            this.StartPosition = FormStartPosition.CenterScreen;
+            this.TopMost = true;
+            this.ShowInTaskbar = false;
+            this.DoubleBuffered = true;
+            this.BackColor = Color.FromArgb(68, 68, 68);
+            this.Size = new Size((int)Math.Round(208 * scale), (int)Math.Round(200 * scale));
+
+            try
+            {
+                string pngPath = distDir != null ? Path.Combine(distDir, "favicon.png") : null;
+                if (!string.IsNullOrEmpty(pngPath) && File.Exists(pngPath))
+                {
+                    using (var fs = new FileStream(pngPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    using (var raw = Image.FromStream(fs))
+                    {
+                        logoImage = new Bitmap(raw);
+                    }
+                }
+                else
+                {
+                    string icoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "maxcut.ico");
+                    if (File.Exists(icoPath))
+                    {
+                        using (var ico = new Icon(icoPath, 128, 128))
+                        {
+                            logoImage = ico.ToBitmap();
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                logoImage = null;
+            }
+        }
+
+        protected override bool ShowWithoutActivation
+        {
+            get { return true; }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            string title = "LOADING MAXCUT...";
+            using (Font font = new Font("Segoe UI", 19.0f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Brush brush = new SolidBrush(Color.White))
+            {
+                SizeF textSize = g.MeasureString(title, font);
+                float tx = (this.ClientSize.Width - textSize.Width) / 2.0f;
+                float ty = 28.0f * scale;
+                g.DrawString(title, font, brush, tx, ty);
+            }
+
+            if (logoImage != null)
+            {
+                int imgSize = (int)Math.Round(102 * scale);
+                int ix = (this.ClientSize.Width - imgSize) / 2;
+                int iy = (int)Math.Round(70 * scale);
+                g.DrawImage(logoImage, new Rectangle(ix, iy, imgSize, imgSize));
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && logoImage != null)
+            {
+                logoImage.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+    }
+
     public class MainForm : Form
     {
         private WebView2 webView;
+        private SplashForm splashForm;
+        private bool splashDismissed = false;
         private readonly string initialFilePath;
         private readonly bool enableDevTools;
         private bool initialFileConsumed = false;
@@ -120,6 +213,7 @@ namespace MaxCutStudio
             this.StartPosition = FormStartPosition.CenterScreen;
             this.WindowState = FormWindowState.Maximized;
             this.BackColor = Color.FromArgb(240, 240, 240);
+            this.Opacity = 0;
 
             string iconPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "maxcut.ico");
             if (File.Exists(iconPath))
@@ -127,12 +221,45 @@ namespace MaxCutStudio
                 try { this.Icon = new Icon(iconPath); } catch { }
             }
 
+            try
+            {
+                splashForm = new SplashForm(ResolveDistDirectory());
+                splashForm.Show();
+                splashForm.Refresh();
+            }
+            catch { }
+
             webView = new WebView2();
             webView.Dock = DockStyle.Fill;
             this.Controls.Add(webView);
 
             this.Load += MainForm_Load;
             this.FormClosing += MainForm_FormClosing;
+        }
+
+        private void DismissSplashAndReveal()
+        {
+            if (splashDismissed) return;
+            splashDismissed = true;
+            try
+            {
+                if (!this.IsDisposed)
+                {
+                    this.Opacity = 1;
+                    this.Activate();
+                }
+            }
+            catch { }
+            try
+            {
+                if (splashForm != null && !splashForm.IsDisposed)
+                {
+                    splashForm.Close();
+                    splashForm.Dispose();
+                    splashForm = null;
+                }
+            }
+            catch { }
         }
 
         private string ResolveDistDirectory()
@@ -200,11 +327,22 @@ namespace MaxCutStudio
 
         private async void MainForm_Load(object sender, EventArgs e)
         {
+            // Safety fallback: never stay hidden if WebView2 takes too long
+            var splashFallback = new System.Windows.Forms.Timer { Interval = 8000 };
+            splashFallback.Tick += (s, args) =>
+            {
+                splashFallback.Stop();
+                splashFallback.Dispose();
+                DismissSplashAndReveal();
+            };
+            splashFallback.Start();
+
             try
             {
                 string distDir = ResolveDistDirectory();
                 if (distDir == null)
                 {
+                    DismissSplashAndReveal();
                     MessageBox.Show(
                         "MaxCut production UI bundle (dist/index.html) was not found.\n\nPlease run build-desktop.ps1 or npm run build first.",
                         "MaxCut Business Edition",
@@ -246,6 +384,19 @@ namespace MaxCutStudio
                     }
                 };
 
+                webView.CoreWebView2.NavigationCompleted += (s, args) =>
+                {
+                    if (splashDismissed) return;
+                    var revealTimer = new System.Windows.Forms.Timer { Interval = 220 };
+                    revealTimer.Tick += (ts, targs) =>
+                    {
+                        revealTimer.Stop();
+                        revealTimer.Dispose();
+                        DismissSplashAndReveal();
+                    };
+                    revealTimer.Start();
+                };
+
                 // Detect if another MaxCut window/process is already active
                 Process currentProc = Process.GetCurrentProcess();
                 Process[] maxcutProcesses = Process.GetProcessesByName(currentProc.ProcessName);
@@ -272,6 +423,7 @@ namespace MaxCutStudio
             }
             catch (Exception ex)
             {
+                DismissSplashAndReveal();
                 try
                 {
                     File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "crash.log"), ex.ToString());
