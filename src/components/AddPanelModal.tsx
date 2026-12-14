@@ -450,6 +450,7 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
     setMaterials,
     edgingMaterials,
     groups,
+    panels,
     setPanels,
     settings,
   } = useProjectStore();
@@ -667,11 +668,65 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
       if (editingPanel.holes) setHoles(editingPanel.holes);
       if (editingPanel.grooving) setGrooving(editingPanel.grooving);
       setValidationError(null);
+    } else if (panels.length > 0) {
+      // Pre-fill from this project's most recent panel entry, with Quantity always at 1
+      const recent = panels[panels.length - 1];
+      const ts = Date.now();
+      setName(recent.name === 'Panel' ? '' : recent.name);
+      setLengthText(formatDimension(recent.length, unit, true));
+      setWidthText(formatDimension(recent.width, unit, true));
+      setQuantity(1);
+      setMaterialId(recent.materialId);
+      setEdging({ ...recent.edging });
+      setLongExpText(formatDimension(recent.longExpansion ?? 0, unit, true));
+      setShortExpText(formatDimension(recent.shortExpansion ?? 0, unit, true));
+      setNotes(recent.notes || '');
+      setNote2(recent.note2 || '');
+      setNote3(recent.note3 || '');
+      setNote4(recent.note4 || '');
+      setGroupTag(recent.groupTag || '');
+      setGroupId(recent.groupId || '');
+      setReportTags(recent.reportTags || '');
+      setMaterialTag(recent.materialTag || '');
+      setEdgingLength1Tag(recent.edgingLength1Tag || '');
+      setEdgingLength2Tag(recent.edgingLength2Tag || '');
+      setEdgingWidth1Tag(recent.edgingWidth1Tag || '');
+      setEdgingWidth2Tag(recent.edgingWidth2Tag || '');
+      setIncludeEdgingOverride(recent.includeEdgingThicknessOverride || 'default');
+      setGrain(recent.grain);
+      setRotationMode(
+        recent.rotationMode ||
+          (recent.grain === 'none'
+            ? 'always_allow'
+            : recent.grain === 'width'
+              ? 'force_rotated'
+              : 'allow_when_no_grain')
+      );
+      setGroovesList(
+        recent.groovesList
+          ? recent.groovesList.map((g, idx) => ({ ...g, id: `grv-${ts}-${idx}` }))
+          : []
+      );
+      setHolesList(
+        recent.holesList
+          ? recent.holesList.map((h, idx) => ({ ...h, id: `hol-${ts}-${idx}` }))
+          : []
+      );
+      setShowHoles(Boolean(recent.holes?.enabled || (recent.holesList?.length ?? 0) > 0));
+      setShowGrooving(Boolean(recent.grooving?.enabled || (recent.groovesList?.length ?? 0) > 0));
+      if (recent.holes) setHoles({ ...recent.holes });
+      if (recent.grooving) setGrooving({ ...recent.grooving });
+      setShowAdvanced(false);
+      setAdvRotationOpen(false);
+      setAdvEdgingOpen(false);
+      setShowTagsModal(false);
+      setValidationError(null);
     } else {
       resetForm();
     }
     const focusTimer = window.setTimeout(() => {
       nameInputRef.current?.focus();
+      nameInputRef.current?.select();
     }, 20);
     return () => window.clearTimeout(focusTimer);
   }, [isOpen, editingPanel, unit]);
