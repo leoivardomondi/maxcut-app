@@ -489,9 +489,15 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
   };
 
   const renderPanelRow = (panel: PanelItem, indentLevel: number) => {
-    const isSel =
+    const isActive =
       (selectedItem?.kind === 'panel' && selectedItem.id === panel.id) ||
-      selectedIds.includes(panel.id);
+      (selectedIds.length <= 1 && selectedPanelId === panel.id);
+    const isSel = isActive || selectedIds.includes(panel.id);
+    const rowHighlightClass = isActive
+      ? 'bg-[#b1d6f0] text-[#283566]'
+      : isSel
+        ? 'bg-[#cde6f7] text-[#283566]'
+        : 'bg-white hover:bg-[#f2f8fe]';
     const mat = materials.find(
       (m) =>
         m.id === panel.materialId ||
@@ -519,17 +525,24 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
         onDoubleClick={() => onOpenEditPanelModal(panel)}
         onContextMenu={(e) => {
           e.preventDefault();
-          selectRow({ kind: 'panel', id: panel.id });
+          if (!(selectedIds.length > 1 && selectedIds.includes(panel.id))) {
+            selectRow({ kind: 'panel', id: panel.id });
+          }
           setContextMenu({ x: e.clientX, y: e.clientY, item: { kind: 'panel', id: panel.id } });
         }}
         className={`flex items-center text-[11.5px] h-[22px] cursor-pointer text-[#3f5089] ${
           effectiveDisabled ? 'line-through opacity-50' : ''
-        } ${isSel ? 'bg-[#e8e8e6] text-[#283566]' : 'bg-white hover:bg-[#f2f8fe]'}`}
+        } ${rowHighlightClass}`}
       >
         <div
-          className="w-[240px] shrink-0 px-2 flex items-center gap-1.5 truncate relative"
+          className="w-[240px] shrink-0 px-2 flex items-center gap-1.5 truncate relative h-full"
           style={{ paddingLeft: `${18 + indentLevel * 16}px` }}
         >
+          {/* Keep the left tree-line + icon gutter crisp white like Original MaxCut */}
+          <span
+            className="pointer-events-none absolute left-0 top-0 bottom-0 bg-white"
+            style={{ width: `${36 + indentLevel * 16}px` }}
+          />
           <span
             className="pointer-events-none absolute top-0 bottom-0 border-l border-[#cccccc]"
             style={{ left: `${9 + indentLevel * 16}px` }}
@@ -538,7 +551,7 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
             className="pointer-events-none absolute top-1/2 w-[7px] border-t border-[#cccccc]"
             style={{ left: `${9 + indentLevel * 16}px` }}
           />
-          <img src="/icons/maxcut/panel.png" alt="" className="w-[15px] h-[15px] object-contain shrink-0" />
+          <img src="/icons/maxcut/panel.png" alt="" className="relative z-[1] w-[15px] h-[15px] object-contain shrink-0" />
           <span className="truncate">{panel.name}</span>
           {(grooveCount > 0 || holeCount > 0) && (
             <span
@@ -601,7 +614,7 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
           }}
           className={`flex items-center text-[11.5px] py-[2px] cursor-pointer border-b border-[#e5e5e5] font-semibold ${
             !grp.enabled ? 'line-through opacity-50' : ''
-          } ${isSel ? 'bg-[#cce8ff] text-[#000]' : 'bg-[#f7f7f7] hover:bg-[#eaf4ff] text-[#101040]'}`}
+          } ${isSel ? 'bg-[#b1d6f0] text-[#283566]' : 'bg-[#f7f7f7] hover:bg-[#eaf4ff] text-[#101040]'}`}
         >
           <div
             className="w-[365px] shrink-0 px-2 flex items-center gap-1.5 truncate"
@@ -657,7 +670,7 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
         }}
         className={`flex items-center text-[11.5px] py-[2px] cursor-pointer border-b border-[#f0f0f0] text-[#101040] ${
           item.enabled === false ? 'line-through opacity-50' : ''
-        } ${isSel ? 'bg-[#cce8ff] text-[#000]' : 'bg-white hover:bg-[#e8f2fc]'}`}
+        } ${isSel ? 'bg-[#b1d6f0] text-[#283566]' : 'bg-white hover:bg-[#e8f2fc]'}`}
       >
         <div
           className="w-[210px] shrink-0 px-2 flex items-center gap-1.5 truncate"
@@ -689,7 +702,7 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
         }}
         className={`flex items-center text-[11.5px] py-[2px] cursor-pointer border-b border-[#f0f0f0] text-[#101040] ${
           hw.enabled === false ? 'line-through opacity-50' : ''
-        } ${isSel ? 'bg-[#cce8ff] text-[#000]' : 'bg-white hover:bg-[#e8f2fc]'}`}
+        } ${isSel ? 'bg-[#b1d6f0] text-[#283566]' : 'bg-white hover:bg-[#e8f2fc]'}`}
       >
         <div
           className="w-[210px] shrink-0 px-2 flex items-center gap-1.5 truncate"
@@ -721,7 +734,7 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
         }}
         className={`flex items-center text-[11.5px] py-[2px] cursor-pointer border-b border-[#f0f0f0] text-[#101040] ${
           lab.enabled === false ? 'line-through opacity-50' : ''
-        } ${isSel ? 'bg-[#cce8ff] text-[#000]' : 'bg-white hover:bg-[#e8f2fc]'}`}
+        } ${isSel ? 'bg-[#b1d6f0] text-[#283566]' : 'bg-white hover:bg-[#e8f2fc]'}`}
       >
         <div
           className="w-[210px] shrink-0 px-2 flex items-center gap-1.5 truncate"
