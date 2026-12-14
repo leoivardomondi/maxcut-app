@@ -28,6 +28,7 @@ import { ImportedProjectData, ImportedMaterialReference, resolveImportMaterials,
 import { runOptimization } from '../core/guillotineOptimizer';
 import { prepareBoardOptimization } from '../core/prepareBoardOptimization';
 import { WORKSHOP_SHEET_MATERIALS } from './workshopMaterials';
+import { loadPanelNameHistory, savePanelNameHistory } from '../core/panelNameHistory';
 import { exportProjectToMc3Xml, parseMc3File } from '../core/maxcutProjectFile';
 import { DEFAULT_ODOO_ADDON_SETTINGS, loadOdooProfile, saveOdooProfile, withoutOdooAddon } from '../core/odooProfile';
 import { ensureOdooCustomer } from '../core/odooClient';
@@ -1287,6 +1288,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     labourCatalog,
     libraryItems,
     recentFiles,
+    panelNameHistory: loadPanelNameHistory(),
     settings: projectSettings,
   });
   userDataPayloadRef.current = {
@@ -1298,6 +1300,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     labourCatalog,
     libraryItems,
     recentFiles,
+    panelNameHistory: loadPanelNameHistory(),
     settings: projectSettings,
   };
 
@@ -1317,6 +1320,9 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
           if (disk.labourCatalog) setLabourCatalog(disk.labourCatalog);
           if (disk.libraryItems) setLibraryItems(disk.libraryItems);
           if (disk.recentFiles) setRecentFiles(disk.recentFiles);
+          if (disk.panelNameHistory && disk.panelNameHistory.length > 0) {
+            savePanelNameHistory(disk.panelNameHistory, false);
+          }
           if (disk.settings) setProjectSettings(withoutOdooAddon(mergeSettings(disk.settings)));
         } else {
           // First run on this version: migrate existing localStorage data to durable disk storage immediately.
@@ -1356,7 +1362,18 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       void savePersistentUserData(userDataPayloadRef.current);
     };
     window.addEventListener('beforeunload', flushUserData);
-    return () => window.removeEventListener('beforeunload', flushUserData);
+    const onNameHistoryUpdated = () => {
+      userDataPayloadRef.current = {
+        ...userDataPayloadRef.current,
+        panelNameHistory: loadPanelNameHistory(),
+      };
+      flushUserData();
+    };
+    window.addEventListener('maxcut-panel-name-history-updated', onNameHistoryUpdated);
+    return () => {
+      window.removeEventListener('beforeunload', flushUserData);
+      window.removeEventListener('maxcut-panel-name-history-updated', onNameHistoryUpdated);
+    };
   }, []);
 
   useEffect(() => {

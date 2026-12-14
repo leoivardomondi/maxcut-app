@@ -28,6 +28,7 @@ export interface PersistentUserData {
   labourCatalog?: LabourCatalogItem[];
   libraryItems?: LibraryItemRecord[];
   recentFiles?: PersistentRecentFileEntry[];
+  panelNameHistory?: string[];
   settings?: OptimizationSettings;
 }
 
@@ -71,6 +72,9 @@ export async function loadPersistentUserData(): Promise<PersistentUserData | nul
       labourCatalog: Array.isArray(parsed.labourCatalog) ? parsed.labourCatalog : undefined,
       libraryItems: Array.isArray(parsed.libraryItems) ? parsed.libraryItems : undefined,
       recentFiles: Array.isArray(parsed.recentFiles) ? parsed.recentFiles : undefined,
+      panelNameHistory: Array.isArray(parsed.panelNameHistory)
+        ? parsed.panelNameHistory.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+        : undefined,
       settings: parsed.settings && typeof parsed.settings === 'object' ? sanitizeGlobalSettings(parsed.settings) : undefined,
     };
   } catch {
