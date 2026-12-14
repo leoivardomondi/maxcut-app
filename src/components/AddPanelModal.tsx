@@ -137,13 +137,21 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
 
     // Inline prefill (SuggestAppend) + live selection when typing forward and a prefix match exists
     const lower = rawVal.toLowerCase();
-    const prefixIdx = sortedItems.findIndex((i) => i.name.toLowerCase().startsWith(lower));
+    const prefixIndices: number[] = [];
+    for (let idx = 0; idx < sortedItems.length; idx++) {
+      if (sortedItems[idx].name.toLowerCase().startsWith(lower)) {
+        prefixIndices.push(idx);
+      }
+    }
+    const prefixIdx = prefixIndices.length > 0 ? prefixIndices[0] : -1;
     const prefixMatch = prefixIdx >= 0 ? sortedItems[prefixIdx] : undefined;
 
     if (prefixMatch && !isDeleting) {
       setHighlightedIndex(prefixIdx);
       setInputText(prefixMatch.name);
       liveSelect(prefixMatch.id);
+      // Close the dropdown automatically once narrowed to a single unique prefix match (like Original MaxCut)
+      setDropdownOpen(prefixIndices.length > 1);
       const startSel = rawVal.length;
       const endSel = prefixMatch.name.length;
       requestAnimationFrame(() => {
@@ -155,6 +163,7 @@ const AutocompleteMaterialInput: React.FC<AutocompleteMaterialInputProps> = ({
       setHighlightedIndex(prefixIdx);
       setInputText(rawVal);
       liveSelect(prefixMatch.id);
+      setDropdownOpen(true);
     } else {
       const containsMatch = sortedItems.find(
         (i) => i.name.toLowerCase().includes(lower) || (i.code || '').toLowerCase().includes(lower)
@@ -1554,9 +1563,11 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
                       {selectedMaterial && (
                         <image
                           href={
-                            grain === 'none'
+                            grain === 'none' ||
+                            rotationMode === 'always_allow' ||
+                            (!selectedMaterial.hasGrain && rotationMode === 'allow_when_no_grain')
                               ? '/icons/maxcut/grainanydirection.png'
-                              : grain === 'width'
+                              : grain === 'width' || rotationMode === 'force_rotated'
                                 ? '/icons/maxcut/grain_follows_panel_width_50x50.png'
                                 : '/icons/maxcut/grainupdown.png'
                           }
