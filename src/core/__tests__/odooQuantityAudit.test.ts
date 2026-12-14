@@ -208,4 +208,43 @@ describe('MaxCut Odoo quantity audit', () => {
     });
     expect(result.rows[1]).toMatchObject({ kind: 'edging', ordered: 40, result: 'pass' });
   });
+
+  it('allows the 1-sheet offcut exception ONLY when allowOffcut is true, required >= 2, ordered == required - 1, and last layout wastage > 50%', async () => {
+    mockOdoo({ sheets: 4, edging: 40 });
+    const passRes = await auditOdooQuantities(
+      cfg,
+      link,
+      [{ kind: 'board', name: 'Backer White 3mm', quantity: 15, lastLayoutWastePercent: 62 }],
+      { allowOffcut: true }
+    );
+    expect(passRes.rows[0]).toMatchObject({ ordered: 14, difference: -1, result: 'pass', offcutException: true });
+
+    mockOdoo({ sheets: 4, edging: 40 });
+    const lowWasteRes = await auditOdooQuantities(
+      cfg,
+      link,
+      [{ kind: 'board', name: 'Backer White 3mm', quantity: 15, lastLayoutWastePercent: 45 }],
+      { allowOffcut: true }
+    );
+    expect(lowWasteRes.rows[0]).toMatchObject({ ordered: 14, difference: -1, result: 'short' });
+    expect(lowWasteRes.rows[0].offcutException).toBeUndefined();
+
+    mockOdoo({ sheets: 3, edging: 40 });
+    const twoShortRes = await auditOdooQuantities(
+      cfg,
+      link,
+      [{ kind: 'board', name: 'Backer White 3mm', quantity: 15, lastLayoutWastePercent: 75 }],
+      { allowOffcut: true }
+    );
+    expect(twoShortRes.rows[0]).toMatchObject({ ordered: 13, difference: -2, result: 'short' });
+
+    mockOdoo({ noPo: true, edging: 40 });
+    const singleSheetRes = await auditOdooQuantities(
+      cfg,
+      link,
+      [{ kind: 'board', name: 'Backer White 3mm', quantity: 1, lastLayoutWastePercent: 80 }],
+      { allowOffcut: true }
+    );
+    expect(singleSheetRes.rows[0]).toMatchObject({ ordered: 0, difference: -1, result: 'short' });
+  });
 });

@@ -19,12 +19,15 @@ export interface QuantityRequirement {
   productId?: number;
   thicknessMm?: number;
   widthMm?: number;
+  /** Wastage % of the last layout for this board material (must be > 50% for the 1-sheet offcut exception). */
+  lastLayoutWastePercent?: number;
 }
 
 export interface QuantityAuditRow extends QuantityRequirement {
   ordered: number | null;
   difference: number | null;
   result: 'pass' | 'short' | 'excess' | 'unverified';
+  offcutException?: boolean;
   source?: string;
   issue?: string;
 }
@@ -45,8 +48,18 @@ async function recordPurchaseOrderNotes(
   const normalizedBody = (body: string) => body.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
   const format = (number: number) => number.toLocaleString('en', { maximumFractionDigits: 6, useGrouping: false });
   const summary = boards.map((row) => {
-    const result = row.result === 'pass' ? 'Match' : row.result === 'short' ? 'Shortage' : 'Excess';
-    const adjustment = row.difference ? ` (${result.toLowerCase()} of ${format(Math.abs(row.difference))} sheets)` : '';
+    const result = row.offcutException
+      ? 'Match (1-sheet offcut exception)'
+      : row.result === 'pass'
+        ? 'Match'
+        : row.result === 'short'
+          ? 'Shortage'
+          : 'Excess';
+    const adjustment = row.offcutException
+      ? ` (1-sheet offcut allowed — last layout ${(row.lastLayoutWastePercent ?? 0).toFixed(1)}% wastage)`
+      : row.difference
+        ? ` (${result.toLowerCase()} of ${format(Math.abs(row.difference))} sheets)`
+        : '';
     return `<li>${escapeHtml(row.name)}: ${format(row.quantity)} sheets required, ${format(row.ordered ?? 0)} sheets ordered${adjustment}.</li>`;
   }).join('');
   const matched = boards.every((row) => row.result === 'pass');
@@ -207,7 +220,8 @@ async function readOrderQuantities(
   requirements: QuantityRequirement[],
   orderIds: number[],
   lineModel: 'purchase.order.line' | 'sale.order.line' = kind === 'board' ? 'purchase.order.line' : 'sale.order.line',
-  sourceLabel?: string
+  sourceLabel?: string,
+  allowOffcut = false
 ): Promise<QuantityAuditRow[]> {
   const totals = requirements.map(() => 0);
   const issues = new Map<number, string>();
@@ -280,8 +294,29 @@ async function readOrderQuantities(
     const ordered = totals[index];
     const delta = ordered - requirement.quantity;
     const difference = Math.abs(delta) < 1e-9 ? 0 : delta;
-    const result = difference < 0 ? 'short' : (kind === 'board' && difference > 0 ? 'excess' : 'pass');
-    return { ...requirement, ordered, difference, result, source: sourceLabel };
+    // 1-Sheet Offcut Exception: allowed ONLY when allowOffcut is active, requiredSheets >= 2,
+    // ordered == requiredSheets - 1, no substrate mismatch, AND last layout wastage > 50%.
+    const qualifiesForOffcut =
+      allowOffcut &&
+      kind === 'board' &&
+      requirement.quantity >= 2 &&
+      Math.abs(difference - -1) < 1e-9 &&
+      (requirement.lastLayoutWastePercent ?? 0) > 50;
+    const result = qualifiesForOffcut
+      ? 'pass'
+      : difference < 0
+        ? 'short'
+        : kind === 'board' && difference > 0
+          ? 'excess'
+          : 'pass';
+    return {
+      ...requirement,
+      ordered,
+      difference,
+      result,
+      ...(qualifiesForOffcut ? { offcutException: true } : {}),
+      source: sourceLabel,
+    };
   });
 }
 
@@ -357,8 +392,12 @@ export async function checkOdooOrderPrintGuard(
 }
 
 export async function auditOdooQuantities(
-  cfg: OdooAddonSettings, link: OdooJobLink, requirements: QuantityRequirement[]
+  cfg: OdooAddonSettings,
+  link: OdooJobLink,
+  requirements: QuantityRequirement[],
+  options?: { allowOffcut?: boolean }
 ): Promise<QuantityAuditResult> {
+  const allowOffcut = Boolean(options?.allowOffcut);
   const [order] = await odooSearchReadAll<{ id: number; name: string; state?: string; company_id: Relation }>(
     cfg, 'sale.order', [['id', '=', link.orderId]], ['id', 'name', 'state', 'company_id']
   );
@@ -393,7 +432,7 @@ export async function auditOdooQuantities(
     checkedPurchaseOrders = true;
     purchaseOrders = await findPurchaseOrders(cfg, order);
     return readOrderQuantities(
-      cfg, 'board', boardRequirements, purchaseOrders.map((po) => po.id), 'purchase.order.line', 'Purchase orders'
+      cfg, 'board', boardRequirements, purchaseOrders.map((po) => po.id), 'purchase.order.line', 'Purchase orders', allowOffcut
     );
   };
   const [boards, edging] = await Promise.allSettled([

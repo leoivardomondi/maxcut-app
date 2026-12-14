@@ -177,6 +177,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
   const [deselectedKeys, setDeselectedKeys] = useState<Record<string, boolean>>({});
   const [quantityAudit, setQuantityAudit] = useState<{ key: string; result?: QuantityAuditResult; error?: string } | null>(null);
   const [checkingQuantities, setCheckingQuantities] = useState(false);
+  const [allowOffcutException, setAllowOffcutException] = useState(true);
 
   const costing = useMemo(
     () =>
@@ -218,9 +219,16 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     const toMillimetres = (inches?: number) => inches ? Number((inches * 25.4).toFixed(4)) : undefined;
     for (const stat of costing.materialUtilization) {
       const material = materials.find((item) => item.id === stat.materialId);
+      const matSheets = optimizationResult.sheets.filter((s) => s.materialId === stat.materialId);
+      const lastSheet = matSheets.length > 0 ? matSheets[matSheets.length - 1] : undefined;
+      const lastLayoutWastePercent =
+        lastSheet && lastSheet.totalSheetAreaSqIn > 0
+          ? Number(Math.max(0, 100 - (lastSheet.usedAreaSqIn / lastSheet.totalSheetAreaSqIn) * 100).toFixed(2))
+          : 0;
       add({
         kind: 'board', name: stat.materialName, quantity: stat.physicalSheets,
         productId: material?.odooProductId, thicknessMm: toMillimetres(material?.thickness),
+        lastLayoutWastePercent,
       });
     }
     for (const stat of Object.values(optimizationResult.edgingTotalsByMaterial)) {
@@ -234,7 +242,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
       });
     }
     return [...requirements.values()];
-  }, [costing.materialUtilization, materials, edgingMaterials, optimizationResult.edgingTotalsByMaterial]);
+  }, [costing.materialUtilization, materials, edgingMaterials, optimizationResult.edgingTotalsByMaterial, optimizationResult.sheets]);
 
   // Track browser online/offline state and auto-flush queued Odoo actions when internet returns
   useEffect(() => {
@@ -535,7 +543,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
 
   if (!isOpen) return null;
 
-  const auditKey = JSON.stringify([cfg.serverUrl, cfg.database, linkedOrder?.orderId, linkedOrder?.orderName, quantityRequirements]);
+  const auditKey = JSON.stringify([cfg.serverUrl, cfg.database, linkedOrder?.orderId, linkedOrder?.orderName, quantityRequirements, allowOffcutException]);
   const audit = !isOptimizationStale && !isOptimizing && quantityAudit?.key === auditKey ? quantityAudit : null;
   const canCheckQuantities = Boolean(linkedOrder && cfg.enabled && cfg.serverUrl && cfg.apiKey &&
     quantityRequirements.length && !isOptimizationStale && !isOptimizing && !optimizationResult.unplacedParts.length);
@@ -553,7 +561,9 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     setCheckingQuantities(true);
     setQuantityAudit(null);
     try {
-      const result = await auditOdooQuantities(cfg, linkedOrder, quantityRequirements);
+      const result = await auditOdooQuantities(cfg, linkedOrder, quantityRequirements, {
+        allowOffcut: allowOffcutException,
+      });
       setQuantityAudit({ key: auditKey, result });
     } catch (error) {
       setQuantityAudit({ key: auditKey, error: error instanceof Error ? error.message : String(error) });
@@ -1379,14 +1389,25 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
                   : 'Checks boards on confirmed POs (when SO is confirmed with Boards) or on the draft SO, and edging on the linked SO.'}
               </p>
             </div>
-            <button
-              type="button"
-              disabled={!canCheckQuantities || busy || checkingQuantities}
-              onClick={handleCheckQuantities}
-              className="mc-odoo-button"
-            >
-              {checkingQuantities ? 'Checking quantities…' : 'Check Quantities'}
-            </button>
+            <div className="flex items-center gap-3">
+              <label className="flex items-center gap-1.5 text-[11px] text-[#333] cursor-pointer select-none" title="Allows -1 sheet on confirmed POs when required >= 2 sheets and the last layout has > 50% wastage">
+                <input
+                  type="checkbox"
+                  checked={allowOffcutException}
+                  onChange={(e) => setAllowOffcutException(e.target.checked)}
+                  className="accent-[#714B67]"
+                />
+                <span>Allow 1-sheet offcut (&gt;50% last-layout waste)</span>
+              </label>
+              <button
+                type="button"
+                disabled={!canCheckQuantities || busy || checkingQuantities}
+                onClick={handleCheckQuantities}
+                className="mc-odoo-button"
+              >
+                {checkingQuantities ? 'Checking quantities…' : 'Check Quantities'}
+              </button>
+            </div>
           </div>
           {audit?.error && <p role="alert" className="p-2 text-[#991b1b]">{audit.error}</p>}
           {audit?.result && (
@@ -1420,7 +1441,9 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
                         <td className="px-2 py-1">{row.ordered === null ? '—' : format(row.ordered)}</td>
                         <td className="px-2 py-1">{row.difference === null ? '—' : `${row.difference > 0 ? '+' : ''}${format(row.difference)}`}</td>
                         <td className={`px-2 py-1 ${row.result === 'pass' ? 'text-[#166534]' : 'text-[#991b1b]'}`}>
-                          {label}{row.issue && ` · ${row.issue}`}
+                          {row.offcutException
+                            ? `Pass (1-sheet offcut · ${(row.lastLayoutWastePercent ?? 0).toFixed(1)}% waste)`
+                            : `${label}${row.issue ? ` · ${row.issue}` : ''}`}
                         </td>
                       </tr>
                     );
