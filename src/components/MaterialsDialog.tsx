@@ -93,7 +93,7 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
   const openedSheetMaterialRef = useRef<string>();
   const duplicatedSheetIdsRef = useRef<Set<string>>(new Set());
   const [odooSyncNotice, setOdooSyncNotice] = useState<{ ok: boolean; text: string } | null>(null);
-  const [sortCol, setSortCol] = useState<'code' | 'name' | 'metric' | null>(null);
+  const [sortCol, setSortCol] = useState<'code' | 'name' | 'metric' | null>('name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [colWidths, setColWidths] = useState<{ code: number; name: number; metric: number }>({
     code: 112,
@@ -235,13 +235,14 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
             (m.materialTag || '').toLowerCase().includes(q)
         )
       : [...materials];
-    if (!sortCol) return list;
+    const activeCol = sortCol || 'name';
+    const activeDir = sortCol ? sortDir : 'asc';
     return [...list].sort((a, b) => {
       let cmp = 0;
-      if (sortCol === 'code') cmp = (a.code || '').localeCompare(b.code || '');
-      else if (sortCol === 'name') cmp = a.name.localeCompare(b.name);
-      else if (sortCol === 'metric') cmp = a.thickness - b.thickness;
-      return sortDir === 'asc' ? cmp : -cmp;
+      if (activeCol === 'code') cmp = (a.code || '').localeCompare(b.code || '', undefined, { sensitivity: 'base' });
+      else if (activeCol === 'name') cmp = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+      else if (activeCol === 'metric') cmp = a.thickness - b.thickness;
+      return activeDir === 'asc' ? cmp : -cmp;
     });
   }, [materials, filterText, sortCol, sortDir]);
 
@@ -255,13 +256,14 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
             (m.supplier || '').toLowerCase().includes(q)
         )
       : [...edgingMaterials];
-    if (!sortCol) return list;
+    const activeCol = sortCol || 'name';
+    const activeDir = sortCol ? sortDir : 'asc';
     return [...list].sort((a, b) => {
       let cmp = 0;
-      if (sortCol === 'code') cmp = (a.code || '').localeCompare(b.code || '');
-      else if (sortCol === 'name') cmp = a.name.localeCompare(b.name);
-      else if (sortCol === 'metric') cmp = a.thickness - b.thickness;
-      return sortDir === 'asc' ? cmp : -cmp;
+      if (activeCol === 'code') cmp = (a.code || '').localeCompare(b.code || '', undefined, { sensitivity: 'base' });
+      else if (activeCol === 'name') cmp = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+      else if (activeCol === 'metric') cmp = a.thickness - b.thickness;
+      return activeDir === 'asc' ? cmp : -cmp;
     });
   }, [edgingMaterials, filterText, sortCol, sortDir]);
 
@@ -275,13 +277,14 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
             (h.supplier || '').toLowerCase().includes(q)
         )
       : [...hardwareCatalog];
-    if (!sortCol) return list;
+    const activeCol = sortCol || 'name';
+    const activeDir = sortCol ? sortDir : 'asc';
     return [...list].sort((a, b) => {
       let cmp = 0;
-      if (sortCol === 'code') cmp = (a.code || '').localeCompare(b.code || '');
-      else if (sortCol === 'name') cmp = a.name.localeCompare(b.name);
-      else if (sortCol === 'metric') cmp = a.pricePerUnit - b.pricePerUnit;
-      return sortDir === 'asc' ? cmp : -cmp;
+      if (activeCol === 'code') cmp = (a.code || '').localeCompare(b.code || '', undefined, { sensitivity: 'base' });
+      else if (activeCol === 'name') cmp = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+      else if (activeCol === 'metric') cmp = a.pricePerUnit - b.pricePerUnit;
+      return activeDir === 'asc' ? cmp : -cmp;
     });
   }, [hardwareCatalog, filterText, sortCol, sortDir]);
 
@@ -292,13 +295,14 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
           (l) => l.name.toLowerCase().includes(q) || (l.code || '').toLowerCase().includes(q)
         )
       : [...labourCatalog];
-    if (!sortCol) return list;
+    const activeCol = sortCol || 'name';
+    const activeDir = sortCol ? sortDir : 'asc';
     return [...list].sort((a, b) => {
       let cmp = 0;
-      if (sortCol === 'code') cmp = (a.code || '').localeCompare(b.code || '');
-      else if (sortCol === 'name') cmp = a.name.localeCompare(b.name);
-      else if (sortCol === 'metric') cmp = a.pricePerUnit - b.pricePerUnit;
-      return sortDir === 'asc' ? cmp : -cmp;
+      if (activeCol === 'code') cmp = (a.code || '').localeCompare(b.code || '', undefined, { sensitivity: 'base' });
+      else if (activeCol === 'name') cmp = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+      else if (activeCol === 'metric') cmp = a.pricePerUnit - b.pricePerUnit;
+      return activeDir === 'asc' ? cmp : -cmp;
     });
   }, [labourCatalog, filterText, sortCol, sortDir]);
 
