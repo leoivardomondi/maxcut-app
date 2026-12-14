@@ -259,6 +259,16 @@ namespace MaxCutStudio
                 }
 
                 webView.Source = new Uri(targetUrl);
+
+                // Pre-warm the hidden PDF print renderer after initial UI load so Print -> Continue is near-instant
+                var _warmTask = System.Threading.Tasks.Task.Delay(1500).ContinueWith(_ =>
+                {
+                    if (!this.IsDisposed)
+                    {
+                        try { this.BeginInvoke((Action)(() => { var __ = ReportOutput.WarmUpAsync(env); })); }
+                        catch { }
+                    }
+                });
             }
             catch (Exception ex)
             {

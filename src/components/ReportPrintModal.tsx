@@ -2158,18 +2158,21 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
 
   const executePrintNow = async (savePdf = false) => {
     if (isDesktopHost()) {
+      const reportName = activeTab === 'batch' ? `Batch ${mode === 'labels' ? 'Labels' : 'Reports'}`
+        : mode === 'labels' ? selectedLabel : selectedReport;
+      const fileName = `${rawJobCode.slice(0, 80)} - ${reportName.slice(0, 70)}`.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
       flushSync(() => {
         setOutputBusy(true);
-        setReportOutput(undefined);
+        setReportOutput({ text: savePdf ? `Saving ${reportName} PDF...` : `Preparing ${reportName} for printing...` });
         onClose();
       });
+      // Let the browser paint the closing modal & status toast before building large SVG/HTML
+      await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
       try {
-        const reportName = activeTab === 'batch' ? `Batch ${mode === 'labels' ? 'Labels' : 'Reports'}`
-          : mode === 'labels' ? selectedLabel : selectedReport;
-        const fileName = `${rawJobCode.slice(0, 80)} - ${reportName.slice(0, 70)}`.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
         const result = await desktopOutputReport(buildCombinedDocumentHtml(), `MaxCut - ${fileName}.pdf`, savePdf);
         if (!result.ok) setReportOutput({ text: result.error || 'The PDF could not be generated.', error: true });
         else if (savePdf) setReportOutput({ text: `Saved ${result.fileName || 'PDF'} to Downloads.` });
+        else setReportOutput(undefined);
       } catch (error) {
         setReportOutput({ text: error instanceof Error ? error.message : 'Report output failed.', error: true });
       } finally {
