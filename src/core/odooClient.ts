@@ -819,7 +819,7 @@ export async function postOdooJobSummary(
   cfg: OdooAddonSettings,
   link: { orderId: number; orderName: string },
   lines: readonly string[],
-  attachment?: OdooPdfAttachment
+  attachments?: OdooPdfAttachment | readonly OdooPdfAttachment[]
 ): Promise<OdooSaleOrderRecord> {
   if (!Number.isInteger(link.orderId) || link.orderId < 1 || !link.orderName.trim()) throw new Error('Link an Odoo order first.');
   if (!lines.some(line => line.trim())) throw new Error('The job summary is empty.');
@@ -829,26 +829,32 @@ export async function postOdooJobSummary(
   if (order.locked !== false || !['draft', 'sent', 'sale'].includes(order.state)) {
     throw new Error(`${order.name} must be unlocked and active in Odoo before sending a summary.`);
   }
-  let attachmentId: number | undefined;
-  if (attachment?.base64?.trim()) {
-    const safeFilename = (attachment.filename || `Job Summary - ${order.name}.pdf`).trim();
+  const attachmentList: OdooPdfAttachment[] = !attachments
+    ? []
+    : Array.isArray(attachments)
+      ? [...attachments]
+      : [attachments as OdooPdfAttachment];
+  const attachmentIds: number[] = [];
+  for (const att of attachmentList) {
+    if (!att?.base64?.trim()) continue;
+    const safeFilename = (att.filename || `Job Summary - ${order.name}.pdf`).trim();
     const createdAttId = await odooCreate(cfg, 'ir.attachment', {
       name: safeFilename,
       type: 'binary',
-      datas: attachment.base64,
+      datas: att.base64,
       res_model: 'sale.order',
       res_id: order.id,
-      mimetype: attachment.mimetype || 'application/pdf',
+      mimetype: att.mimetype || 'application/pdf',
     });
     if (!Number.isInteger(createdAttId) || createdAttId <= 0) {
-      throw new Error('Odoo did not confirm the Job Summary PDF attachment.');
+      throw new Error(`Odoo did not confirm the PDF attachment "${safeFilename}".`);
     }
-    attachmentId = createdAttId;
+    attachmentIds.push(createdAttId);
   }
   const body = lines.map(line => `<p>${line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`).join('');
   const values = {
     subject: 'MaxCut Job Summary', body, body_is_html: true, message_type: 'comment', subtype_xmlid: 'mail.mt_note',
-    ...(attachmentId ? { attachment_ids: [attachmentId] } : {}),
+    ...(attachmentIds.length ? { attachment_ids: attachmentIds } : {}),
     context: { mail_post_autofollow: false, mail_post_autofollow_author_skip: true },
   };
   const result = cfg.apiMode === 'jsonrpc'

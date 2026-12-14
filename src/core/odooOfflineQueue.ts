@@ -18,6 +18,7 @@ export type QueuedOdooAction =
       lines: OdooOrderLinePayload[];
       autoSummaryLines?: string[];
       autoSummaryAttachment?: OdooPdfAttachment;
+      autoSummaryAttachments?: OdooPdfAttachment[];
       lastError?: string;
     }
   | {
@@ -28,6 +29,7 @@ export type QueuedOdooAction =
       link: { orderId: number; orderName: string };
       summaryLines: string[];
       attachment?: OdooPdfAttachment;
+      attachments?: OdooPdfAttachment[];
       lastError?: string;
     }
   | {
@@ -147,10 +149,18 @@ export async function flushOdooOfflineQueue(
         if (item.autoSummaryLines?.length) {
           try {
             const safeOrderName = so.name.replace(/[^\w.-]+/g, '_');
-            const att = item.autoSummaryAttachment
-              ? { ...item.autoSummaryAttachment, filename: `Job Summary - ${safeOrderName}.pdf` }
-              : undefined;
-            await postOdooJobSummary(cfg, { orderId: so.id, orderName: so.name }, item.autoSummaryLines, att);
+            const rawAtts = item.autoSummaryAttachments?.length
+              ? item.autoSummaryAttachments
+              : item.autoSummaryAttachment
+                ? [item.autoSummaryAttachment]
+                : [];
+            const renamedAtts = rawAtts.map((att) => ({
+              ...att,
+              filename: att.filename.startsWith('Job Layout')
+                ? `Job Layout - ${safeOrderName}.pdf`
+                : `Job Summary - ${safeOrderName}.pdf`,
+            }));
+            await postOdooJobSummary(cfg, { orderId: so.id, orderName: so.name }, item.autoSummaryLines, renamedAtts);
           } catch {
             // Keep the created quotation even if chatter summary needs a manual retry.
           }
@@ -158,7 +168,8 @@ export async function flushOdooOfflineQueue(
         createdOrders.push(so);
         completedCount++;
       } else if (item.kind === 'send_job_summary') {
-        await postOdooJobSummary(cfg, item.link, item.summaryLines, item.attachment);
+        const atts = item.attachments?.length ? item.attachments : item.attachment;
+        await postOdooJobSummary(cfg, item.link, item.summaryLines, atts);
         completedCount++;
       } else if (item.kind === 'create_board_product') {
         const res = await ensureOdooBoardProduct(cfg, item.material);

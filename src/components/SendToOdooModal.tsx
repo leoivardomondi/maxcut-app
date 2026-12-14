@@ -40,6 +40,7 @@ import {
 } from '../core/odooProductClassifier';
 import { DEFAULT_ODOO_ADDON_SETTINGS } from '../core/odooProfile';
 import { buildJobSummaryPdfBase64 } from '../core/jobSummaryPdf';
+import { buildJobLayoutPdfBase64 } from '../core/jobLayoutPdf';
 import {
   enqueueOdooOfflineAction,
   flushOdooOfflineQueue,
@@ -847,13 +848,31 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     });
 
     const safeOrderName = (orderName || jobLabel).replace(/[^\w.-]+/g, '_');
+    const summaryAttachment = {
+      filename: `Job Summary - ${safeOrderName}.pdf`,
+      base64: pdfBase64,
+      mimetype: 'application/pdf',
+    };
+    const attachments = [summaryAttachment];
+    // Automatically attach the Job Layout PDF when >= 1 near-full single-panel board ("RECTANGLE") exists
+    if (rectangleCount >= 1 && sheets.length > 0) {
+      const layoutPdfBase64 = buildJobLayoutPdfBase64({
+        jobName: jobLabel,
+        customerName: partnerName || jobDetails.customerName || undefined,
+        orderName,
+        sheets,
+      });
+      attachments.push({
+        filename: `Job Layout - ${safeOrderName}.pdf`,
+        base64: layoutPdfBase64,
+        mimetype: 'application/pdf',
+      });
+    }
     return {
       summaryLines,
-      attachment: {
-        filename: `Job Summary - ${safeOrderName}.pdf`,
-        base64: pdfBase64,
-        mimetype: 'application/pdf',
-      },
+      attachment: summaryAttachment,
+      attachments,
+      rectangleCount,
     };
   };
 
@@ -906,6 +925,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
         lines,
         autoSummaryLines: autoSummary.summaryLines,
         autoSummaryAttachment: autoSummary.attachment,
+        autoSummaryAttachments: autoSummary.attachments,
       });
       setOfflineQueue(next);
       setStatus({
@@ -930,7 +950,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
       });
       setOrders(previous => [so, ...previous]);
       applyOrderLink(so, '');
-      // Automatically send the authentic Reports-format Job Summary (text + PDF) to the new draft
+      // Automatically send the authentic Reports-format Job Summary (text + PDF, plus Job Layout PDF if >= 1 RECTANGLE)
       let summaryNote = '';
       try {
         const autoPayload = buildReportsJobSummaryPayload(so.name, customer.name);
@@ -938,14 +958,15 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
           cfg,
           { orderId: so.id, orderName: so.name },
           autoPayload.summaryLines,
-          autoPayload.attachment
+          autoPayload.attachments
         );
         setJobDetails((prev) =>
           prev.odooLink?.orderId === so.id
             ? { ...prev, odooLink: { ...prev.odooLink, lastSyncedAt: new Date().toISOString() } }
             : prev
         );
-        summaryNote = ` and sent ${autoPayload.attachment.filename}`;
+        const fileNames = autoPayload.attachments.map((a) => a.filename).join(' + ');
+        summaryNote = ` and sent ${fileNames}`;
       } catch (summaryErr) {
         summaryNote = ` (draft linked, but auto Job Summary failed: ${summaryErr instanceof Error ? summaryErr.message : String(summaryErr)})`;
       }
@@ -965,11 +986,11 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
   const handleSendSummary = async () => {
     if (!canSendSummary || !linkedOrder || writeInFlight.current) return;
     const jobLabel = jobDetails.jobCode || jobDetails.jobName || 'MaxCut job';
-    const { summaryLines: summary, attachment } = buildReportsJobSummaryPayload(
+    const { summaryLines: summary, attachment, attachments } = buildReportsJobSummaryPayload(
       linkedOrder.orderName,
       linkedOrder.partnerName || jobDetails.customerName || undefined
     );
-    const pdfFilename = attachment.filename;
+    const pdfNames = attachments.map((a) => a.filename).join(' + ');
     const queueSummary = () => {
       const next = enqueueOdooOfflineAction({
         id: `odoo-summary-${Date.now()}`,
@@ -979,11 +1000,12 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
         link: { orderId: linkedOrder.orderId, orderName: linkedOrder.orderName },
         summaryLines: summary,
         attachment,
+        attachments,
       });
       setOfflineQueue(next);
       setStatus({
         ok: true,
-        text: `No internet connection — saved Job Summary (text + PDF) for ${linkedOrder.orderName}. It will be sent automatically once internet returns.`,
+        text: `No internet connection — saved Job Summary (text + ${pdfNames}) for ${linkedOrder.orderName}. It will be sent automatically once internet returns.`,
       });
     };
 
@@ -996,11 +1018,11 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     setBusy(true);
     setStatus(null);
     try {
-      const order = await postOdooJobSummary(cfg, linkedOrder, summary, attachment);
+      const order = await postOdooJobSummary(cfg, linkedOrder, summary, attachments);
       setJobDetails(previous => previous.odooLink?.orderId === order.id
         ? { ...previous, odooLink: { ...previous.odooLink, orderState: order.state, lastSyncedAt: new Date().toISOString() } }
         : previous);
-      setStatus({ ok: true, text: `Posted the job summary (text + ${pdfFilename}) to ${order.name}.` });
+      setStatus({ ok: true, text: `Posted the job summary (text + ${pdfNames}) to ${order.name}.` });
     } catch (error) {
       if (isLikelyOfflineError(error)) {
         queueSummary();
