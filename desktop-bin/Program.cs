@@ -110,7 +110,7 @@ namespace MaxCutStudio
             this.ShowInTaskbar = false;
             this.DoubleBuffered = true;
             this.BackColor = Color.FromArgb(68, 68, 68);
-            this.Size = new Size((int)Math.Round(208 * scale), (int)Math.Round(200 * scale));
+            this.Size = new Size((int)Math.Round(162 * scale), (int)Math.Round(156 * scale));
 
             try
             {
@@ -152,23 +152,31 @@ namespace MaxCutStudio
             Graphics g = e.Graphics;
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
             g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
             string title = "LOADING MAXCUT...";
-            using (Font font = new Font("Segoe UI", 19.0f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (Brush brush = new SolidBrush(Color.White))
+            using (Font font = new Font("Segoe UI", 13.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel))
             {
-                SizeF textSize = g.MeasureString(title, font);
-                float tx = (this.ClientSize.Width - textSize.Width) / 2.0f;
-                float ty = 28.0f * scale;
-                g.DrawString(title, font, brush, tx, ty);
+                Rectangle textRect = new Rectangle(
+                    0,
+                    (int)Math.Round(20 * scale),
+                    this.ClientSize.Width,
+                    (int)Math.Round(24 * scale)
+                );
+                TextRenderer.DrawText(
+                    g,
+                    title,
+                    font,
+                    textRect,
+                    Color.White,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding
+                );
             }
 
             if (logoImage != null)
             {
-                int imgSize = (int)Math.Round(102 * scale);
+                int imgSize = (int)Math.Round(78 * scale);
                 int ix = (this.ClientSize.Width - imgSize) / 2;
-                int iy = (int)Math.Round(70 * scale);
+                int iy = (int)Math.Round(54 * scale);
                 g.DrawImage(logoImage, new Rectangle(ix, iy, imgSize, imgSize));
             }
         }
