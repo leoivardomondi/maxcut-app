@@ -1395,7 +1395,6 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setJobDetailsRaw((prev) => ({
         ...prev,
         jobName: cleaned,
-        jobCode: prev.jobCode === 'New Job' || !prev.jobCode ? cleaned : prev.jobCode,
       }));
       setSettings((prev) => ({
         ...prev,

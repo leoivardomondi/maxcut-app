@@ -590,7 +590,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
         customerName: partnerName || prev.customerName,
         quoteNumber: so.name,
         invoiceNumber: invoiceNumber === '' && !prev.odooLink ? localInvoice : invoiceNumber ?? localInvoice,
-        ...(rename ? { jobName: autoName, jobCode: autoName } : {}),
+        ...(rename ? { jobName: autoName } : {}),
         odooLink: {
           ...prior,
           orderId: so.id,
