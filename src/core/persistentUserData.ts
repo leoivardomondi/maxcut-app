@@ -31,6 +31,16 @@ export interface PersistentUserData {
   settings?: OptimizationSettings;
 }
 
+function sanitizeGlobalSettings(settings: OptimizationSettings): OptimizationSettings {
+  const clean = withoutOdooAddon(settings);
+  return {
+    ...clean,
+    manualPlacementOverrides: {},
+    lockedSheetIds: [],
+    referenceLayouts: undefined,
+  };
+}
+
 /**
  * Loads durable workshop data (contacts, materials, edging, catalogs, settings)
  * from %LOCALAPPDATA%\MaxCutStudio\UserData\catalog.json when running on desktop.
@@ -61,7 +71,7 @@ export async function loadPersistentUserData(): Promise<PersistentUserData | nul
       labourCatalog: Array.isArray(parsed.labourCatalog) ? parsed.labourCatalog : undefined,
       libraryItems: Array.isArray(parsed.libraryItems) ? parsed.libraryItems : undefined,
       recentFiles: Array.isArray(parsed.recentFiles) ? parsed.recentFiles : undefined,
-      settings: parsed.settings && typeof parsed.settings === 'object' ? withoutOdooAddon(parsed.settings) : undefined,
+      settings: parsed.settings && typeof parsed.settings === 'object' ? sanitizeGlobalSettings(parsed.settings) : undefined,
     };
   } catch {
     return null;
@@ -82,7 +92,7 @@ export async function savePersistentUserData(
       version: 1,
       savedAt: new Date().toISOString(),
       ...payload,
-      settings: payload.settings ? withoutOdooAddon(payload.settings) : undefined,
+      settings: payload.settings ? sanitizeGlobalSettings(payload.settings) : undefined,
     };
     const res = await desktopSaveUserData(JSON.stringify(snapshot));
     return Boolean(res.ok);

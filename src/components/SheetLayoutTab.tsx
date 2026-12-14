@@ -684,17 +684,6 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                     onPointerDown={(e) => {
                       e.stopPropagation();
                       setSelectedInstanceId(part.instanceId);
-                      if (e.button !== 0 || activeSheet.locked) return;
-                      setDragState({
-                        instanceId: part.instanceId,
-                        startClientX: e.clientX,
-                        startClientY: e.clientY,
-                        origX: part.x,
-                        origY: part.y,
-                        rotated: part.rotated,
-                        w: part.width,
-                        h: part.height,
-                      });
                     }}
                     onContextMenu={(e) => {
                       e.preventDefault();
