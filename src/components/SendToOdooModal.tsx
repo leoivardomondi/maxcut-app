@@ -1427,7 +1427,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
               <p className="text-[#555]">
                 {isOptimizationStale || optimizationResult.unplacedParts.length
                   ? 'Complete the current sheet optimization before checking quantities.'
-                  : 'Checks boards on confirmed POs (when SO is confirmed with Boards) or on the draft SO, and edging on the linked SO.'}
+                  : 'Checks boards on confirmed POs (when SO has Boards), Cutting Services on the SO (when no Boards lines exist), and edging on the linked SO.'}
               </p>
             </div>
             <div className="flex items-center gap-3">

@@ -6,6 +6,7 @@ import {
   normalizeOdooText,
   OdooProductLite,
   parseEdgingAttributes,
+  stripCuttingPrefix,
 } from './odooProductClassifier';
 import { OdooAddonSettings, OdooJobLink } from './types';
 
@@ -174,7 +175,7 @@ function unitMultiplier(kind: MaterialKind, relation: Relation, units: Map<numbe
     visited.add(id);
     const unit = units.get(id);
     const label = normalizeOdooText(unit?.name || name).replace(/\.$/, '');
-    if (kind === 'board' && /^(units?|sheets?|pcs?|pieces?)$/.test(label)) return multiplier;
+    if (kind === 'board' && /^(units?|sheets?|panels?|pcs?|pieces?)$/.test(label)) return multiplier;
     if (kind === 'edging') {
       if (/^(m|mtrs?|meters?|metres?)$/.test(label)) return multiplier;
       if (/^(cm|centimeters?|centimetres?)$/.test(label)) return multiplier * 0.01;
@@ -189,10 +190,22 @@ function unitMultiplier(kind: MaterialKind, relation: Relation, units: Map<numbe
   return undefined;
 }
 
-function productMatch(requirement: QuantityRequirement, product: OdooProductLite): number {
+function productMatch(
+  requirement: QuantityRequirement,
+  product: OdooProductLite,
+  boardMatchMode: 'physical_board' | 'cutting_service' = 'physical_board'
+): number {
   const category = product.categ_id ? product.categ_id[1] : '';
   const role = classifyOdooProduct(product.name, category);
   if (requirement.kind === 'board') {
+    if (boardMatchMode === 'cutting_service') {
+      if (role !== 'cutting_service') return 0;
+      const need = decomposeBoardName(requirement.name);
+      const candidate = decomposeBoardName(stripCuttingPrefix(product.name));
+      if (need.thicknessMm === null) need.thicknessMm = requirement.thicknessMm ?? null;
+      if (!areBoardsStrictlyCompatible(need, candidate)) return 0;
+      return candidate.normalized === need.normalized ? 2 : 1;
+    }
     if (product.type === 'service' || (role !== 'physical_board' && role !== 'other')) return 0;
     const need = decomposeBoardName(requirement.name);
     const candidate = decomposeBoardName(product.name);
@@ -221,7 +234,8 @@ async function readOrderQuantities(
   orderIds: number[],
   lineModel: 'purchase.order.line' | 'sale.order.line' = kind === 'board' ? 'purchase.order.line' : 'sale.order.line',
   sourceLabel?: string,
-  allowOffcut = false
+  allowOffcut = false,
+  boardMatchMode: 'physical_board' | 'cutting_service' = 'physical_board'
 ): Promise<QuantityAuditRow[]> {
   const totals = requirements.map(() => 0);
   const issues = new Map<number, string>();
@@ -246,7 +260,7 @@ async function readOrderQuantities(
     for (const line of lines) {
       if (line.display_type || !line.product_id) continue;
       const product = productsById.get(line.product_id[0])!;
-      const scores = requirements.map((requirement) => productMatch(requirement, product));
+      const scores = requirements.map((requirement) => productMatch(requirement, product, boardMatchMode));
       const best = Math.max(0, ...scores);
       if (!best) continue;
       const matching = scores.flatMap((score, index) => score === best ? [index] : []);
@@ -476,30 +490,40 @@ export async function auditOdooQuantities(
   let checkedPurchaseOrders = false;
   const boardAudit = async (): Promise<QuantityAuditRow[]> => {
     if (!boardRequirements.length) return [];
+    const hasBoardsOnSo = await salesOrderHasBoardsCategoryLines(cfg, order.id);
     // If the Sales Order is still a draft/sent quotation, do NOT check Purchase Orders —
-    // verify board quantities directly against the draft Sales Order lines instead.
+    // verify against draft SO board lines (or Cutting Services if no Boards lines exist).
     if (!isConfirmed) {
       return readOrderQuantities(
-        cfg, 'board', boardRequirements, [order.id], 'sale.order.line', 'Sales order (draft)'
+        cfg,
+        'board',
+        boardRequirements,
+        [order.id],
+        'sale.order.line',
+        hasBoardsOnSo ? 'Sales order (draft)' : 'Sales order (draft cutting)',
+        false,
+        hasBoardsOnSo ? 'physical_board' : 'cutting_service'
       );
     }
     // When confirmed, only check Purchase Orders if the Sales Order lines contain
     // physical boards from the Boards category (Goods / Boards).
-    const hasBoardsOnSo = await salesOrderHasBoardsCategoryLines(cfg, order.id);
+    // If there are no Boards lines on the SO, no PO is expected — check Cutting Services on the SO instead.
     if (!hasBoardsOnSo) {
-      return boardRequirements.map((item) => ({
-        ...item,
-        ordered: null,
-        difference: null,
-        result: 'unverified',
-        source: 'Sales order',
-        issue: 'No Boards category items on Sales Order — Purchase Orders not checked.',
-      }));
+      return readOrderQuantities(
+        cfg,
+        'board',
+        boardRequirements,
+        [order.id],
+        'sale.order.line',
+        'Sales order (cutting)',
+        false,
+        'cutting_service'
+      );
     }
     checkedPurchaseOrders = true;
     purchaseOrders = await findPurchaseOrders(cfg, order);
     return readOrderQuantities(
-      cfg, 'board', boardRequirements, purchaseOrders.map((po) => po.id), 'purchase.order.line', 'Purchase orders', allowOffcut
+      cfg, 'board', boardRequirements, purchaseOrders.map((po) => po.id), 'purchase.order.line', 'Purchase orders', allowOffcut, 'physical_board'
     );
   };
   const [boards, edging] = await Promise.allSettled([

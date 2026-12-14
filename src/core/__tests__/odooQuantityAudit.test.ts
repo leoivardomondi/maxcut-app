@@ -16,7 +16,7 @@ const requirements: QuantityRequirement[] = [
 
 function mockOdoo({ sheets = 5, edging = 50, edgingUnit = 'm', noPo = false, purchaseError = false, noteError = false,
   companyId = 1, poPrefix = 'P', notes = new Map<number, string>(), orderState = 'sale',
-  soBoards = 15 }: {
+  soBoards = 15, soCutting = null }: {
   sheets?: number;
   edging?: number | null;
   edgingUnit?: string;
@@ -28,6 +28,7 @@ function mockOdoo({ sheets = 5, edging = 50, edgingUnit = 'm', noPo = false, pur
   notes?: Map<number, string>;
   orderState?: string;
   soBoards?: number | null;
+  soCutting?: number | null;
 } = {}) {
   request.mockImplementation(async (url, _method, _headers, body) => {
     const [model, method] = url.split('/').slice(-2);
@@ -75,6 +76,9 @@ function mockOdoo({ sheets = 5, edging = 50, edgingUnit = 'm', noPo = false, pur
           ...(soBoards === null ? [] : [
             { id: 10, product_id: [1, 'Backer White 3mm'], product_uom_qty: soBoards, product_uom_id: [1, 'Piece'] },
           ]),
+          ...(soCutting === null ? [] : [
+            { id: 11, product_id: [4, 'Cutting Backer White 3mm'], product_uom_qty: soCutting, product_uom_id: [30, 'Panel'] },
+          ]),
           ...(edging === null ? [] : [
             { id: 4, product_id: [2, 'Edge Banding Service Dark Grey'], product_uom_qty: edging, product_uom_id: [2, edgingUnit] },
             { id: 5, product_id: [3, 'Edge Banding Service Dark Grey 36mm'], product_uom_qty: 100, product_uom_id: [3, 'm'] },
@@ -87,6 +91,7 @@ function mockOdoo({ sheets = 5, edging = 50, edgingUnit = 'm', noPo = false, pur
           { id: 1, name: 'Backer White 3mm', type: 'consu', categ_id: [10, 'Goods / Boards'] },
           { id: 2, name: 'Edge Banding Service Dark Grey', type: 'service', categ_id: [11, 'Services / Edging services'] },
           { id: 3, name: 'Edge Banding Service Dark Grey 36mm', type: 'service', categ_id: [11, 'Services / Edging services'] },
+          { id: 4, name: 'Cutting Backer White 3mm', type: 'consu', categ_id: [6, 'Services / Cutting'] },
         ].filter((product) => payload.domain[0][2].includes(product.id)));
       case 'uom.uom':
         return response(edgingUnit === 'Pack of 5 m' && payload.domain[0][2].includes(2)
@@ -194,19 +199,30 @@ describe('MaxCut Odoo quantity audit', () => {
     ]);
   });
 
-  it('skips Purchase Order checks on confirmed Sales Orders with no Goods / Boards lines', async () => {
-    mockOdoo({ orderState: 'sale', soBoards: null, edging: 40 });
+  it('checks Cutting Services on confirmed Sales Orders with no Goods / Boards lines instead of Purchase Orders', async () => {
+    mockOdoo({ orderState: 'sale', soBoards: null, soCutting: 15, edging: 40 });
     const result = await auditOdooQuantities(cfg, link, requirements);
     expect(result.purchaseOrders).toEqual([]);
     expect(result.purchaseOrderNotes).toEqual([]);
     expect(request.mock.calls.some(([url]) => url.includes('purchase.order'))).toBe(false);
     expect(result.rows[0]).toMatchObject({
       kind: 'board',
-      ordered: null,
-      result: 'unverified',
-      issue: 'No Boards category items on Sales Order — Purchase Orders not checked.',
+      ordered: 15,
+      difference: 0,
+      result: 'pass',
+      source: 'Sales order (cutting)',
     });
     expect(result.rows[1]).toMatchObject({ kind: 'edging', ordered: 40, result: 'pass' });
+
+    mockOdoo({ orderState: 'sale', soBoards: null, soCutting: 12, edging: 40 });
+    const shortRes = await auditOdooQuantities(cfg, link, requirements);
+    expect(shortRes.rows[0]).toMatchObject({
+      kind: 'board',
+      ordered: 12,
+      difference: -3,
+      result: 'short',
+      source: 'Sales order (cutting)',
+    });
   });
 
   it('allows the 1-sheet offcut exception ONLY when allowOffcut is true, required >= 2, ordered == required - 1, and last layout wastage > 50%', async () => {
