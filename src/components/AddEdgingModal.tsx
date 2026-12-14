@@ -50,8 +50,8 @@ export const AddEdgingModal: React.FC<AddEdgingModalProps> = ({
   const [showTags, setShowTags] = useState(false);
   const [tagText, setTagText] = useState('');
 
-  // Yellow keyboard shortcut badges toggle (matches Image 1 vs Image 3)
-  const [showShortcuts, setShowShortcuts] = useState(true);
+  // Yellow keyboard shortcut badges toggle (hidden by default until user clicks keyboard icon)
+  const [showShortcuts, setShowShortcuts] = useState(false);
 
   // Material Selector submodal
   const [selectorTarget, setSelectorTarget] = useState<MaterialSelectorTarget | null>(null);
@@ -207,10 +207,10 @@ export const AddEdgingModal: React.FC<AddEdgingModalProps> = ({
   return (
     <div
       onKeyDown={handleGlobalKeyDown}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/20 select-none font-sans text-[11px] text-[#111]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-transparent select-none font-sans text-[11px] text-[#111]"
     >
       {/* Dialog Frame - matches Screenshot media_1792964285489_49d404e3.png & media_1792965654797_92936c92.png */}
-      <div className="w-[clamp(560px,42vw,760px)] max-w-[95vw] max-h-[90vh] flex flex-col rounded-[6px] border border-[#707070] bg-[#f0f0f0] text-[#111] shadow-[0_8px_28px_rgba(0,0,0,0.38)] overflow-hidden">
+      <div className="w-[clamp(560px,42vw,760px)] max-w-[95vw] max-h-[90vh] flex flex-col rounded-[8px] border border-[#a8a8a8] bg-[#f0f0f0] text-[#111] shadow-[0_12px_36px_rgba(0,0,0,0.28),0_0_1px_rgba(0,0,0,0.28)] overflow-hidden">
         {/* Title Bar */}
         <div className="flex items-center justify-between bg-white px-2.5 py-1 border-b border-[#d8d8d8]">
           <div className="flex items-center gap-1.5">
