@@ -580,6 +580,52 @@ namespace MaxCutStudio
                     return;
                 }
 
+                if (action == "findProjectFile")
+                {
+                    string fileName = msg.ContainsKey("fileName") && msg["fileName"] != null ? msg["fileName"].ToString().Trim() : "";
+                    string foundPath = null;
+                    if (!string.IsNullOrEmpty(fileName))
+                    {
+                        string baseName = fileName.EndsWith(".mc3", StringComparison.OrdinalIgnoreCase)
+                            ? fileName.Substring(0, fileName.Length - 4)
+                            : fileName;
+                        var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                        {
+                            baseName + ".mc3",
+                            baseName.Replace(' ', '_') + ".mc3",
+                            baseName.Replace('_', ' ') + ".mc3",
+                        };
+                        string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                        string[] folders = new string[]
+                        {
+                            Path.Combine(userProfile, "Downloads"),
+                            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                        };
+                        foreach (string folder in folders)
+                        {
+                            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) continue;
+                            foreach (string candidate in candidates)
+                            {
+                                string full = Path.Combine(folder, candidate);
+                                if (File.Exists(full))
+                                {
+                                    foundPath = full;
+                                    break;
+                                }
+                            }
+                            if (foundPath != null) break;
+                        }
+                    }
+                    PostResponse(new Dictionary<string, object>
+                    {
+                        { "requestId", requestId },
+                        { "ok", foundPath != null },
+                        { "filePath", foundPath }
+                    });
+                    return;
+                }
+
                 if (action == "openFilePath")
                 {
                     string filePath = msg.ContainsKey("filePath") && msg["filePath"] != null
@@ -653,41 +699,6 @@ namespace MaxCutStudio
                                 { "canceled", true }
                             });
                         }
-                    }
-                    return;
-                }
-
-                if (action == "openFilePath")
-                {
-                    string filePath = msg.ContainsKey("filePath") && msg["filePath"] != null
-                        ? msg["filePath"].ToString()
-                        : "";
-
-                    if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
-                    {
-                        bool isZipPack = filePath.EndsWith(".mcpack", StringComparison.OrdinalIgnoreCase);
-                        string content = isZipPack
-                            ? Convert.ToBase64String(File.ReadAllBytes(filePath))
-                            : File.ReadAllText(filePath, Encoding.UTF8);
-
-                        PostResponse(new Dictionary<string, object>
-                        {
-                            { "requestId", requestId },
-                            { "ok", true },
-                            { "filePath", filePath },
-                            { "fileName", Path.GetFileName(filePath) },
-                            { "content", content },
-                            { "isBase64", isZipPack }
-                        });
-                    }
-                    else
-                    {
-                        PostResponse(new Dictionary<string, object>
-                        {
-                            { "requestId", requestId },
-                            { "ok", false },
-                            { "error", "File not found: " + filePath }
-                        });
                     }
                     return;
                 }

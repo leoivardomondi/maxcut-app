@@ -1241,8 +1241,21 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const addRecentFile = useCallback((name: string, path?: string) => {
     if (!name) return;
     setRecentFiles((prev) => {
-      const filtered = prev.filter((r) => (path ? r.path !== path : r.name !== name));
-      const updated = [{ name, path, openedAt: Date.now() }, ...filtered].slice(0, 12);
+      const normName = name.replace(/\.mc3$/i, '').replace(/[\s_]+/g, ' ').trim().toLowerCase();
+      const preservedPath =
+        path ||
+        prev.find(
+          (r) =>
+            r.path &&
+            r.name.replace(/\.mc3$/i, '').replace(/[\s_]+/g, ' ').trim().toLowerCase() === normName
+        )?.path;
+      const filtered = prev.filter((r) =>
+        preservedPath
+          ? r.path !== preservedPath &&
+            r.name.replace(/\.mc3$/i, '').replace(/[\s_]+/g, ' ').trim().toLowerCase() !== normName
+          : r.name.replace(/\.mc3$/i, '').replace(/[\s_]+/g, ' ').trim().toLowerCase() !== normName
+      );
+      const updated = [{ name, path: preservedPath, openedAt: Date.now() }, ...filtered].slice(0, 12);
       try {
         localStorage.setItem(RECENT_FILES_KEY, JSON.stringify(updated));
       } catch {}

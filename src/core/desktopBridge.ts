@@ -167,6 +167,12 @@ export async function desktopOpenFileByPath(
   return sendRequest<DesktopOpenResult>('openFilePath', { filePath }, 15000);
 }
 
+export async function desktopFindProjectFile(
+  fileName: string
+): Promise<{ ok: boolean; filePath?: string | null }> {
+  return sendRequest<{ ok: boolean; filePath?: string | null }>('findProjectFile', { fileName }, 5000);
+}
+
 export async function desktopGetInitialFile(): Promise<DesktopOpenResult> {
   return sendRequest<DesktopOpenResult>('getInitialFile', {}, 10000);
 }

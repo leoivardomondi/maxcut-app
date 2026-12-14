@@ -72,6 +72,7 @@ import {
   desktopSaveFileAs,
   desktopOpenFile,
   desktopOpenFileByPath,
+  desktopFindProjectFile,
   desktopGetInitialFile,
   DesktopOpenResult,
   desktopConfirmCloseReady,
@@ -1011,27 +1012,50 @@ const MainWorkspace: React.FC = () => {
 
   const handleSaveProject = (afterAction: 'new' | 'open' | 'exit' | null = null): boolean => {
     if (isDesktopHost()) {
-      const targetPath =
+      const normalizeJobKey = (s: string) =>
+        s.replace(/\.mc3$/i, '').replace(/[\s_]+/g, ' ').trim().toLowerCase();
+      const jobKey =
+        jobDetails.jobName && jobDetails.jobName !== 'New Job'
+          ? normalizeJobKey(jobDetails.jobName)
+          : '';
+      const immediatePath =
         currentFilePath && (/^[a-zA-Z]:[\\/]/.test(currentFilePath) || currentFilePath.startsWith('\\\\'))
           ? currentFilePath
-          : recentFiles.find(
-              (r) =>
-                r.path &&
-                jobDetails.jobName &&
-                jobDetails.jobName !== 'New Job' &&
-                r.name.replace(/\.mc3$/i, '').toLowerCase() === jobDetails.jobName.trim().toLowerCase()
-            )?.path || null;
-      if (targetPath) {
+          : jobKey
+            ? recentFiles.find((r) => r.path && normalizeJobKey(r.name) === jobKey)?.path || null
+            : null;
+      if (immediatePath) {
         void (async () => {
           const xml = exportProjectMc3Xml();
-          const res = await desktopSaveFile(targetPath, xml);
+          const res = await desktopSaveFile(immediatePath, xml);
           if (res.ok) {
-            markJobSaved(jobDetails.jobName || undefined, res.filePath || targetPath);
+            markJobSaved(jobDetails.jobName || undefined, res.filePath || immediatePath);
             executePendingPostSaveAction(afterAction);
           } else {
             alert(res.error || 'Failed to save file.');
             if (afterAction === 'exit') desktopConfirmCloseReady(false);
           }
+        })();
+        return true;
+      }
+      if (jobKey) {
+        // Fallback for projects opened via drag-and-drop or restored before path persistence:
+        // locate the existing .mc3 in Downloads / Desktop / Documents and overwrite in-place.
+        void (async () => {
+          const found = await desktopFindProjectFile(jobDetails.jobName);
+          if (found.ok && found.filePath) {
+            const xml = exportProjectMc3Xml();
+            const res = await desktopSaveFile(found.filePath, xml);
+            if (res.ok) {
+              markJobSaved(jobDetails.jobName || undefined, res.filePath || found.filePath);
+              executePendingPostSaveAction(afterAction);
+            } else {
+              alert(res.error || 'Failed to save file.');
+              if (afterAction === 'exit') desktopConfirmCloseReady(false);
+            }
+            return;
+          }
+          handleOpenSaveAsModal(afterAction);
         })();
         return true;
       }
@@ -1598,7 +1622,8 @@ const MainWorkspace: React.FC = () => {
         alert(res.error || 'Could not open MaxCut project file (.mc3).');
       } else {
         if (baseName) {
-          markJobSaved(baseName);
+          const found = isDesktopHost() ? await desktopFindProjectFile(file.name) : null;
+          markJobSaved(baseName, found?.ok && found.filePath ? found.filePath : undefined);
         }
         setActiveTab('input');
       }
@@ -1865,7 +1890,10 @@ const MainWorkspace: React.FC = () => {
         const res = await importProjectJson(text);
       if (res.canceled) return;
         if (res.ok) {
-          if (baseName) markJobSaved(baseName);
+          if (baseName) {
+            const found = isDesktopHost() ? await desktopFindProjectFile(file.name) : null;
+            markJobSaved(baseName, found?.ok && found.filePath ? found.filePath : undefined);
+          }
           setActiveTab('input');
         } else {
           alert(res.error || 'Could not open MaxCut project file.');
