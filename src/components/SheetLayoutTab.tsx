@@ -993,7 +993,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
               <div>Total Panels : {optimizationResult.totalPartsPlaced}</div>
               {machiningTotals.totalGrooveInches > 0 && (
                 <div>
-                  Total Grooving : {formatDimension(machiningTotals.totalGrooveInches, unit, true)} ({machiningTotals.totalGrooveMeters.toFixed(2)} m)
+                  Total Grooving : {formatDimension(machiningTotals.totalGrooveInches, unit, true)}
                 </div>
               )}
               {machiningTotals.totalHoleCount > 0 && (

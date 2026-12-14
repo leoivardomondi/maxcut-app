@@ -785,7 +785,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
       `Optimized Sheets : ${optimizationResult.totalPhysicalSheets} · Total Panels : ${optimizationResult.totalPartsPlaced || costing.totalEnabledPanelCount} · Unique Layouts : ${sheets.length}`,
       `Job Wastage : ${jobWastagePct.toFixed(2)} % · Job Cut Length : ${formatDimension(jobCutLenIn, unit, true)}`,
       ...(costing.totalGrooveInches > 0
-        ? [`Total Grooving : ${formatDimension(costing.totalGrooveInches, unit, true)} (${costing.totalGrooveMeters.toFixed(2)} m)`]
+        ? [`Total Grooving : ${formatDimension(costing.totalGrooveInches, unit, true)}`]
         : []),
       ...(costing.totalHoleCount > 0 ? [`Total Holes : ${costing.totalHoleCount}`] : []),
       ...Array.from(matGroups.values()).map((mg) => {

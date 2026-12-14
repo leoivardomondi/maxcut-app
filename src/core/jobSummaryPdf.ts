@@ -164,11 +164,11 @@ export function buildJobSummaryPdfBase64(input: JobSummaryPdfInput): string {
     `Materials : ${input.sheets.length + input.edging.length}`,
   ];
   if ((input.totalGrooveMeters ?? 0) > 0) {
-    const m = (input.totalGrooveMeters ?? 0).toFixed(2);
+    const mm = Math.round((input.totalGrooveMeters ?? 0) * 1000);
     rightLines.push(
       input.totalGrooveLabel
-        ? `Total Grooving : ${input.totalGrooveLabel} (${m} m)`
-        : `Total Grooving : ${m} m`
+        ? `Total Grooving : ${input.totalGrooveLabel}`
+        : `Total Grooving : ${mm} mm`
     );
   }
   if ((input.totalHoleCount ?? 0) > 0) {
