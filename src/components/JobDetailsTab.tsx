@@ -220,13 +220,16 @@ export const JobDetailsTab: React.FC<JobDetailsTabProps> = ({
           next.jobName = value;
         }
       }
+      if (key === 'contactPerson') {
+        next.customerName = value;
+      }
       return next;
     });
 
     if (key === 'jobName') {
       setSettings((s) => ({ ...s, projectTitle: value || 'New Job' }));
     }
-    if (key === 'customerName') {
+    if (key === 'customerName' || key === 'contactPerson') {
       setSettings((s) => ({ ...s, customerName: value }));
     }
   };
@@ -381,23 +384,11 @@ export const JobDetailsTab: React.FC<JobDetailsTabProps> = ({
                 <input
                   id="job-details-customer-name"
                   type="text"
-                  autoComplete="off"
+                  readOnly
                   value={jobDetails.customerName ?? ''}
-                  onFocus={() => {
-                    if (odooEnabled) setActiveSearchField('customerName');
-                  }}
-                  onBlur={() => {
-                    window.setTimeout(() => {
-                      setActiveSearchField((cur) => (cur === 'customerName' ? null : cur));
-                    }, 120);
-                  }}
-                  onKeyDown={handleCustomerKeyDown}
-                  onChange={(e) => {
-                    updateField('customerName', e.target.value);
-                    if (odooEnabled) setActiveSearchField('customerName');
-                  }}
-                  placeholder={odooEnabled ? 'Type to search Odoo / MaxCut customers…' : undefined}
-                  className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] border-r-0 bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
+                  onClick={onOpenCustomerSelector}
+                  title="Select an existing customer via (...) or type in Client Name"
+                  className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] border-r-0 bg-[#f3f3f3] px-1.5 py-0 text-[12px] text-[#333] cursor-pointer outline-none"
                 />
                 <button
                   type="button"
@@ -407,7 +398,6 @@ export const JobDetailsTab: React.FC<JobDetailsTabProps> = ({
                 >
                   ...
                 </button>
-                {renderSuggestionsDropdown('customerName')}
               </div>
             </div>
             <div className="flex min-w-0 items-center">
