@@ -542,14 +542,10 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
             </div>
 
             {/* Center Interactive Sheet SVG */}
-            <div
-              className="relative shrink-0"
-              style={{ width: fittedWidth, aspectRatio: `${vbW} / ${vbH}` }}
-            >
             <svg
               ref={svgRef}
               data-sheet-diagram
-              style={{ width: '100%', height: '100%' }}
+              style={{ width: fittedWidth, height: 'auto', aspectRatio: `${vbW} / ${vbH}` }}
               viewBox={`0 0 ${vbW} ${vbH}`}
               onPointerMove={handleSvgPointerMove}
               onPointerUp={() => setDragState(null)}
@@ -930,10 +926,11 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                 })}
 
             </svg>
-            {/* Sheet-anchored markers retain their original screen size while zooming. */}
+
+            {/* Bottom-right copy count and grain direction, matching the original MaxCut viewport overlay. */}
             <div
-              className="pointer-events-none absolute left-1/2 top-[37%] z-10 flex -translate-x-1/2 flex-col items-center gap-2"
-              aria-label={`Layout copy count X${activeSheet.repeatCount}`}
+              className="absolute right-[24px] bottom-[16px] z-20 flex flex-col items-center gap-2 pointer-events-auto"
+              onClick={(e) => e.stopPropagation()}
             >
               <span className="text-[46px] font-bold leading-none text-white/55 tracking-tight select-none">
                 X{activeSheet.repeatCount}
@@ -958,7 +955,6 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                   </span>
                 </div>
               )}
-            </div>
             </div>
           </div>
           {selectedPart && panelMenu?.sheet === safeIndex && panelMenu.instanceId === selectedPart.instanceId && (
