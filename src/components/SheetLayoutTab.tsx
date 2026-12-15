@@ -420,11 +420,11 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
           </div>
 
           {/* Radial Studio-Grey Canvas Area */}
-          <div className="relative flex-1 min-h-0 overflow-hidden flex">
+          <div className="relative flex-1 min-h-0 overflow-hidden flex m-[4px] border border-dotted border-[#222]">
             <div
               ref={canvasRef}
               data-layout-canvas
-              className="flex-1 min-h-0 overflow-auto flex pl-[258px] pr-[20px]"
+              className="flex-1 min-h-0 overflow-auto flex pl-[230px] pr-[100px]"
               style={{
                 containerType: 'size',
                 alignItems: 'safe center',
@@ -435,7 +435,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
             >
             {/* Floating Left Translucent Cards (x=22, y=18) */}
             <div
-              className="absolute left-[22px] top-[18px] z-20 w-[216px] flex flex-col gap-3 pointer-events-auto"
+              className="absolute left-[18px] top-[18px] z-20 w-[200px] flex flex-col gap-3 pointer-events-auto"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Card A: Layout Details */}
