@@ -989,7 +989,8 @@ const MainWorkspace: React.FC = () => {
     if (isDesktopHost()) {
       void (async () => {
         const xml = exportProjectMc3Xml();
-        const defaultName = `${initial.replace(/[\\/:*?"<>|\s]+/g, '_')}.mc3`;
+        const cleanDefault = initial.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+        const defaultName = `${cleanDefault || 'MaxCut_Job'}.mc3`;
         const res = await desktopSaveFileAs(defaultName, xml);
         if (res.ok && res.filePath) {
           const baseName = (res.fileName || initial).replace(/\.mc3$/i, '').replace(/\.xml$/i, '');

@@ -578,7 +578,8 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     const partnerId = Array.isArray(so.partner_id) ? so.partner_id[0] : undefined;
     const createdAt = jobDetails.createdAt || new Date().toISOString();
     const autoName = formatOdooAutoSaveJobName(partnerName || 'Customer', createdAt, so.name);
-    const rename = cfg.autoSaveJobWithOdooName && !refresh;
+    const rename = !refresh;
+    const shouldAutoSave = cfg.autoSaveJobWithOdooName && !refresh;
 
     setJobDetails(prev => {
       const prior = prev.odooLink?.orderId === so.id && prev.odooLink.orderName === so.name ? prev.odooLink : undefined;
@@ -605,7 +606,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     if (rename || (partnerName && partnerName !== settings.customerName)) {
       setSettings(s => ({ ...s, ...(rename ? { projectTitle: autoName } : {}), customerName: partnerName || s.customerName }));
     }
-    if (rename) onAutoSaveNamedJob?.(autoName);
+    if (shouldAutoSave) onAutoSaveNamedJob?.(autoName);
   };
 
   const handleUnlinkOrder = () => {
