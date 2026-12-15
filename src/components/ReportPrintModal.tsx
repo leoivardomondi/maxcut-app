@@ -1908,8 +1908,8 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
             <div style="position:absolute;bottom:0.5mm;left:3.8mm;right:3.8mm;height:3.2mm;display:flex;align-items:center;justify-content:center;font-size:6.5pt;line-height:1;overflow:hidden;transform:rotate(180deg);">
               <span style="display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(botTxt)}</span>
             </div>
-            <div style="position:absolute;left:0.5mm;top:3.8mm;bottom:3.8mm;width:3.2mm;display:flex;align-items:center;justify-content:center;overflow:hidden;"><span style="display:block;max-width:32mm;font-size:6.5pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:rotate(-90deg);">${esc(leftTxt)}</span></div>
-            <div style="position:absolute;right:0.5mm;top:3.8mm;bottom:3.8mm;width:3.2mm;display:flex;align-items:center;justify-content:center;overflow:hidden;"><span style="display:block;max-width:32mm;font-size:6.5pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:rotate(90deg);">${esc(rightTxt)}</span></div>
+            <div style="position:absolute;left:0.5mm;top:3.8mm;bottom:3.8mm;width:3.2mm;display:flex;align-items:center;justify-content:center;overflow:hidden;"><span style="writing-mode:vertical-rl;transform:rotate(180deg);max-height:100%;font-size:6.5pt;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(leftTxt)}</span></div>
+            <div style="position:absolute;right:0.5mm;top:3.8mm;bottom:3.8mm;width:3.2mm;display:flex;align-items:center;justify-content:center;overflow:hidden;"><span style="writing-mode:vertical-rl;max-height:100%;font-size:6.5pt;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(rightTxt)}</span></div>
             <div style="position:absolute;top:3.8mm;bottom:3.8mm;left:3.8mm;right:3.8mm;box-sizing:border-box;padding:1.1mm 1.3mm;${rec.edgL1 ? 'border-top:1.5px solid #000;' : ''}${rec.edgL2 ? 'border-bottom:1.5px solid #000;' : ''}${rec.edgW1 ? 'border-left:1.5px solid #000;' : ''}${rec.edgW2 ? 'border-right:1.5px solid #000;' : ''}display:flex;flex-direction:column;justify-content:space-between;font-size:6.2pt;line-height:1.14;overflow:hidden;">
               <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${titleWithNotes ? esc(titleWithNotes) : '&nbsp;'}</div>
               <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(rec.material)}</div>
@@ -2000,11 +2000,11 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
           <div style="position:absolute;bottom:${outerVertOffset};left:${insetX};right:${insetX};height:${outerVertH};display:flex;align-items:flex-end;justify-content:center;font-size:${outerFontPt};line-height:1;overflow:hidden;transform:rotate(180deg);">
             <span style="display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(botTxt)}</span>
           </div>
-          <div style="position:absolute;left:${outerSideOffset};top:${insetY};bottom:${insetY};width:${outerSideW};display:flex;align-items:center;justify-content:center;overflow:hidden;">
-            <span style="display:block;max-width:${Math.max(18, tpl.heightMm - 10)}mm;font-size:${outerFontPt};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:rotate(-90deg);">${esc(leftTxt)}</span>
+          <div style="position:absolute;left:${outerSideOffset};top:${outerVertOffset};bottom:${outerVertOffset};width:${outerSideW};display:flex;align-items:center;justify-content:center;overflow:hidden;">
+            <span style="writing-mode:vertical-rl;transform:rotate(180deg);max-height:100%;font-size:${outerFontPt};line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(leftTxt)}</span>
           </div>
-          <div style="position:absolute;right:${outerSideOffset};top:${insetY};bottom:${insetY};width:${outerSideW};display:flex;align-items:center;justify-content:center;overflow:hidden;">
-            <span style="display:block;max-width:${Math.max(18, tpl.heightMm - 10)}mm;font-size:${outerFontPt};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:rotate(90deg);">${esc(rightTxt)}</span>
+          <div style="position:absolute;right:${outerSideOffset};top:${outerVertOffset};bottom:${outerVertOffset};width:${outerSideW};display:flex;align-items:center;justify-content:center;overflow:hidden;">
+            <span style="writing-mode:vertical-rl;max-height:100%;font-size:${outerFontPt};line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(rightTxt)}</span>
           </div>
           <div style="position:absolute;top:${insetY};bottom:${insetY};left:${insetX};right:${insetX};box-sizing:border-box;padding:${innerPad};${rec.edgL1 ? `border-top:${borderWidth} solid #000;` : ''}${rec.edgL2 ? `border-bottom:${borderWidth} solid #000;` : ''}${rec.edgW1 ? `border-left:${borderWidth} solid #000;` : ''}${rec.edgW2 ? `border-right:${borderWidth} solid #000;` : ''}display:flex;flex-direction:column;justify-content:space-between;font-size:${innerFontPt};line-height:1.25;overflow:hidden;">
             <div style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${titleWithNotes ? esc(titleWithNotes) : '&nbsp;'}</div>
