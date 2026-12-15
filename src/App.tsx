@@ -2174,8 +2174,8 @@ const MainWorkspace: React.FC = () => {
             <div className="flex items-center gap-2">
               {[
                 { label: 'Export', action: () => setExportLayoutsModalOpen(true) },
-                { label: 'Zoom In', action: () => setZoom((z) => Math.min(2.2, +(z + 0.15).toFixed(2))) },
-                { label: 'Zoom Out', action: () => setZoom((z) => Math.max(0.5, +(z - 0.15).toFixed(2))) },
+                { label: 'Zoom In', action: () => setZoom((z) => Math.min(20, +(z * 1.25).toFixed(3))) },
+                { label: 'Zoom Out', action: () => setZoom((z) => Math.max(0.4, +(z / 1.25).toFixed(3))) },
                 { label: 'Scale to Fit', action: () => setZoom(1) },
                 { label: 'Rotate Layout', action: () => setRotateLayout((r) => !r) },
                 { label: 'Flip', action: () => setFlipLayout((f) => !f) },

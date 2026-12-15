@@ -131,8 +131,19 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
       event.preventDefault();
       if (!event.deltaY) return;
       setPanelMenu(null);
-      onZoomChange?.(value => Math.max(0.5, Math.min(2.2,
-        +(value - Math.sign(event.deltaY) * 0.15).toFixed(2))));
+      const rect = canvas!.getBoundingClientRect();
+      const relX = (canvas!.scrollLeft + (event.clientX - rect.left)) / Math.max(1, canvas!.scrollWidth);
+      const relY = (canvas!.scrollTop + (event.clientY - rect.top)) / Math.max(1, canvas!.scrollHeight);
+      const factor = event.deltaY < 0 ? 1.2 : 1 / 1.2;
+      onZoomChange?.((value) => {
+        const next = Math.max(0.4, Math.min(20, +(value * factor).toFixed(3)));
+        requestAnimationFrame(() => {
+          if (!canvas) return;
+          canvas.scrollLeft = Math.max(0, relX * canvas.scrollWidth - (event.clientX - rect.left));
+          canvas.scrollTop = Math.max(0, relY * canvas.scrollHeight - (event.clientY - rect.top));
+        });
+        return next;
+      });
     }
     canvas.addEventListener('wheel', zoomWithWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', zoomWithWheel);
@@ -600,8 +611,8 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                 strokeWidth={strokeUnit * Math.max(1.2, (lf.screenSheetLineThickness || 6) * 0.35)}
               />
 
-              {/* Sheet Trim Inner Boundary Line */}
-              {(activeSheet.trimLeft > 0 || activeSheet.trimTop > 0) && (
+              {/* Sheet Trim Inner Cutting Line (Blue saw-kerf boundary matching Original MaxCut) */}
+              {(activeSheet.trimLeft > 0 || activeSheet.trimTop > 0 || activeSheet.trimRight > 0 || activeSheet.trimBottom > 0) && (
                 <rect
                   x={margin + (isPortrait ? activeSheet.trimTop : activeSheet.trimLeft)}
                   y={margin + (isPortrait ? activeSheet.trimLeft : activeSheet.trimTop)}
@@ -618,8 +629,8 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                       : activeSheet.trimTop + activeSheet.trimBottom)
                   }
                   fill="none"
-                  stroke="#000000"
-                  strokeWidth={strokeUnit * 0.8}
+                  stroke={lf.screenDisplayCutLines !== false ? (lf.screenCutLineColor || '#0078d7') : '#000000'}
+                  strokeWidth={Math.max(strokeUnit * 0.7, activeSheet.kerf * 0.55)}
                 />
               )}
 
@@ -860,44 +871,56 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                 );
               })}
 
-              {/* Cut Lines (Subtle when Cut Steps off; numbered circles when Cut Steps on) */}
-              {lf.screenDisplayCutLines &&
-                showCutSteps &&
+              {/* Blue Saw-Kerf Cutting Lines (Always visible when Display Cut Lines is on; numbered circles when Cut Steps is on) */}
+              {lf.screenDisplayCutLines !== false &&
                 activeSheet.cuts.map((c) => {
-                  const p1 = mapPoint(c.x1, c.y1);
-                  const p2 = mapPoint(c.x2, c.y2);
+                  const isVert = Math.abs(c.x1 - c.x2) < 1e-4;
+                  const halfKerf = (activeSheet.kerf || 0) / 2;
+                  const dx = isVert ? halfKerf : 0;
+                  const dy = isVert ? 0 : halfKerf;
+                  const p1 = mapPoint(c.x1 + dx, c.y1 + dy);
+                  const p2 = mapPoint(c.x2 + dx, c.y2 + dy);
                   const mx = (p1.vx + p2.vx) / 2;
                   const my = (p1.vy + p2.vy) / 2;
+                  const cutColor = lf.screenCutLineColor || '#0078d7';
                   return (
-                    <g key={`cut-${c.step}`}>
+                    <g key={`cut-${c.step}`} style={{ pointerEvents: 'none' }}>
                       <line
                         x1={p1.vx}
                         y1={p1.vy}
                         x2={p2.vx}
                         y2={p2.vy}
-                        stroke={lf.screenCutLineColor || '#0284c7'}
-                        strokeWidth={strokeUnit * 1.4}
-                        strokeDasharray={`${strokeUnit * 6} ${strokeUnit * 3}`}
+                        stroke={cutColor}
+                        strokeWidth={
+                          showCutSteps
+                            ? Math.max(strokeUnit * 1.2, activeSheet.kerf * 0.65)
+                            : Math.max(strokeUnit * 0.65, activeSheet.kerf * 0.55)
+                        }
+                        strokeDasharray={showCutSteps ? `${strokeUnit * 6} ${strokeUnit * 3}` : undefined}
                       />
-                      <circle
-                        cx={mx}
-                        cy={my}
-                        r={strokeUnit * 6.5}
-                        fill="#ffffff"
-                        stroke={lf.screenCutLineColor || '#0284c7'}
-                        strokeWidth={strokeUnit * 1.1}
-                      />
-                      <text
-                        x={mx}
-                        y={my}
-                        textAnchor="middle"
-                        dominantBaseline="middle"
-                        fill={lf.screenCutLineColor || '#0284c7'}
-                        fontSize={strokeUnit * 7.5}
-                        fontWeight="700"
-                      >
-                        {c.step}
-                      </text>
+                      {showCutSteps && (
+                        <>
+                          <circle
+                            cx={mx}
+                            cy={my}
+                            r={strokeUnit * 6.5}
+                            fill="#ffffff"
+                            stroke={cutColor}
+                            strokeWidth={strokeUnit * 1.1}
+                          />
+                          <text
+                            x={mx}
+                            y={my}
+                            textAnchor="middle"
+                            dominantBaseline="middle"
+                            fill={cutColor}
+                            fontSize={strokeUnit * 7.5}
+                            fontWeight="700"
+                          >
+                            {c.step}
+                          </text>
+                        </>
+                      )}
                     </g>
                   );
                 })}
