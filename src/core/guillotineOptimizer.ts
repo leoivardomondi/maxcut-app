@@ -1328,13 +1328,15 @@ function reuseLayoutOffcuts(
         const largest = largestReusable(refined);
         const movedArea = donor.usedAreaSqIn - refined.usedAreaSqIn;
         if (largest < bestOffcut - EPS || (largest <= bestOffcut + EPS && movedArea <= bestMovedArea + EPS)) continue;
-        const change = reusableArea(refined) - reusableArea(donor) +
-          [...trial.replacements].reduce((sum, [before, after]) => sum + reusableArea(after) - reusableArea(before), 0);
-        if (change < -EPS) continue;
         const candidate = current.map(sheet => sheet === donor ? { ...refined, id: donor.id }
           : trial.replacements.get(sheet) ?? sheet);
-        if (patternCount(candidate) > originalPatternCount ||
-          largestReusable([...candidate].sort(fullestFirst).at(-1)!) < lastBefore - EPS) continue;
+        const lastAfter = largestReusable([...candidate].sort(fullestFirst).at(-1)!);
+        if (patternCount(candidate) > originalPatternCount || lastAfter < lastBefore - EPS) continue;
+        const change = reusableArea(refined) - reusableArea(donor) +
+          [...trial.replacements].reduce((sum, [before, after]) => sum + reusableArea(after) - reusableArea(before), 0);
+        // Allow filling earlier openings whenever it strictly enlarges the last sheet's main offcut,
+        // or preserves total reusable stock without shrinking the last sheet's offcut.
+        if (lastAfter <= lastBefore + EPS && change < -EPS) continue;
         bestOffcut = largest;
         bestMovedArea = movedArea;
         best = candidate;
@@ -1380,12 +1382,14 @@ function reuseLayoutOffcuts(
             }
             donorOptions.sort((a, b) => largestReusable(b) - largestReusable(a) || reusableArea(b) - reusableArea(a));
             for (const donorAfter of donorOptions) {
-              if (reusableArea(receiverAfter) + reusableArea(donorAfter) <
-                reusableArea(receiver) + reusableArea(donor) - EPS) continue;
               const candidate = plan.map(sheet => sheet === receiver ? receiverAfter : sheet === donor ? donorAfter : sheet)
                 .sort(fullestFirst);
-              if (patternCount(candidate) > originalPatternCount ||
-                largestReusable(candidate[candidate.length - 1]) < lastOffcut - EPS) continue;
+              const lastAfter = largestReusable(candidate[candidate.length - 1]);
+              if (patternCount(candidate) > originalPatternCount || lastAfter < lastOffcut - EPS) continue;
+              const reusablePreserved =
+                reusableArea(receiverAfter) + reusableArea(donorAfter) >=
+                reusableArea(receiver) + reusableArea(donor) - EPS;
+              if (lastAfter <= lastOffcut + EPS && !reusablePreserved) continue;
               return candidate;
             }
           }
