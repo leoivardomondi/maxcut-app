@@ -213,12 +213,17 @@ export const JobDetailsTab: React.FC<JobDetailsTabProps> = ({
     setJobDetails((prev) => {
       const next = { ...prev, [key]: value };
       if (key === 'jobCode') {
-        next.jobName = value;
+        if (!prev.originalJobCode && prev.jobCode && prev.jobCode !== 'New Job') {
+          next.originalJobCode = prev.jobCode;
+        }
+        if (!prev.odooLink && (!prev.jobName || prev.jobName === 'New Job' || prev.jobName === prev.jobCode)) {
+          next.jobName = value;
+        }
       }
       return next;
     });
 
-    if (key === 'jobCode' || key === 'jobName') {
+    if (key === 'jobName') {
       setSettings((s) => ({ ...s, projectTitle: value || 'New Job' }));
     }
     if (key === 'customerName') {
@@ -280,6 +285,46 @@ export const JobDetailsTab: React.FC<JobDetailsTabProps> = ({
                 onChange={(e) => updateField('jobCode', e.target.value)}
                 className="min-w-0 flex-1 h-[21px] border border-[#7f9db9] bg-white px-1.5 py-0 text-[12px] text-[#111] focus:border-[#3399ff] outline-none"
               />
+              <button
+                type="button"
+                onClick={() => {
+                  if (jobDetails.originalJobCode) {
+                    setJobDetails((prev) => ({
+                      ...prev,
+                      jobCode: prev.originalJobCode || prev.jobCode,
+                    }));
+                    return;
+                  }
+                  const auto = settings.autoJobCode || {
+                    enabled: true,
+                    prefix: '',
+                    counter: 1,
+                    suffix: '',
+                  };
+                  const generated = `${auto.prefix}${auto.counter}${auto.suffix}`;
+                  setJobDetails((prev) => ({
+                    ...prev,
+                    jobCode: generated,
+                    originalJobCode: generated,
+                  }));
+                  setSettings((prev) => ({
+                    ...prev,
+                    autoJobCode: {
+                      ...(prev.autoJobCode || auto),
+                      counter: auto.counter + 1,
+                    },
+                  }));
+                }}
+                title={
+                  jobDetails.originalJobCode
+                    ? `Restore original Job Code (${jobDetails.originalJobCode})`
+                    : 'Generate Job Code'
+                }
+                aria-label="Restore or generate Job Code"
+                className="ml-1 w-[22px] h-[21px] shrink-0 border border-[#adadad] bg-gradient-to-b from-[#f5f5f5] to-[#e1e1e1] hover:from-[#e8f1fb] hover:to-[#cde4fc] hover:border-[#0078d7] text-[12px] leading-none text-[#222] flex items-center justify-center cursor-pointer rounded-[1px]"
+              >
+                ↻
+              </button>
             </div>
             <div className="flex min-w-0 items-center">
               <label htmlFor="job-details-date-required" className={fieldLabel}>Date Required</label>

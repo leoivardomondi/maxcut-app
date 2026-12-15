@@ -1752,6 +1752,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       ...DEFAULT_JOB_DETAILS,
       jobName: nextJobCode,
       jobCode: nextJobCode,
+      originalJobCode: nextJobCode !== 'New Job' ? nextJobCode : undefined,
     });
     setActiveTab('input');
     setIsDirty(false);

@@ -442,6 +442,7 @@ export interface LibraryItemRecord {
 export interface JobDetails {
   jobName: string; // Job Code / Project name
   jobCode: string;
+  originalJobCode?: string;
   jobReference: string;
   quoteNumber: string;
   invoiceNumber: string;
