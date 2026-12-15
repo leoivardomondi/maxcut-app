@@ -420,18 +420,19 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
           </div>
 
           {/* Radial Studio-Grey Canvas Area */}
-          <div
-            ref={canvasRef}
-            data-layout-canvas
-            className="flex-1 min-h-0 relative overflow-auto flex pl-[258px] pr-[20px]"
-            style={{
-              containerType: 'size',
-              alignItems: 'safe center',
-              justifyContent: 'safe center',
-              background: 'radial-gradient(circle at 52% 48%, #d8d4d4 0%, #b8b0b0 55%, #aba2a2 100%)',
-            }}
-            onClick={() => setSelectedInstanceId(null)}
-          >
+          <div className="relative flex-1 min-h-0 overflow-hidden flex">
+            <div
+              ref={canvasRef}
+              data-layout-canvas
+              className="flex-1 min-h-0 overflow-auto flex pl-[258px] pr-[20px]"
+              style={{
+                containerType: 'size',
+                alignItems: 'safe center',
+                justifyContent: 'safe center',
+                background: 'radial-gradient(circle at 52% 48%, #d8d4d4 0%, #b8b0b0 55%, #aba2a2 100%)',
+              }}
+              onClick={() => setSelectedInstanceId(null)}
+            >
             {/* Floating Left Translucent Cards (x=22, y=18) */}
             <div
               className="absolute left-[22px] top-[18px] z-20 w-[216px] flex flex-col gap-3 pointer-events-auto"
@@ -926,6 +927,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
 
             </svg>
 
+            </div>
           </div>
 
           {/* Bottom-right copy count and grain direction stay fixed to the diagram viewport. */}
