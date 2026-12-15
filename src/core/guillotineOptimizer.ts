@@ -1077,6 +1077,137 @@ function repeatedSizeBlocks(
   return candidates;
 }
 
+function stripTailBlock(
+  sheet: OptimizedSheet,
+  inputs: PartRequest[],
+  material: SheetMaterial,
+  settings: OptimizationSettings,
+  maxStages: number,
+): OptimizedSheet[] {
+  if (inputs.length < 3) return [];
+  const byId = new Map(sheet.parts.map(part => [part.instanceId, part]));
+  const kerf = sheet.kerf;
+  const usableLength = sheet.sheetLength - sheet.trimLeft - sheet.trimRight;
+  const usableWidth = sheet.sheetWidth - sheet.trimTop - sheet.trimBottom;
+  if (usableLength <= EPS || usableWidth <= EPS) return [];
+
+  // Group placed parts into full-height left columns (x ≈ trimLeft with nothing below them)
+  // vs. a right-hand block where >= 2 equal-length top strips sit above shorter tail parts.
+  const topParts = sheet.parts
+    .filter(p => Math.abs(p.x - sheet.trimLeft) <= kerf + EPS)
+    .sort((a, b) => a.y - b.y);
+  if (topParts.length < 2) return [];
+
+  // Find a contiguous prefix of full-length left columns (no other part shares their y-band)
+  let splitIdx = 0;
+  while (splitIdx < topParts.length) {
+    const col = topParts[splitIdx];
+    const hasBelow = sheet.parts.some(
+      other =>
+        other !== col &&
+        other.y < col.y + col.height - EPS &&
+        other.y + other.height > col.y + EPS &&
+        other.x >= col.x + col.width - EPS
+    );
+    if (hasBelow) break;
+    // Also stop once we reach the shorter equal-length top band
+    if (splitIdx > 0 && Math.abs(col.width - topParts[0].width) > EPS) break;
+    splitIdx++;
+  }
+
+  const leftCols = topParts.slice(0, splitIdx);
+  const leftIds = new Set(leftCols.map(p => p.instanceId));
+  const rightParts = sheet.parts.filter(p => !leftIds.has(p.instanceId));
+  if (rightParts.length < 3) return [];
+
+  // In the right-hand block, check if all top-edge parts share a common length L
+  const rightTop = rightParts
+    .filter(p => Math.abs(p.x - sheet.trimLeft) <= kerf + EPS)
+    .sort((a, b) => a.y - b.y);
+  if (rightTop.length < 2) return [];
+  const bandLength = rightTop[0].width;
+  if (!rightTop.every(p => Math.abs(p.width - bandLength) <= EPS)) return [];
+
+  const rightTopIds = new Set(rightTop.map(p => p.instanceId));
+  const tailParts = rightParts.filter(p => !rightTopIds.has(p.instanceId));
+  if (tailParts.length === 0) return [];
+
+  const tailY = leftCols.length
+    ? Math.max(...leftCols.map(p => p.y + p.height)) + kerf
+    : sheet.trimTop;
+  const tailX = sheet.trimLeft + bandLength + kerf;
+  const remLength = sheet.trimLeft + usableLength - tailX;
+  const remWidth = sheet.trimTop + usableWidth - tailY;
+  if (remLength <= EPS || remWidth <= EPS) return [];
+
+  // Verify the right-hand top band fits horizontally in remWidth
+  const topBandWidth = rightTop.reduce((sum, p, i) => sum + p.height + (i > 0 ? kerf : 0), 0);
+  if (topBandWidth > remWidth + EPS) return [];
+
+  const inputsById = new Map(inputs.map(r => [r.instanceId, r]));
+  const tailRequests = tailParts
+    .map(p => inputsById.get(p.instanceId))
+    .filter((r): r is PartRequest => r !== undefined);
+  if (tailRequests.length !== tailParts.length) return [];
+
+  const stock: SheetMaterial = {
+    ...material,
+    length: remLength,
+    width: remWidth,
+    trimLeft: 0,
+    trimRight: 0,
+    trimTop: 0,
+    trimBottom: 0,
+  };
+
+  const candidates: OptimizedSheet[] = [];
+  for (const mode of ['length_first', 'width_first'] as const) {
+    const [packed] = packMaterialSingleStrategy(
+      [...tailRequests].sort((a, b) => b.orientations[0].w * b.orientations[0].h - a.orientations[0].w * a.orientations[0].h),
+      stock,
+      mode,
+      settings.minReusableOffcutDimension,
+      'maximize',
+      maxStages,
+      settings.layoutGrouping,
+      undefined,
+      'max_area',
+      'ordered',
+      1
+    );
+    if (!packed || packed.parts.length !== tailRequests.length) continue;
+
+    let cursorY = tailY;
+    const placedTopBand = rightTop.map(p => {
+      const placed = { ...p, x: sheet.trimLeft, y: cursorY };
+      cursorY += p.height + kerf;
+      return placed;
+    });
+    const placedTail = packed.parts.map(p => ({
+      ...byId.get(p.instanceId)!,
+      x: tailX + p.x,
+      y: tailY + p.y,
+      width: p.width,
+      height: p.height,
+      rotated: p.rotated,
+    }));
+
+    const parts = [...leftCols, ...placedTopBand, ...placedTail];
+    const preferred: { axis: 'x' | 'y'; at: number }[] = [
+      ...(leftCols.length ? [{ axis: 'y' as const, at: tailY - kerf }] : []),
+      { axis: 'x' as const, at: sheet.trimLeft + bandLength },
+    ];
+    const geometry = rebuildGuillotineCuts(sheet, parts, settings, preferred);
+    if (!geometry) continue;
+    const signature = [
+      `${sheet.sheetLength.toFixed(3)}x${sheet.sheetWidth.toFixed(3)}`,
+      ...parts.map(part => buildPartGroupingKey(part, settings.layoutGrouping)).sort(),
+    ].join('|');
+    candidates.push({ ...sheet, ...geometry, parts, signature });
+  }
+  return candidates;
+}
+
 function improveSheetOffcuts(
   sheets: OptimizedSheet[],
   requests: PartRequest[],
@@ -1189,7 +1320,10 @@ function improveSheetOffcuts(
       }
       consider(candidates);
     }
-    const grouped = group.map((sheet, index) => repeatedSizeBlocks(sheet, inputs[index], material, settings, maxStages));
+    const grouped = group.map((sheet, index) => [
+      ...repeatedSizeBlocks(sheet, inputs[index], material, settings, maxStages),
+      ...stripTailBlock(sheet, inputs[index], material, settings, maxStages),
+    ]);
     for (const candidate of grouped[0]) {
       const copies = grouped.slice(1).map(options => options.find(sheet => sheet.signature === candidate.signature));
       if (copies.every(copy => copy !== undefined)) consider([candidate, ...copies]);
@@ -1906,6 +2040,7 @@ function optimizeForMaterial(
   if (mode === 'normal' && wastagePlacement === 'maximize') {
     chosen = improveSheetOffcuts(chosen, processedRequests, material, settings, maxStages);
     chosen = reuseLayoutOffcuts(chosen, processedRequests, material, settings, maxStages);
+    chosen = improveSheetOffcuts(chosen, processedRequests, material, settings, maxStages);
     if (!settings.lockedSheetIds?.length && !Object.keys(settings.manualPlacementOverrides ?? {}).length &&
       !processedRequests.some(part => part.compositeParts)) {
       const regrouped = chosen.map(sheet => compactStripUpward(sheet, settings));
