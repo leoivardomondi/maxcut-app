@@ -1722,7 +1722,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
           const widStr = formatDimension(p.cutWidth, unit, true);
 
           records.push({
-            title: p.name || 'Panel',
+            title: p.name || '',
             group: p.groupTag || '',
             material: sheet.materialName,
             cutLengthStr: lenStr,
@@ -1802,7 +1802,11 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
       const botTxt = rec.edgL2 ? `${rec.cutLengthStr} - ${rec.edgL2}` : rec.cutLengthStr;
       const leftTxt = rec.edgW1 ? `${rec.cutWidthStr} - ${rec.edgW1}` : rec.cutWidthStr;
       const rightTxt = rec.edgW2 ? `${rec.cutWidthStr} - ${rec.edgW2}` : rec.cutWidthStr;
-      const titleWithNotes = rec.rawNotes ? `${rec.title} - ${rec.rawNotes}` : rec.title;
+      const titleWithNotes = rec.rawNotes
+        ? rec.title
+          ? `${rec.title} - ${rec.rawNotes}`
+          : rec.rawNotes
+        : rec.title;
       const eL1 = rec.edgL1 || '0';
       const eL2 = rec.edgL2 || '0';
       const eW1 = rec.edgW1 || '0';
@@ -1848,7 +1852,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
       if (tpl.variant === '60x40_layout1') {
         return `
           <div style="width:60mm;height:40mm;box-sizing:border-box;padding:1.8mm 2mm;background:#fff;page-break-inside:avoid;font-family:Arial,sans-serif;color:#000;display:flex;flex-direction:column;justify-content:space-between;font-size:7.6pt;line-height:1.15;overflow:hidden;">
-            <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(titleWithNotes)}</div>
+            <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${titleWithNotes ? esc(titleWithNotes) : '&nbsp;'}</div>
             <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(rec.material)}</div>
             <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(`${eL1} - ${eL2} - ${eW1} - ${eW2}`)}</div>
             <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobRefCombined)}</div>
@@ -1903,7 +1907,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
             <div style="position:absolute;left:0.5mm;top:3.8mm;bottom:3.8mm;width:3.2mm;display:flex;align-items:center;justify-content:center;"><span style="font-size:6.5pt;white-space:nowrap;transform:rotate(-90deg);">${esc(leftTxt)}</span></div>
             <div style="position:absolute;right:0.5mm;top:3.8mm;bottom:3.8mm;width:3.2mm;display:flex;align-items:center;justify-content:center;"><span style="font-size:6.5pt;white-space:nowrap;transform:rotate(90deg);">${esc(rightTxt)}</span></div>
             <div style="position:absolute;top:3.8mm;bottom:3.8mm;left:3.8mm;right:3.8mm;box-sizing:border-box;padding:1.1mm 1.3mm;${rec.edgL1 ? 'border-top:1.5px solid #000;' : ''}${rec.edgL2 ? 'border-bottom:1.5px solid #000;' : ''}${rec.edgW1 ? 'border-left:1.5px solid #000;' : ''}${rec.edgW2 ? 'border-right:1.5px solid #000;' : ''}display:flex;flex-direction:column;justify-content:space-between;font-size:6.2pt;line-height:1.14;overflow:hidden;">
-              <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(titleWithNotes)}</div>
+              <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${titleWithNotes ? esc(titleWithNotes) : '&nbsp;'}</div>
               <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(rec.material)}</div>
               <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobRefCombined)}</div>
               <div style="display:flex;justify-content:space-between;gap:1mm;">
@@ -1944,7 +1948,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
       if (tpl.variant === 'letter_30') {
         return `
           <div style="width:66.7mm;height:25.4mm;box-sizing:border-box;padding:1.2mm 1.8mm;background:#fff;page-break-inside:avoid;font-family:Arial,sans-serif;color:#000;display:flex;flex-direction:column;justify-content:space-between;font-size:6.2pt;line-height:1.15;overflow:hidden;">
-            <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(titleWithNotes)}</div>
+            <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${titleWithNotes ? esc(titleWithNotes) : '&nbsp;'}</div>
             <div style="display:flex;justify-content:space-between;gap:1mm;">
               <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobRefCombined)}</span>
               <span style="shrink:0;">${rec.symbol}</span>
@@ -1995,7 +1999,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
             <span style="font-size:${outerFontPt};white-space:nowrap;transform:rotate(90deg);">${esc(rightTxt)}</span>
           </div>
           <div style="position:absolute;top:${insetY};bottom:${insetY};left:${insetX};right:${insetX};box-sizing:border-box;padding:${innerPad};${rec.edgL1 ? `border-top:${borderWidth} solid #000;` : ''}${rec.edgL2 ? `border-bottom:${borderWidth} solid #000;` : ''}${rec.edgW1 ? `border-left:${borderWidth} solid #000;` : ''}${rec.edgW2 ? `border-right:${borderWidth} solid #000;` : ''}display:flex;flex-direction:column;justify-content:space-between;font-size:${innerFontPt};line-height:1.25;overflow:hidden;">
-            <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(titleWithNotes)}</div>
+            <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${titleWithNotes ? esc(titleWithNotes) : '&nbsp;'}</div>
             <div style="display:flex;justify-content:space-between;gap:1mm;">
               <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobRefCombined)}</span>
               ${tpl.qrNote ? `<span style="shrink:0;">${rec.symbol}</span>` : ''}
