@@ -1658,6 +1658,34 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [currentPlan, emptyResult, edgingMaterials, edgingItems, groups]);
 
   const reOptimize = useCallback(() => {
+    const curCode = (jobDetails.jobCode || '').trim();
+    if (!curCode || curCode === 'New Job') {
+      if (jobDetails.originalJobCode) {
+        const restored = jobDetails.originalJobCode;
+        setJobDetailsRaw((prev) => ({ ...prev, jobCode: restored }));
+      } else {
+        const auto = projectSettings.autoJobCode || {
+          enabled: true,
+          prefix: '',
+          counter: 1,
+          suffix: '',
+        };
+        const generated = `${auto.prefix}${auto.counter}${auto.suffix}`;
+        setJobDetailsRaw((prev) => ({
+          ...prev,
+          jobCode: generated,
+          originalJobCode: generated,
+        }));
+        setProjectSettings((prev) => ({
+          ...prev,
+          autoJobCode: {
+            ...(prev.autoJobCode || auto),
+            counter: auto.counter + 1,
+          },
+        }));
+      }
+    }
+
     if (currentPlan) {
       // No changes in input items or layout settings: preserve the existing panel layout without moving panels.
       setActiveTab('layout');
@@ -1665,7 +1693,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     setOptimizationRequested(true);
     setOptimizationRevision(revision => revision + 1);
-  }, [currentPlan, setActiveTab]);
+  }, [currentPlan, jobDetails.jobCode, jobDetails.originalJobCode, projectSettings.autoJobCode, setActiveTab]);
 
   const optimizeWithoutReference = useCallback(() => runOptimization(effectivePanels, materials,
     edgingMaterials, { ...settings, referenceLayouts: undefined }, grainMatchGroups),
