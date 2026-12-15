@@ -1857,8 +1857,8 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
             <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(`${eL1} - ${eL2} - ${eW1} - ${eW2}`)}</div>
             <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobRefCombined)}</div>
             <div style="display:flex;justify-content:space-between;gap:1mm;">
-              <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobDetails.customerName || '')}</span>
-              <span style="white-space:nowrap;shrink:0;">${esc(rec.cutSize)}</span>
+              <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobDetails.customerName || '')}</span>
+              <span style="white-space:nowrap;flex-shrink:0;">${esc(rec.cutSize)}</span>
             </div>
             <div style="display:flex;justify-content:space-between;gap:1mm;">
               <span>${esc(dateReqStr)}</span>
@@ -1902,17 +1902,21 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
       if (tpl.variant === '60x40_visual') {
         return `
           <div style="width:60mm;height:40mm;box-sizing:border-box;position:relative;background:#fff;page-break-inside:avoid;font-family:Arial,sans-serif;color:#000;overflow:hidden;">
-            <div style="position:absolute;top:0.5mm;left:3.8mm;right:3.8mm;height:3.2mm;display:flex;align-items:center;justify-content:center;font-size:6.5pt;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(topTxt)}</div>
-            <div style="position:absolute;bottom:0.5mm;left:3.8mm;right:3.8mm;height:3.2mm;display:flex;align-items:center;justify-content:center;font-size:6.5pt;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:rotate(180deg);">${esc(botTxt)}</div>
-            <div style="position:absolute;left:0.5mm;top:3.8mm;bottom:3.8mm;width:3.2mm;display:flex;align-items:center;justify-content:center;"><span style="font-size:6.5pt;white-space:nowrap;transform:rotate(-90deg);">${esc(leftTxt)}</span></div>
-            <div style="position:absolute;right:0.5mm;top:3.8mm;bottom:3.8mm;width:3.2mm;display:flex;align-items:center;justify-content:center;"><span style="font-size:6.5pt;white-space:nowrap;transform:rotate(90deg);">${esc(rightTxt)}</span></div>
+            <div style="position:absolute;top:0.5mm;left:3.8mm;right:3.8mm;height:3.2mm;display:flex;align-items:center;justify-content:center;font-size:6.5pt;line-height:1;overflow:hidden;">
+              <span style="display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(topTxt)}</span>
+            </div>
+            <div style="position:absolute;bottom:0.5mm;left:3.8mm;right:3.8mm;height:3.2mm;display:flex;align-items:center;justify-content:center;font-size:6.5pt;line-height:1;overflow:hidden;transform:rotate(180deg);">
+              <span style="display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(botTxt)}</span>
+            </div>
+            <div style="position:absolute;left:0.5mm;top:3.8mm;bottom:3.8mm;width:3.2mm;display:flex;align-items:center;justify-content:center;overflow:hidden;"><span style="display:block;max-width:32mm;font-size:6.5pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:rotate(-90deg);">${esc(leftTxt)}</span></div>
+            <div style="position:absolute;right:0.5mm;top:3.8mm;bottom:3.8mm;width:3.2mm;display:flex;align-items:center;justify-content:center;overflow:hidden;"><span style="display:block;max-width:32mm;font-size:6.5pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:rotate(90deg);">${esc(rightTxt)}</span></div>
             <div style="position:absolute;top:3.8mm;bottom:3.8mm;left:3.8mm;right:3.8mm;box-sizing:border-box;padding:1.1mm 1.3mm;${rec.edgL1 ? 'border-top:1.5px solid #000;' : ''}${rec.edgL2 ? 'border-bottom:1.5px solid #000;' : ''}${rec.edgW1 ? 'border-left:1.5px solid #000;' : ''}${rec.edgW2 ? 'border-right:1.5px solid #000;' : ''}display:flex;flex-direction:column;justify-content:space-between;font-size:6.2pt;line-height:1.14;overflow:hidden;">
               <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${titleWithNotes ? esc(titleWithNotes) : '&nbsp;'}</div>
               <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(rec.material)}</div>
               <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobRefCombined)}</div>
               <div style="display:flex;justify-content:space-between;gap:1mm;">
-                <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobDetails.customerName || '')}</span>
-                <span style="white-space:nowrap;shrink:0;">${esc(rec.cutSize)}</span>
+                <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobDetails.customerName || '')}</span>
+                <span style="white-space:nowrap;flex-shrink:0;">${esc(rec.cutSize)}</span>
               </div>
               <div style="display:flex;justify-content:space-between;gap:1mm;">
                 <span>${esc(dateReqStr)}</span>
@@ -1936,7 +1940,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
         return `
           <div style="width:70mm;height:25.4mm;box-sizing:border-box;padding:1.5mm 2.5mm;background:#fff;page-break-inside:avoid;font-family:Arial,sans-serif;color:#000;display:flex;align-items:center;justify-content:space-between;gap:2mm;overflow:hidden;">
             <div style="flex:1;min-width:0;text-align:center;font-size:8pt;line-height:1.2;word-break:break-word;">${esc(rec.title)}</div>
-            <div style="width:18mm;shrink:0;text-align:center;font-size:8pt;line-height:1.6;">
+            <div style="width:18mm;flex-shrink:0;text-align:center;font-size:8pt;line-height:1.6;">
               <div>${esc(rec.cutLengthStr)}</div>
               <div>${esc(rec.cutWidthStr)}</div>
             </div>
@@ -1950,16 +1954,16 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
           <div style="width:66.7mm;height:25.4mm;box-sizing:border-box;padding:1.2mm 1.8mm;background:#fff;page-break-inside:avoid;font-family:Arial,sans-serif;color:#000;display:flex;flex-direction:column;justify-content:space-between;font-size:6.2pt;line-height:1.15;overflow:hidden;">
             <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${titleWithNotes ? esc(titleWithNotes) : '&nbsp;'}</div>
             <div style="display:flex;justify-content:space-between;gap:1mm;">
-              <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobRefCombined)}</span>
-              <span style="shrink:0;">${rec.symbol}</span>
+              <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobRefCombined)}</span>
+              <span style="flex-shrink:0;">${rec.symbol}</span>
             </div>
             <div style="display:flex;justify-content:space-between;gap:1mm;">
-              <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;">${esc(rec.material)}</span>
-              <span style="white-space:nowrap;shrink:0;">${esc(rec.cutSize)}</span>
+              <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(rec.material)}</span>
+              <span style="white-space:nowrap;flex-shrink:0;">${esc(rec.cutSize)}</span>
             </div>
             <div style="display:flex;justify-content:space-between;gap:1mm;">
-              <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobDetails.customerName || '')}</span>
-              <span style="white-space:nowrap;shrink:0;">Sheet ${rec.sheetIndex} of ${rec.sheetTotalForMaterial}</span>
+              <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobDetails.customerName || '')}</span>
+              <span style="white-space:nowrap;flex-shrink:0;">Sheet ${rec.sheetIndex} of ${rec.sheetTotalForMaterial}</span>
             </div>
             <div style="display:flex;justify-content:space-between;gap:1mm;">
               <span>${esc(dateReqStr)}</span>
@@ -1990,45 +1994,49 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
       const borderWidth = isExactA421 ? '1.5pt' : '1.5px';
       return `
         <div style="width:${tpl.widthMm}mm;height:${tpl.heightMm}mm;box-sizing:border-box;position:relative;background:#fff;page-break-inside:avoid;font-family:${fontFamily};color:#000;overflow:hidden;">
-          <div style="position:absolute;top:${outerVertOffset};left:${insetX};right:${insetX};height:${outerVertH};display:flex;align-items:flex-end;justify-content:center;font-size:${outerFontPt};line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(topTxt)}</div>
-          <div style="position:absolute;bottom:${outerVertOffset};left:${insetX};right:${insetX};height:${outerVertH};display:flex;align-items:flex-end;justify-content:center;font-size:${outerFontPt};line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:rotate(180deg);">${esc(botTxt)}</div>
-          <div style="position:absolute;left:${outerSideOffset};top:0;bottom:0;width:${outerSideW};display:flex;align-items:center;justify-content:center;">
-            <span style="font-size:${outerFontPt};white-space:nowrap;transform:rotate(-90deg);">${esc(leftTxt)}</span>
+          <div style="position:absolute;top:${outerVertOffset};left:${insetX};right:${insetX};height:${outerVertH};display:flex;align-items:flex-end;justify-content:center;font-size:${outerFontPt};line-height:1;overflow:hidden;">
+            <span style="display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(topTxt)}</span>
           </div>
-          <div style="position:absolute;right:${outerSideOffset};top:0;bottom:0;width:${outerSideW};display:flex;align-items:center;justify-content:center;">
-            <span style="font-size:${outerFontPt};white-space:nowrap;transform:rotate(90deg);">${esc(rightTxt)}</span>
+          <div style="position:absolute;bottom:${outerVertOffset};left:${insetX};right:${insetX};height:${outerVertH};display:flex;align-items:flex-end;justify-content:center;font-size:${outerFontPt};line-height:1;overflow:hidden;transform:rotate(180deg);">
+            <span style="display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(botTxt)}</span>
+          </div>
+          <div style="position:absolute;left:${outerSideOffset};top:${insetY};bottom:${insetY};width:${outerSideW};display:flex;align-items:center;justify-content:center;overflow:hidden;">
+            <span style="display:block;max-width:${Math.max(18, tpl.heightMm - 10)}mm;font-size:${outerFontPt};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:rotate(-90deg);">${esc(leftTxt)}</span>
+          </div>
+          <div style="position:absolute;right:${outerSideOffset};top:${insetY};bottom:${insetY};width:${outerSideW};display:flex;align-items:center;justify-content:center;overflow:hidden;">
+            <span style="display:block;max-width:${Math.max(18, tpl.heightMm - 10)}mm;font-size:${outerFontPt};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:rotate(90deg);">${esc(rightTxt)}</span>
           </div>
           <div style="position:absolute;top:${insetY};bottom:${insetY};left:${insetX};right:${insetX};box-sizing:border-box;padding:${innerPad};${rec.edgL1 ? `border-top:${borderWidth} solid #000;` : ''}${rec.edgL2 ? `border-bottom:${borderWidth} solid #000;` : ''}${rec.edgW1 ? `border-left:${borderWidth} solid #000;` : ''}${rec.edgW2 ? `border-right:${borderWidth} solid #000;` : ''}display:flex;flex-direction:column;justify-content:space-between;font-size:${innerFontPt};line-height:1.25;overflow:hidden;">
-            <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${titleWithNotes ? esc(titleWithNotes) : '&nbsp;'}</div>
-            <div style="display:flex;justify-content:space-between;gap:1mm;">
-              <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobRefCombined)}</span>
-              ${tpl.qrNote ? `<span style="shrink:0;">${rec.symbol}</span>` : ''}
+            <div style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${titleWithNotes ? esc(titleWithNotes) : '&nbsp;'}</div>
+            <div style="display:flex;justify-content:space-between;gap:1mm;min-width:0;">
+              <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobRefCombined)}</span>
+              ${tpl.qrNote ? `<span style="flex-shrink:0;">${rec.symbol}</span>` : ''}
             </div>
-            <div style="display:flex;justify-content:space-between;gap:1mm;">
-              <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;">${esc(rec.material)}</span>
-              <span style="white-space:nowrap;shrink:0;">${esc(sizeStr)}</span>
+            <div style="display:flex;justify-content:space-between;gap:1mm;min-width:0;">
+              <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(rec.material)}</span>
+              <span style="white-space:nowrap;flex-shrink:0;">${esc(sizeStr)}</span>
             </div>
             ${
               tpl.qrNote
-                ? `<div style="display:flex;align-items:flex-end;justify-content:space-between;gap:1mm;">
+                ? `<div style="display:flex;align-items:flex-end;justify-content:space-between;gap:1mm;min-width:0;">
                     <div style="line-height:1.3;min-width:0;flex:1;">
                       <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobDetails.customerName || '')}</div>
-                      <div>${esc(dateReqStr)}</div>
+                      <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(dateReqStr)}</div>
                     </div>
-                    <div style="shrink:0;display:flex;align-items:center;">${generateQrMatrixSvg(rec.notes, 24)}</div>
-                    <div style="text-align:right;line-height:1.3;shrink:0;">
+                    <div style="flex-shrink:0;display:flex;align-items:center;">${generateQrMatrixSvg(rec.notes, 24)}</div>
+                    <div style="text-align:right;line-height:1.3;flex-shrink:0;white-space:nowrap;">
                       <div>Sheet ${rec.sheetIndex} of ${rec.sheetTotalForMaterial}</div>
                       <div>Panel ${rec.panelIndexInMaterial} of ${rec.panelTotalInMaterial}</div>
                     </div>
                   </div>`
-                : `<div style="display:flex;justify-content:space-between;gap:1mm;">
-                    <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobDetails.customerName || '')}</span>
-                    <span style="white-space:nowrap;shrink:0;">Sheet ${rec.sheetIndex} of ${rec.sheetTotalForMaterial}</span>
+                : `<div style="display:flex;justify-content:space-between;gap:1mm;min-width:0;">
+                    <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(jobDetails.customerName || '')}</span>
+                    <span style="white-space:nowrap;flex-shrink:0;">Sheet ${rec.sheetIndex} of ${rec.sheetTotalForMaterial}</span>
                   </div>
-                  <div style="display:flex;justify-content:space-between;gap:1mm;">
-                    <span>${esc(dateReqStr)}</span>
-                    <span>${rec.symbol}</span>
-                    <span>Panel ${rec.panelIndexInMaterial} of ${rec.panelTotalInMaterial}</span>
+                  <div style="display:flex;justify-content:space-between;gap:1mm;min-width:0;">
+                    <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;">${esc(dateReqStr)}</span>
+                    <span style="flex-shrink:0;white-space:nowrap;">${rec.symbol}</span>
+                    <span style="flex-shrink:0;white-space:nowrap;">Panel ${rec.panelIndexInMaterial} of ${rec.panelTotalInMaterial}</span>
                   </div>`
             }
           </div>
