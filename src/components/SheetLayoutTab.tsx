@@ -927,35 +927,36 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
 
             </svg>
 
-            {/* Bottom-right copy count and grain direction, matching the original MaxCut viewport overlay. */}
-            <div
-              className="absolute right-[24px] bottom-[16px] z-20 flex flex-col items-center gap-2 pointer-events-auto"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <span className="text-[46px] font-bold leading-none text-white/55 tracking-tight select-none">
-                X{activeSheet.repeatCount}
-              </span>
-              {activeMaterial?.hasGrain ? (
-                <div
-                  role="img"
-                  aria-label={isPortrait ? 'Grain runs vertically' : 'Grain runs horizontally'}
-                  className="relative size-[clamp(64px,13cqh,96px)] drop-shadow-sm"
-                  style={{ transform: isPortrait ? undefined : `rotate(${flipLayout ? -90 : 90}deg)` }}
-                >
-                  <img src="/icons/maxcut/grainupdown.png" alt="" className="size-full object-contain" />
-                  <span className="absolute left-1/2 top-[57%] -translate-x-1/2 -translate-y-1/2 -rotate-90 text-[clamp(10px,1.8cqh,15px)] font-semibold leading-none text-white">
-                    Grain
-                  </span>
-                </div>
-              ) : (
-                <div role="img" aria-label="No Grain" className="relative size-[clamp(66px,13cqh,92px)] drop-shadow-sm select-none">
-                  <img src="/icons/maxcut/grainanydirection.png" alt="" className="size-full object-contain" />
-                  <span className="pointer-events-none absolute left-1/2 top-[44%] -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-[clamp(11px,1.95cqh,15px)] font-normal leading-none text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
-                    No Grain
-                  </span>
-                </div>
-              )}
-            </div>
+          </div>
+
+          {/* Bottom-right copy count and grain direction stay fixed to the diagram viewport. */}
+          <div
+            className="absolute right-[24px] bottom-[16px] z-20 flex flex-col items-center gap-2 pointer-events-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="text-[46px] font-bold leading-none text-white/55 tracking-tight select-none">
+              X{activeSheet.repeatCount}
+            </span>
+            {activeMaterial?.hasGrain ? (
+              <div
+                role="img"
+                aria-label={isPortrait ? 'Grain runs vertically' : 'Grain runs horizontally'}
+                className="relative size-[clamp(64px,13cqh,96px)] drop-shadow-sm"
+                style={{ transform: isPortrait ? undefined : `rotate(${flipLayout ? -90 : 90}deg)` }}
+              >
+                <img src="/icons/maxcut/grainupdown.png" alt="" className="size-full object-contain" />
+                <span className="absolute left-1/2 top-[57%] -translate-x-1/2 -translate-y-1/2 -rotate-90 text-[clamp(10px,1.8cqh,15px)] font-semibold leading-none text-white">
+                  Grain
+                </span>
+              </div>
+            ) : (
+              <div role="img" aria-label="No Grain" className="relative size-[clamp(66px,13cqh,92px)] drop-shadow-sm select-none">
+                <img src="/icons/maxcut/grainanydirection.png" alt="" className="size-full object-contain" />
+                <span className="pointer-events-none absolute left-1/2 top-[44%] -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-[clamp(11px,1.95cqh,15px)] font-normal leading-none text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                  No Grain
+                </span>
+              </div>
+            )}
           </div>
           {selectedPart && panelMenu?.sheet === safeIndex && panelMenu.instanceId === selectedPart.instanceId && (
             <LayoutPanelActions
