@@ -121,22 +121,6 @@ export const TextSettingsModal: React.FC<TextSettingsModalProps> = ({
               <div className="space-y-2.5 pl-20">
                 <div className="flex items-center justify-between max-w-[420px]">
                   <span className="text-[12px] text-[#111]">
-                    Hide panel dimensions that do not fit
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={textConfig.screenHideDimensionsThatDoNotFit}
-                    onChange={(e) =>
-                      setTextConfig((p) => ({
-                        ...p,
-                        screenHideDimensionsThatDoNotFit: e.target.checked,
-                      }))
-                    }
-                    className="w-4 h-4 rounded-[2px] text-[#0078d7] border-[#767676] cursor-pointer"
-                  />
-                </div>
-                <div className="flex items-center justify-between max-w-[420px]">
-                  <span className="text-[12px] text-[#111]">
                     Panel label should rotate relative to the longest side
                   </span>
                   <input

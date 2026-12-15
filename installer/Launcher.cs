@@ -117,6 +117,7 @@ static class Launcher
         private readonly Button updateBtn;
         private readonly Button launchBtn;
         private readonly Button rollbackBtn;
+        private readonly Button recheckBtn;
         private readonly Button closeBtn;
         private GithubReleaseInfo latestRelease;
         private bool busy;
@@ -127,7 +128,7 @@ static class Launcher
             autoUpdate = startAutoUpdate;
 
             Text = "MaxCut Launcher";
-            ClientSize = new Size(520, 360);
+            ClientSize = new Size(520, 400);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -237,6 +238,15 @@ static class Launcher
             rollbackBtn.Click += (s, e) => DoRollback();
             Controls.Add(rollbackBtn);
 
+            recheckBtn = new Button
+            {
+                Text = "Recheck Latest Version",
+                Location = new Point(16, 350),
+                Size = new Size(160, 30)
+            };
+            recheckBtn.Click += async (s, e) => await CheckForUpdatesAsync(false);
+            Controls.Add(recheckBtn);
+
             closeBtn = new Button
             {
                 Text = "Close",
@@ -246,7 +256,7 @@ static class Launcher
             closeBtn.Click += (s, e) => Close();
             Controls.Add(closeBtn);
 
-            Shown += async (s, e) => await CheckForUpdatesAsync();
+            Shown += async (s, e) => await CheckForUpdatesAsync(true);
         }
 
         private void DoRollback()
@@ -267,6 +277,7 @@ static class Launcher
             busy = isBusy;
             updateBtn.Enabled = !isBusy && latestRelease != null && IsNewerThanInstalled(latestRelease.Version);
             launchBtn.Enabled = !isBusy;
+            recheckBtn.Enabled = !isBusy;
             closeBtn.Enabled = !isBusy;
             progressBar.Style = marquee ? ProgressBarStyle.Marquee : ProgressBarStyle.Continuous;
             if (!isBusy && !marquee) progressBar.Value = 0;
@@ -281,7 +292,7 @@ static class Launcher
                    latestVer > installedVer;
         }
 
-        private async Task CheckForUpdatesAsync()
+        private async Task CheckForUpdatesAsync(bool allowAutoUpdate)
         {
             SetBusy(true, true);
             try
@@ -303,7 +314,7 @@ static class Launcher
                         ? "MaxCut " + latestRelease.Version + " is ready to install."
                         : latestRelease.Notes.Replace("\r\n", "\n").Replace("\n", "\r\n");
                     SetBusy(false, false);
-                    if (autoUpdate)
+                    if (autoUpdate && allowAutoUpdate)
                     {
                         await RunUpdateAsync();
                     }

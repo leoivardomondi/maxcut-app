@@ -296,7 +296,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
   const vbH = viewH + margin * 2;
   // At 100%, leave room for dimensions and the controls around the sheet.
   const fitHeight = Math.min(96, 86 * vbH / viewH);
-  const fittedWidth = `min(${fitHeight * vbW / vbH * zoom}cqh, ${78 * zoom}cqw)`;
+  const fittedWidth = `min(${fitHeight * vbW / vbH * zoom}cqh, ${100 * zoom}cqw)`;
 
   const mapRect = (sx: number, sy: number, sw: number, sh: number) => {
     const rawX = isPortrait ? sy : sx;
@@ -423,7 +423,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
           <div
             ref={canvasRef}
             data-layout-canvas
-            className="flex-1 min-h-0 relative overflow-auto flex"
+            className="flex-1 min-h-0 relative overflow-auto flex pl-[258px] pr-[20px]"
             style={{
               containerType: 'size',
               alignItems: 'safe center',
@@ -472,7 +472,7 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
 
               {/* Card B: Edging Legend */}
               {usedEdgingOnSheet.length > 0 && (
-                <div className="bg-[#e6e3e3]/92 rounded-[6px] px-4 py-3 shadow-[0_1px_4px_rgba(0,0,0,0.14)] text-[11.5px] text-[#111] space-y-2">
+                <div className="mt-2 bg-[#e6e3e3]/92 rounded-[6px] px-4 py-3 shadow-[0_1px_4px_rgba(0,0,0,0.14)] text-[11.5px] text-[#111] space-y-2">
                   <div className="text-center font-bold text-[12px] text-[#000]">
                     Edging Legend
                   </div>
@@ -679,7 +679,6 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                   horizontal: formatDimension(hDimVal, unit, true), vertical: formatDimension(vDimVal, unit, true),
                   labelSize: strokeUnit * 11 * panelFontScale, dimensionSize: strokeUnit * 9.5 * dimFontScale,
                   inset: strokeUnit * 4, rotateLabel: ts.screenRotateLabelToLongestSide,
-                  hideDimensions: ts.screenHideDimensionsThatDoNotFit,
                 });
 
                 const grooves = part.groovesList || [];

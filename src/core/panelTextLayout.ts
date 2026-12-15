@@ -28,12 +28,12 @@ function textWidth(text: string, fontSize: number) {
 }
 
 export function placePanelText({
-  x, y, width, height, label, horizontal, vertical, labelSize, dimensionSize, inset, rotateLabel, hideDimensions,
+  x, y, width, height, label, horizontal, vertical, labelSize, dimensionSize, inset, rotateLabel, hideDimensions = true,
 }: {
   x: number; y: number; width: number; height: number;
   label: string; horizontal: string; vertical: string;
   labelSize: number; dimensionSize: number; inset: number;
-  rotateLabel: boolean; hideDimensions: boolean;
+  rotateLabel: boolean; hideDimensions?: boolean;
 }): PanelText[] {
   const box = (text: string, x: number, y: number, fontSize: number, rotated: boolean): TextBox => {
     const textExtent = textWidth(text, fontSize) / 2;

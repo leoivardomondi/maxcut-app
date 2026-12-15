@@ -31,7 +31,7 @@ const mmToIn = (mm: number) => mm / 25.4;
 describe('Sheet diagram text', () => {
   const options = {
     x: 0, y: 0, width: 80, height: 180, label: '10', horizontal: '384 mm', vertical: '2400 mm',
-    labelSize: 11, dimensionSize: 9, inset: 4, rotateLabel: true, hideDimensions: true,
+    labelSize: 11, dimensionSize: 9, inset: 4, rotateLabel: true,
   };
 
   it('keeps both measurements when there is room and orients the number to the panel', () => {
@@ -42,8 +42,17 @@ describe('Sheet diagram text', () => {
   });
 
   it('gives the panel number priority when a dimension would overlap it', () => {
-    const labels = placePanelText({ ...options, width: 23, height: 70 });
-    expect(labels.map(({ text }) => text)).toEqual(['10']);
+    const narrow = placePanelText({ ...options, width: 23, height: 70 });
+    const shallow = placePanelText({
+      ...options, width: 70, height: 23, horizontal: options.vertical, vertical: options.horizontal,
+    });
+    expect(narrow.map(({ text }) => text)).toEqual(['10']);
+    expect(shallow.map(({ text }) => text)).toEqual(['10']);
+  });
+
+  it('omits measurements that extend outside a small panel', () => {
+    const labels = placePanelText({ ...options, width: 22, height: 22, label: '1' });
+    expect(labels.map(({ text }) => text)).toEqual(['1']);
   });
 });
 
