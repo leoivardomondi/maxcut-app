@@ -10,6 +10,108 @@ export interface ImportedMaterialReference {
 export type ImportedProjectData = NonNullable<ParsedMc3Result['data']>;
 export const materialReferenceKey = (ref: ImportedMaterialReference) => `${ref.kind}:${ref.id}`;
 const normalized = (s?: string) => (s || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+const cleanAlphaNum = (s?: string) =>
+  (s || '')
+    .toLocaleLowerCase()
+    .replace(/[^a-z0-9.]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+const stripTrailingThickness = (s: string) =>
+  s.replace(/(?:^|\s)\d+(?:\.\d+)?\s*mm$/i, '').trim();
+const extractMmFromText = (s?: string): number | undefined => {
+  const m = (s || '').match(/(?:^|\s)(\d+(?:\.\d+)?)\s*mm\b/i);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+};
+
+/**
+ * Smart case-insensitive replacement suggester for the Unrecognized Materials dialog.
+ * Matches e.g. "WHITE WATERPROOF" -> "White Waterproof 18mm",
+ * "COIMBRA WATERPROOF" -> "Coimbra Waterproof 18mm",
+ * "MARINE BOARD" -> "Marine Board 18mm".
+ */
+export function suggestMaterialReplacement<
+  T extends { id: string; name: string; code?: string; importCode?: string; thickness?: number }
+>(
+  ref: Pick<ImportedMaterialReference, 'id' | 'name' | 'kind'>,
+  library: T[]
+): T | undefined {
+  const refClean = cleanAlphaNum(ref.name);
+  if (!refClean || library.length === 0) return undefined;
+
+  const refNoMm = stripTrailingThickness(refClean);
+  const refMm = extractMmFromText(ref.name);
+  const refTokens = refNoMm.split(' ').filter(Boolean);
+  if (refTokens.length === 0) return undefined;
+
+  const preferredMm = refMm ?? (ref.kind === 'sheet' ? 18 : 1);
+
+  let best: { item: T; score: number } | undefined;
+
+  for (const item of library) {
+    const aliases = [item.name, item.code, item.importCode].filter(Boolean) as string[];
+    const itemMm =
+      extractMmFromText(item.name) ??
+      (typeof item.thickness === 'number' && item.thickness > 0
+        ? Math.round(item.thickness * 25.4 * 10) / 10
+        : undefined);
+
+    // If the source explicitly requested a thickness (e.g. 9mm), penalize conflicting thickness heavily
+    const thicknessBonus =
+      refMm !== undefined
+        ? itemMm !== undefined && Math.abs(itemMm - refMm) < 0.25
+          ? 25
+          : itemMm !== undefined
+            ? -60
+            : 0
+        : itemMm !== undefined && Math.abs(itemMm - preferredMm) < 0.25
+          ? 8
+          : 0;
+
+    let itemScore = -Infinity;
+
+    for (const alias of aliases) {
+      const candClean = cleanAlphaNum(alias);
+      if (!candClean) continue;
+      const candNoMm = stripTrailingThickness(candClean);
+      const candTokens = candNoMm.split(' ').filter(Boolean);
+
+      // Tier 1: Exact case-insensitive normalized match
+      if (candClean === refClean) {
+        itemScore = Math.max(itemScore, 1000 + thicknessBonus);
+        continue;
+      }
+
+      // Tier 2: Exact case-insensitive match ignoring trailing thickness (e.g. "WHITE WATERPROOF" == "White Waterproof 18mm")
+      if (refNoMm && candNoMm === refNoMm) {
+        itemScore = Math.max(itemScore, 900 + thicknessBonus);
+        continue;
+      }
+
+      // Tier 3: Prefix match (e.g. "WHITE WATERPROOF" -> "White Waterproof MDF 18mm")
+      if (refNoMm && candNoMm.startsWith(`${refNoMm} `)) {
+        const extraLenPenalty = Math.min(40, candNoMm.length - refNoMm.length);
+        itemScore = Math.max(itemScore, 750 - extraLenPenalty + thicknessBonus);
+        continue;
+      }
+
+      // Tier 4: All tokens of ref appear in candidate (order-independent, case-insensitive)
+      if (candTokens.length > 0 && refTokens.every((t) => candTokens.includes(t))) {
+        const ratio = refTokens.length / candTokens.length;
+        if (ratio >= 0.5) {
+          itemScore = Math.max(itemScore, 500 + Math.round(ratio * 150) + thicknessBonus);
+        }
+      }
+    }
+
+    if (itemScore > 0 && (!best || itemScore > best.score)) {
+      best = { item, score: itemScore };
+    }
+  }
+
+  return best?.item;
+}
 
 export function sheetThicknessFromName(name: string): number | undefined {
   // A trailing single measurement can be a stock thickness. Avoid taking

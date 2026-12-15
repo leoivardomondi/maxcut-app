@@ -1,5 +1,9 @@
 import { useState } from 'react';
-import { ImportedMaterialReference, materialReferenceKey } from '../core/importMaterialMatching';
+import {
+  ImportedMaterialReference,
+  materialReferenceKey,
+  suggestMaterialReplacement,
+} from '../core/importMaterialMatching';
 import { useProjectStore } from '../store/useProjectStore';
 import { MaterialSelectorModal } from './MaterialSelectorModal';
 import { MaterialsDialog } from './MaterialsDialog';
@@ -11,15 +15,27 @@ export function MissingMaterialsDialog({ references, onUpdate, onCancel }: {
   onCancel: () => void;
 }) {
   const { materials, edgingMaterials } = useProjectStore();
-  const [replacements, setReplacements] = useState<Record<string, string>>({});
+  const [replacements, setReplacements] = useState<Record<string, string>>(() => {
+    const initial: Record<string, string> = {};
+    for (const ref of references) {
+      const suggested =
+        ref.kind === 'sheet'
+          ? suggestMaterialReplacement(ref, materials)
+          : suggestMaterialReplacement(ref, edgingMaterials);
+      if (suggested) {
+        initial[materialReferenceKey(ref)] = suggested.id;
+      }
+    }
+    return initial;
+  });
   const [selecting, setSelecting] = useState<ImportedMaterialReference | null>(null);
   const [manager, setManager] = useState<'sheets' | 'edging' | null>(null);
   const [error, setError] = useState('');
   const orderedReferences = [...references].sort((a, b) =>
     a.kind === b.kind ? 0 : a.kind === 'sheet' ? -1 : 1
   );
-  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/25 p-4 select-none" role="dialog" aria-modal="true" aria-label="Missing Materials">
-    <div className="w-[clamp(620px,60vw,860px)] h-[clamp(440px,74vh,645px)] max-w-[95vw] max-h-[92vh] font-sans text-[12px] flex flex-col rounded-[4px] border border-[#707070] bg-white text-[#111] shadow-[0_10px_32px_rgba(0,0,0,0.38)] overflow-hidden">
+  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-transparent p-4 select-none" role="dialog" aria-modal="true" aria-label="Missing Materials">
+    <div className="w-[clamp(620px,60vw,860px)] h-[clamp(440px,74vh,645px)] max-w-[95vw] max-h-[92vh] font-sans text-[12px] flex flex-col rounded-[8px] border border-[#a8a8a8] bg-white text-[#111] shadow-[0_12px_36px_rgba(0,0,0,0.28),0_0_1px_rgba(0,0,0,0.28)] overflow-hidden">
       <div className="flex items-center justify-between px-2.5 py-1.5 text-[12px] bg-white border-b border-[#dcdcdc] shrink-0">
         <div className="flex items-center gap-1.5">
           <MaxCutLogo className="w-3.5 h-3.5" />
