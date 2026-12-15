@@ -945,7 +945,20 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                   </span>
                 </div>
               ) : (
-                <img src="/icons/maxcut/grainanydirection.png" alt="No grain" className="size-[74px] object-contain drop-shadow-sm" />
+                <div
+                  role="img"
+                  aria-label="No Grain"
+                  className="relative size-[clamp(66px,13cqh,92px)] drop-shadow-sm select-none"
+                >
+                  <img
+                    src="/icons/maxcut/grainanydirection.png"
+                    alt=""
+                    className="size-full object-contain"
+                  />
+                  <span className="pointer-events-none absolute left-1/2 top-[44%] -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-[clamp(11px,1.95cqh,15px)] font-normal leading-none text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                    No Grain
+                  </span>
+                </div>
               )}
             </div>
           </div>
