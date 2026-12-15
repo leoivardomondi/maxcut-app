@@ -542,10 +542,14 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
             </div>
 
             {/* Center Interactive Sheet SVG */}
+            <div
+              className="relative shrink-0"
+              style={{ width: fittedWidth, aspectRatio: `${vbW} / ${vbH}` }}
+            >
             <svg
               ref={svgRef}
               data-sheet-diagram
-              style={{ width: fittedWidth, height: 'auto', aspectRatio: `${vbW} / ${vbH}` }}
+              style={{ width: '100%', height: '100%' }}
               viewBox={`0 0 ${vbW} ${vbH}`}
               onPointerMove={handleSvgPointerMove}
               onPointerUp={() => setDragState(null)}
@@ -925,61 +929,37 @@ export const SheetLayoutTab: React.FC<SheetLayoutTabProps> = ({
                   );
                 })}
 
-              {/* Copy count and grain direction belong to the sheet, not the viewport. */}
-              {(() => {
-                const markerX = margin + viewW / 2;
-                const markerTop = margin + viewH * 0.37;
-                const markerFontSize = strokeUnit * 26;
-                const markerSize = strokeUnit * 52;
-                const markerGap = strokeUnit * 7;
-                const grainRotation = isPortrait ? 0 : (flipLayout ? -90 : 90);
-                const grainTransform = grainRotation
-                  ? `rotate(${grainRotation} ${markerX} ${markerTop + markerSize + markerGap + markerSize / 2})`
-                  : undefined;
-                return (
-                  <g
-                    aria-label={`Layout copy count X${activeSheet.repeatCount}`}
-                    pointerEvents="none"
-                  >
-                    <text
-                      x={markerX}
-                      y={markerTop + markerFontSize * 0.82}
-                      textAnchor="middle"
-                      fill="#ffffff"
-                      fillOpacity="0.55"
-                      fontSize={markerFontSize}
-                      fontWeight="700"
-                      letterSpacing="-1"
-                    >
-                      X{activeSheet.repeatCount}
-                    </text>
-                    <g transform={grainTransform}>
-                      <image
-                        href={activeMaterial?.hasGrain ? '/icons/maxcut/grainupdown.png' : '/icons/maxcut/grainanydirection.png'}
-                        x={markerX - markerSize / 2}
-                        y={markerTop + markerFontSize + markerGap}
-                        width={markerSize}
-                        height={markerSize}
-                        preserveAspectRatio="xMidYMid meet"
-                        opacity="0.95"
-                      />
-                      <text
-                        x={markerX}
-                        y={markerTop + markerFontSize + markerGap + markerSize * (activeMaterial?.hasGrain ? 0.57 : 0.44)}
-                        textAnchor="middle"
-                        dominantBaseline="middle"
-                        fill="#ffffff"
-                        fontSize={strokeUnit * 8}
-                        fontWeight={activeMaterial?.hasGrain ? '600' : '400'}
-                        style={{ paintOrder: 'stroke', stroke: 'rgba(0,0,0,0.3)', strokeWidth: strokeUnit * 0.35 }}
-                      >
-                        {activeMaterial?.hasGrain ? 'Grain' : 'No Grain'}
-                      </text>
-                    </g>
-                  </g>
-                );
-              })()}
             </svg>
+            {/* Sheet-anchored markers retain their original screen size while zooming. */}
+            <div
+              className="pointer-events-none absolute left-1/2 top-[37%] z-10 flex -translate-x-1/2 flex-col items-center gap-2"
+              aria-label={`Layout copy count X${activeSheet.repeatCount}`}
+            >
+              <span className="text-[46px] font-bold leading-none text-white/55 tracking-tight select-none">
+                X{activeSheet.repeatCount}
+              </span>
+              {activeMaterial?.hasGrain ? (
+                <div
+                  role="img"
+                  aria-label={isPortrait ? 'Grain runs vertically' : 'Grain runs horizontally'}
+                  className="relative size-[clamp(64px,13cqh,96px)] drop-shadow-sm"
+                  style={{ transform: isPortrait ? undefined : `rotate(${flipLayout ? -90 : 90}deg)` }}
+                >
+                  <img src="/icons/maxcut/grainupdown.png" alt="" className="size-full object-contain" />
+                  <span className="absolute left-1/2 top-[57%] -translate-x-1/2 -translate-y-1/2 -rotate-90 text-[clamp(10px,1.8cqh,15px)] font-semibold leading-none text-white">
+                    Grain
+                  </span>
+                </div>
+              ) : (
+                <div role="img" aria-label="No Grain" className="relative size-[clamp(66px,13cqh,92px)] drop-shadow-sm select-none">
+                  <img src="/icons/maxcut/grainanydirection.png" alt="" className="size-full object-contain" />
+                  <span className="pointer-events-none absolute left-1/2 top-[44%] -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-[clamp(11px,1.95cqh,15px)] font-normal leading-none text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                    No Grain
+                  </span>
+                </div>
+              )}
+            </div>
+            </div>
           </div>
           {selectedPart && panelMenu?.sheet === safeIndex && panelMenu.instanceId === selectedPart.instanceId && (
             <LayoutPanelActions
