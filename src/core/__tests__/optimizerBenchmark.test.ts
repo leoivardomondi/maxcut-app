@@ -100,11 +100,11 @@ describe('375-panel production benchmark', () => {
           available.splice(i, 1);
           return true;
         }).length);
-        expect(matches.reduce((sum, n) => sum + n, 0)).toBeGreaterThanOrEqual(identify ? 29 : 32);
+        expect(matches.reduce((sum, n) => sum + n, 0)).toBeGreaterThanOrEqual(identify ? 30 : 33);
         if (identify) expect(matches[36]).toBe(3);
         if (!identify) {
           expect(matches.slice(0, 12)).toEqual(original.slice(0, 12).map(s => s.copies));
-          for (const page of [17, 23, 31, 33, 34, 37, 40]) {
+          for (const page of [16, 17, 23, 31, 33, 34, 37, 40]) {
             expect(matches[page - 1]).toBeGreaterThanOrEqual(page === 33 || page === 37 ? 3 : 1);
           }
         }

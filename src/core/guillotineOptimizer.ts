@@ -1138,6 +1138,20 @@ function centerBetweenStacks(parts: PlacedPart[], kerf: number) {
     .sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
+function horizontalBands(sheet: OptimizedSheet) {
+  const bands: { top: number; bottom: number; parts: PlacedPart[] }[] = [];
+  for (const part of [...sheet.parts].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const last = bands.at(-1);
+    if (!last || part.y >= last.bottom + sheet.kerf - EPS) {
+      bands.push({ top: part.y, bottom: part.y + part.height, parts: [part] });
+    } else {
+      last.parts.push(part);
+      last.bottom = Math.max(last.bottom, part.y + part.height);
+    }
+  }
+  return bands;
+}
+
 // Two boards with long rips can share one simple two-panel layout if the
 // remaining bands stack intact on the other board. Preserve within-band
 // placement and reject any change that consumes a reusable remnant.
@@ -1152,16 +1166,7 @@ function pairLongRips(sheets: OptimizedSheet[], settings: OptimizationSettings) 
     if (sheet.parts.length < 3) return [];
     const width = sheet.sheetLength - sheet.trimLeft - sheet.trimRight;
     const height = sheet.sheetWidth - sheet.trimTop - sheet.trimBottom;
-    const bands: { top: number; bottom: number; parts: PlacedPart[] }[] = [];
-    for (const part of [...sheet.parts].sort((a, b) => a.y - b.y)) {
-      const last = bands.at(-1);
-      if (!last || part.y >= last.bottom + sheet.kerf - EPS) {
-        bands.push({ top: part.y, bottom: part.y + part.height, parts: [part] });
-      } else {
-        last.parts.push(part);
-        last.bottom = Math.max(last.bottom, part.y + part.height);
-      }
-    }
+    const bands = horizontalBands(sheet);
     return bands.flatMap(band => {
       const [part] = band.parts;
       if (band.parts.length !== 1 || part.width < width * 0.9 || part.height < height * 0.4) return [];
@@ -1278,6 +1283,111 @@ function groupEdgedCopies(sheets: OptimizedSheet[], settings: OptimizationSettin
     const parts = sheet.parts.map(p => moved.get(p) ?? p);
     return { ...sheet, parts, signature: computeSheetSignature(sheet.sheetLength, sheet.sheetWidth, parts, settings.layoutGrouping) };
   });
+}
+
+// Join two partial grids. Stack their end pieces in the space vacated by
+// a row of narrow panels, then move that row beside the completed grid.
+/** @internal Expects ungrouped, unlocked sheets of one uniform stock. */
+export function joinGridRows(sheets: OptimizedSheet[], settings: OptimizationSettings) {
+  if (sheets.length < 3) return sheets;
+  const stock = sheets[0], k = stock.kerf;
+  const width = stock.sheetLength - stock.trimLeft - stock.trimRight;
+  const height = stock.sheetWidth - stock.trimTop - stock.trimBottom;
+  const frequencies = new Map<string, number>();
+  for (const s of sheets) frequencies.set(s.signature, (frequencies.get(s.signature) ?? 0) + 1);
+  const singles = sheets.filter(s => frequencies.get(s.signature) === 1)
+    .map(sheet => ({ sheet, bands: horizontalBands(sheet) }));
+  type Band = ReturnType<typeof horizontalBands>[number];
+  const span = (rows: Band[]) => rows.reduce((v, r) => v + r.bottom - r.top + k, -k);
+  function stack(sheet: OptimizedSheet, rows: Band[]) {
+    let y = stock.trimTop;
+    return rebuildColumnLayout(sheet, rows.flatMap(r => {
+      const offset = y - r.top;
+      y += r.bottom - r.top + k;
+      return r.parts.map(p => ({ ...p, y: p.y + offset }));
+    }), settings, [], 0);
+  }
+  const rows = singles.flatMap(({ sheet, bands }) => bands.flatMap(r => {
+    if (bands.length < 2 || r.parts.length < 4) return [];
+    const first = r.parts[0];
+    const grid = r.parts.filter(p => p.y === first.y && p.width === first.width && p.height === first.height);
+    const end = r.parts.filter(p => !grid.includes(p));
+    if (grid.length < 2 || end.length !== 2 || first.height * 2 + k > height + EPS ||
+      grid.length * (first.width + k) <= width / 2 || end[0].x !== end[1].x ||
+      end[0].height <= end[1].height || end[0].x < grid.at(-1)!.x + first.width + k - EPS) return [];
+    return [{ sheet, grid, end, rest: bands.filter(b => b !== r) }];
+  }));
+  let attempts = 0;
+  for (const [i, a] of rows.entries()) for (const b of rows.slice(i + 1)) {
+    if (++attempts > 256) return sheets;
+    if (a.sheet === b.sheet || a.grid.length !== b.grid.length ||
+      a.grid[0].width !== b.grid[0].width || a.grid[0].height !== b.grid[0].height ||
+      a.end.some((p, j) => p.width !== b.end[j].width || p.height !== b.end[j].height)) continue;
+    const x = stock.trimLeft + a.grid.length * (a.grid[0].width + k);
+    const gap = stock.trimLeft + width - x;
+    const [large, small] = a.end;
+    for (const donor of singles) {
+      if (donor.sheet === a.sheet || donor.sheet === b.sheet) continue;
+      for (const p of donor.sheet.parts) {
+        const n = Math.floor((gap + k + EPS) / (p.width + k));
+        if (n < 2 || p.height + EPS < 2 * large.height + k ||
+          p.height + 2 * (small.height + k) > height + EPS) continue;
+        if (++attempts > 256) return sheets;
+        const strip = donor.sheet.parts.filter(q => q.y === p.y && q.width === p.width &&
+          q.height === p.height && q.x >= p.x).sort((u, v) => u.x - v.x).slice(0, n);
+        if (strip.length !== n || n * (p.width + k) - k + EPS < Math.max(large.width, small.width) ||
+          strip.some((q, j) => Math.abs(q.x - p.x - j * (p.width + k)) > EPS)) continue;
+        const moved = rebuildColumnLayout(donor.sheet, [
+          ...donor.sheet.parts.filter(q => !strip.includes(q)),
+          { ...large, x: p.x, y: p.y }, { ...b.end[0], x: p.x, y: p.y + large.height + k },
+        ], settings);
+        if (!moved) continue;
+        const grid = rebuildColumnLayout(a.sheet, [
+          ...a.grid.flatMap((q, j) => [q, b.grid[j]].map((part, row) => ({
+            ...part, x: stock.trimLeft + j * (q.width + k), y: stock.trimTop + row * (q.height + k),
+          }))),
+          ...strip.map((q, j) => ({ ...q, x: x + j * (q.width + k), y: stock.trimTop })),
+          ...[small, b.end[1]].map((q, j) => ({ ...q, x, y: stock.trimTop + p.height + k + j * (q.height + k) })),
+        ], settings, [{ axis: 'x', at: x - k }, { axis: 'y', at: stock.trimTop + p.height }], 0);
+        if (!grid || grid.yieldPercent <= Math.max(a.sheet.yieldPercent, b.sheet.yieldPercent) + EPS) continue;
+        const rest = [...a.rest, ...b.rest];
+        const changes = new Map([[a.sheet, grid], [donor.sheet, moved]]);
+        if (span(rest) <= height + EPS) {
+          const packed = stack(b.sheet, rest);
+          if (packed) changes.set(b.sheet, packed);
+        } else {
+          // Exchange one intact band. Prefer leaving one deep remnant
+          // over spreading unused stock between both boards.
+          let best: { original: OptimizedSheet; packed: OptimizedSheet; other: OptimizedSheet } | undefined;
+          let gain = -Infinity;
+          let trials = 0;
+          exchange: for (const spare of singles) {
+            if (changes.has(spare.sheet) || spare.sheet === b.sheet) continue;
+            for (const r of rest) for (const s of spare.bands) {
+              if (++trials > 2048) break exchange;
+              const first = rest.map(t => t === r ? s : t);
+              const second = spare.bands.map(t => t === s ? r : t);
+              if (span(first) > height + EPS || span(second) > height + EPS) continue;
+              const packed = stack(b.sheet, first), other = stack(spare.sheet, second);
+              if (!packed || !other) continue;
+              const delta = Math.max(largestReusableArea(packed.offcuts), largestReusableArea(other.offcuts)) -
+                largestReusableArea(spare.sheet.offcuts);
+              if (delta > gain + EPS) {
+                gain = delta;
+                best = { original: spare.sheet, packed, other };
+              }
+            }
+          }
+          if (best) {
+            changes.set(b.sheet, best.packed);
+            changes.set(best.original, best.other);
+          }
+        }
+        if (changes.has(b.sheet)) return sheets.map(s => changes.get(s) ?? s);
+      }
+    }
+  }
+  return sheets;
 }
 
 // Keep the side strip beside a repeated grid intact. Splitting it at
@@ -1930,6 +2040,13 @@ function reuseLayoutOffcuts(
             const requestsLeft = retained.map(part => byId.get(part.instanceId)!);
             const repacked = pack(requestsLeft, material);
             const donorOptions = [kept];
+            // Removing an end piece can merge its footprint with the trim
+            // beside it. Recut the retained positions to recover that area.
+            const recut = rebuildColumnLayout(donor, retained, settings, freed.flatMap(p => [
+              { axis: 'y' as const, at: p.y - donor.kerf },
+              { axis: 'x' as const, at: p.x - donor.kerf },
+            ]));
+            if (recut && reusableArea(recut) > reusableArea(kept) + EPS) donorOptions.push(recut);
             if (repacked?.parts.length === retained.length) {
               const [refined] = improveSheetOffcuts([repacked], requestsLeft, material, settings, maxStages);
               donorOptions.unshift({ ...refined, id: donor.id });
@@ -2472,6 +2589,10 @@ function optimizeForMaterial(
         chosen = balanceRepeatedColumns(chosen, settings);
         chosen = fillEndColumns(chosen, settings);
         chosen = pairLongRips(chosen, settings);
+        const joined = joinGridRows(chosen, settings);
+        if (joined !== chosen) {
+          chosen = reuseLayoutOffcuts(joined, processedRequests, material, settings, maxStages);
+        }
         chosen = groupEdgedCopies(chosen, settings);
       }
       const regrouped = chosen.map(sheet => compactStripUpward(sheet, settings));

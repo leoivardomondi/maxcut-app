@@ -6,7 +6,7 @@ Checkpoint from the December 17, 2026 project conversation. This is a working su
 
 Open the project on branch `normal-handoff`. Give Codex this prompt in a new conversation.
 
-> Read NORMAL-HANDOFF.md and inspect the optimizer and tests. Continue working on Normal only. Reproduce the baseline, then investigate why MaxCut groups four large 914 mm panels on six boards while our app does so on one. Test changes against the full job and independent cases. Keep original job files untouched. Generate layouts from the inputs alone. Do not use reference layouts to drive optimization. Leave Multistage alone.
+> Read NORMAL-HANDOFF.md and inspect the optimizer and tests. Continue working on Normal only. Reproduce the baseline, then investigate the four missing grids of large 914 mm panels on pages 19, 20 and 23. Test changes against the full job and independent cases. Keep original job files untouched. Generate layouts from the inputs alone. Do not use reference layouts to drive optimization. Leave Multistage alone.
 
 ## What the user wants
 
@@ -14,19 +14,23 @@ Match the original MaxCut arrangement for every method, starting with Normal. Th
 
 ## Verified checkpoint
 
-The 375-panel Smart Class job uses Normal, Maximize, legacy engine and seed 2072093337. Both plans place all panels on 64 physical sheets with 42 unique layouts and 14.89% waste. The core suite passed all 109 tests and the production build succeeded. Vite reported bundle size and HiGHS browser compatibility warnings.
+The 375-panel Smart Class job uses Normal, Maximize, legacy engine and seed 2072093337. Both plans place all panels on 64 physical sheets with 42 unique layouts and 14.89% waste. The core suite passed all 110 tests and the production build succeeded. Vite reported bundle size and HiGHS browser compatibility warnings.
 
 | Comparison | Matches |
 | --- | --- |
-| Physical sheets with the same panel dimensions, positions and rotations | 32 of 64 |
-| Same geometry plus symbols and edging | 32 of 64 |
-| Also matching reconstructed input row IDs | 29 of 64 |
-| Complete grouped drawings including repeat counts | 16 of 42 |
+| Physical sheets with the same panel dimensions, positions and rotations | 33 of 64 |
+| Same geometry plus symbols and edging | 33 of 64 |
+| Also matching reconstructed input row IDs | 30 of 64 |
+| Complete grouped drawings including repeat counts | 17 of 42 |
 | Matching grouped drawings on the same page | 13 of 42 |
 
 The earlier 20 of 64 figure counted physical sheets. A layout repeated three times contributes up to three matches, each used once. The latest seven trials improved small jobs. The full job remained at 32 geometry matches while the input ID count rose from 27 to 29.
 
-All 32 geometry misses are Summer Oak MDF 18 mm (11 of 43 matched). Backer Summer Oak, Dark Grey and Moonlight matched all 14, 4 and 3 sheets respectively. The same 32 sheets match by panel inventory alone. Focus on selecting which panels share a board.
+The subsequent grid exchange in `joinGridRows` recovered original page 16. The app now groups four large 914 mm panels on two of the six expected boards. Joining two partial rows required swapping another band because the remaining heights plus kerf totalled 1215 mm in a 1212 mm space. Moving the end pieces into a vacated strip and recutting the donor let the optimizer use earlier openings. This is a candidate heuristic inferred from output, not a verified description of MaxCut internals.
+
+Compared with commit deb113a, the result uses 853 cuts instead of 852 and 1,062,372 mm of total cut length instead of 1,059,221.5 mm. Reusable area fell from 16.815 to 16.695 m². The final full-width offcut is 2432 × 501.5 mm, previously 2432 × 547 mm. Check these tradeoffs as well as matching geometry.
+
+All 31 geometry misses are Summer Oak MDF 18 mm (12 of 43 matched). Backer Summer Oak, Dark Grey and Moonlight matched all 14, 4 and 3 sheets respectively. The same 33 sheets match by panel inventory alone. Focus on selecting which panels share a board.
 
 ## Evidence from original MaxCut 2.9.6.8
 

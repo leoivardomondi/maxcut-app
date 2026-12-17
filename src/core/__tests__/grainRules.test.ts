@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runOptimization } from '../guillotineOptimizer';
+import { joinGridRows, runOptimization } from '../guillotineOptimizer';
 import type { OptimizationSettings, PanelItem, SheetMaterial } from '../types';
 
 const material: SheetMaterial = {
@@ -17,6 +17,33 @@ const settings: OptimizationSettings = {
   costPerCut: 0, edgingChargePerFoot: 0, markupPercent: 0, taxPercent: 0,
   currencySymbol: '$', minReusableOffcutDimension: 1, projectTitle: '', customerName: '',
 };
+
+it('joins two partial grids only when the displaced end panels fit with a saw gap', () => {
+  const stock = { ...material, length: 100, width: 50, kerf: 1 };
+  const [base] = runOptimization([{ ...panel, length: 100, width: 50 }], [stock], [], settings).sheets;
+  function board(id: string, rectangles: number[][]) {
+    const parts = rectangles.map(([x, y, width, height], i) => ({
+      ...base.parts[0], x, y, width, height, instanceId: id + i, cutLength: width, cutWidth: height,
+      finishedLength: width, finishedWidth: height,
+    }));
+    const usedAreaSqIn = parts.reduce((sum, p) => sum + p.width * p.height, 0);
+    return { ...base, id, signature: id, parts, usedAreaSqIn, yieldPercent: usedAreaSqIn / 50 };
+  }
+  const row = [[0, 0, 37, 22], [38, 0, 37, 22], [76, 0, 21, 15], [76, 16, 21, 6]];
+  const plan = (h: number) => [
+    board('a', [...row, [0, 23, 100, 14]]), board('b', [...row, [0, 23, 100, 15]]),
+    board('c', [[0, 0, 7, h], [8, 0, 7, h], [16, 0, 7, h], [24, 0, 76, 50]]),
+  ];
+  const short = plan(30);
+  expect(joinGridRows(short, settings)).toBe(short);
+  const before = plan(31);
+  const after = joinGridRows(before, settings);
+  expect(after[0].parts.filter(p => p.width === 37)).toHaveLength(4);
+  expect(after[2].parts.filter(p => p.width === 21).map(p => p.y)).toEqual([0, 16]);
+  const ids = (boards: typeof before) => boards.flatMap(s => s.parts.map(p => p.instanceId)).sort();
+  expect(ids(after)).toEqual(ids(before));
+  expect(after.every(s => s.cuts.length > 0)).toBe(true);
+});
 
 it('assigns identical input rows across repeated copies of each Normal layout position', () => {
   const inputs = ['z', 'a'].map(id => ({ ...panel, id, length: 4.9, width: 4.8, quantity: 2 }));
