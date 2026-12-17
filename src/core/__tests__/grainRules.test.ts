@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { joinGridRows, runOptimization } from '../guillotineOptimizer';
+import { NormalVariants, orderNormalLayouts, takePattern } from '../normalPatterns';
 import type { OptimizationSettings, PanelItem, SheetMaterial } from '../types';
 
 const material: SheetMaterial = {
@@ -17,6 +18,39 @@ const settings: OptimizationSettings = {
   costPerCut: 0, edgingChargePerFoot: 0, markupPercent: 0, taxPercent: 0,
   currencySymbol: '$', minReusableOffcutDimension: 1, projectTitle: '', customerName: '',
 };
+
+it('retains distinct placements of one inventory and assigns each actual instance once', () => {
+  const [board] = runOptimization([{ ...panel, length: 4, width: 5, quantity: 2 }], [material], [], settings).sheets;
+  const pool = new NormalVariants();
+  pool.add('pair', board);
+  pool.add('pair', { ...board, parts: [...board.parts].reverse() });
+  const shifted = board.parts.map(p => ({ ...p, x: p.x + 1 }));
+  pool.add('pair', { ...board, parts: shifted });
+  expect(pool.get('pair')).toHaveLength(2);
+  const copies = board.parts.map((p, i) => ({ ...p, instanceId: 'copy-' + i, notes: 'copy' }));
+  const assignment = takePattern(shifted, copies)!;
+  expect(assignment.rest).toEqual([]);
+  expect(assignment.placed.map(p => p.x)).toEqual(shifted.map(p => p.x));
+  expect(assignment.placed.map(p => p.instanceId)).toEqual(['copy-0', 'copy-1']);
+  expect(assignment.placed.every(p => p.notes === 'copy')).toBe(true);
+  expect(takePattern(shifted, copies.slice(1))).toBeUndefined();
+});
+
+it('breaks near ties without moving a usable opening ahead of a panel that fits', () => {
+  const [base] = runOptimization([{ ...panel, length: 3, width: 5, quantity: 3 }], [material], [], settings).sheets;
+  const rip = { ...base, parts: base.parts.slice(0, 1), usedAreaSqIn: 46 };
+  const mixed = { ...base, offcuts: [], usedAreaSqIn: 45.1 };
+  const order = [rip, mixed];
+  orderNormalLayouts(order);
+  expect(order[0]).toBe(mixed);
+  const opening = { x: 0, y: 0, width: 3, height: 5, isReusable: true };
+  const blocked = [rip, { ...mixed, offcuts: [opening] }];
+  orderNormalLayouts(blocked);
+  expect(blocked[0]).toBe(rip);
+  const beyond = [rip, { ...mixed, usedAreaSqIn: 44.9 }];
+  orderNormalLayouts(beyond);
+  expect(beyond[0]).toBe(rip);
+});
 
 it('joins two partial grids only when the displaced end panels fit with a saw gap', () => {
   const stock = { ...material, length: 100, width: 50, kerf: 1 };

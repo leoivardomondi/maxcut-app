@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { runOptimization } from '../guillotineOptimizer';
+import { denseGrids } from '../normalPatterns';
 import { initializeBoardPatternSolver, selectStripItems } from '../boardPatternSelection';
 import { computePanelDimensions } from '../panelMath';
 import { edgingPattern, jobEdgingPatternMap, sheetEdgingIds } from '../layoutEdging';
@@ -80,6 +81,21 @@ describe('375-panel production benchmark', () => {
         .toEqual(layouts.map(parts => [...parts].sort()));
     });
 
+    it('generates full grid and nested strip placements before comparing with the reference', () => {
+      const sheets = result.sheets.filter(s => s.materialName.startsWith('Summer Oak'));
+      const parts = sheets.flatMap(s => [s.parts, ...(s.repeatedParts ?? [])].flat());
+      const candidates = denseGrids(sheets[0], parts,
+        ps => ps.map(p => [p.width, p.height, p.rotated].join()).sort().join('|'));
+      const key = (positions: number[][]) => positions.map(p => p.join()).sort().join('|');
+      const seen = new Set(candidates.map(grid => {
+        expect(new Set(grid.map(p => p.instanceId)).size).toBe(grid.length);
+        return key(grid.map(p => [...[p.x, p.y, p.width, p.height].map(v =>
+          Math.round(v * 25400) / 1000), Number(p.rotated)]));
+      }));
+      const reference = JSON.parse(readFileSync(new URL('./fixtures/smart-class-normal.json', import.meta.url), 'utf8'));
+      for (const page of [16, 19, 20, 23]) expect(seen.has(key(reference[page - 1].panels))).toBe(true);
+    });
+
     it('retains the verified original layouts, counting each physical copy once', () => {
       // Original numbered PDF, separate from optimizer inputs. Each tuple is
       // x, y, length, width (mm), rotation flag. Rows identify input items per copy.
@@ -100,12 +116,12 @@ describe('375-panel production benchmark', () => {
           available.splice(i, 1);
           return true;
         }).length);
-        expect(matches.reduce((sum, n) => sum + n, 0)).toBeGreaterThanOrEqual(identify ? 30 : 33);
+        expect(matches.reduce((sum, n) => sum + n, 0)).toBeGreaterThanOrEqual(identify ? 32 : 35);
         if (identify) expect(matches[36]).toBe(3);
         if (!identify) {
           expect(matches.slice(0, 12)).toEqual(original.slice(0, 12).map(s => s.copies));
           for (const page of [16, 17, 23, 31, 33, 34, 37, 40]) {
-            expect(matches[page - 1]).toBeGreaterThanOrEqual(page === 33 || page === 37 ? 3 : 1);
+            expect(matches[page - 1]).toBeGreaterThanOrEqual([33, 37, 40].includes(page) ? 3 : 1);
           }
         }
       }
@@ -169,11 +185,22 @@ describe('375-panel production benchmark', () => {
       ]);
 
       const counts = new Map<string, number>();
-      const previousYield = new Map<string, number>();
+      const earlier = new Map<string, typeof result.sheets>();
       const edges = Object.fromEntries(job.edgingMaterials.map(edge => [edge.id, edge]));
       for (const sheet of result.sheets) {
-        expect(sheet.yieldPercent).toBeLessThanOrEqual((previousYield.get(sheet.materialId) ?? 100) + tolerance);
-        previousYield.set(sheet.materialId, sheet.yieldPercent);
+        const prior = earlier.get(sheet.materialId) ?? [];
+        for (const other of prior) {
+          if (other.usedAreaSqIn + tolerance >= sheet.usedAreaSqIn) continue;
+          // A lower-fill layout may precede a fuller one only within the
+          // corresponding saw allowance and with a simpler cut sequence.
+          const rip = sheet.parts.length <= 2;
+          expect(other.parts.length).toBeGreaterThan(2);
+          if (!rip) expect(other.cuts.length).toBeLessThan(sheet.cuts.length);
+          const length = rip ? sheet.sheetLength - sheet.trimLeft - sheet.trimRight :
+            sheet.sheetWidth - sheet.trimTop - sheet.trimBottom;
+          expect(sheet.usedAreaSqIn - other.usedAreaSqIn).toBeLessThanOrEqual(sheet.kerf * length + tolerance);
+        }
+        earlier.set(sheet.materialId, [...prior, sheet]);
         const material = job.materials.find(m => m.id === sheet.materialId)!;
         expect(material.kerf * 25.4).toBeCloseTo(3.5);
         expect(material.trimLeft * 25.4).toBeCloseTo(4);

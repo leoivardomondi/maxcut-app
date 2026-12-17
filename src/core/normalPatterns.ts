@@ -1,0 +1,325 @@
+import type { OptimizedSheet, PlacedPart } from './types';
+
+const EPS = 1e-7;
+type Board = OptimizedSheet;
+type Part = PlacedPart;
+type Rebuild = (sheet: Board, parts: Part[], preferred?: { axis: 'x' | 'y'; at: number }[]) => Board | undefined;
+const size = (p: Part) => [p.width, p.height, p.rotated].join('/');
+const area = (p: Part) => p.width * p.height;
+const leftToRight = (a: Part, b: Part) => a.x - b.x;
+
+// The stock solver needs only one column per inventory. Keep the alternative
+// placements separately so selecting that column does not fix its cut order.
+export class NormalVariants {
+  private readonly groups = new Map<string, Map<string, Board>>();
+
+  add(key: string, board: Board) {
+    const geometry = board.parts.map(p => [size(p), p.x.toFixed(6), p.y.toFixed(6)].join('/')).sort().join('|');
+    let variants = this.groups.get(key);
+    if (!variants) this.groups.set(key, variants = new Map());
+    if (!variants.has(geometry)) variants.set(geometry, board);
+  }
+
+  get(key: string) {
+    return [...(this.groups.get(key)?.values() ?? [])];
+  }
+}
+
+function families(parts: Part[]) {
+  const groups = new Map<string, Part[]>();
+  for (const p of parts) {
+    const key = size(p);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(p);
+  }
+  return [...groups.values()].sort(([a], [b]) => area(b) - area(a));
+}
+
+// Two rows of equal-length pieces may have different depths. A shallow
+// strip can span the grid or the entire sheet. Fill the end independently.
+export function* gridCandidates(stock: Board, parts: Part[]) {
+  const k = stock.kerf;
+  const W = stock.sheetLength - stock.trimLeft - stock.trimRight;
+  const H = stock.sheetWidth - stock.trimTop - stock.trimBottom;
+  const fit = (span: number, d: number) => Math.floor((span + k + EPS) / (d + k));
+  const groups = families(parts);
+  for (const a of groups) {
+    const w = a[0].width, cols = fit(W, w);
+    if (cols < 2 || cols > a.length || a[0].height < H * 0.4) continue;
+    const x = cols * (w + k);
+    for (const b of groups) {
+      const height = a[0].height + k + b[0].height;
+      if (w !== b[0].width || a[0].height < b[0].height || height > H + EPS || height < H * 0.8) continue;
+      for (let n = 1; n <= cols; n++) {
+        const upper = a === b ? a.slice(0, cols) : [...a.slice(0, n), ...b.slice(0, cols - n)];
+        const lower = b.slice(a === b ? cols : cols - n, a === b ? 2 * cols : 2 * cols - n);
+        if (lower.length < cols) continue;
+        const grid = upper.flatMap((p, i) => [p, lower[i]].map((q, j) => ({
+          ...q, x: stock.trimLeft + i * (w + k), y: stock.trimTop + j * (p.height + k),
+        })));
+        const sides = groups.filter(g => g !== a && g !== b && g[0].width <= W - x + EPS);
+        const caps = groups.filter(g => g !== a && g !== b && g[0].height + height + k <= H + EPS);
+        const strips = caps.flatMap(cap => {
+          const counts = new Set([W, x - k].map(span => Math.min(cap.length, fit(span, cap[0].width))));
+          return [...counts].filter(count => count > 0).map(count => ({ cap, top: cap.slice(0, count) }));
+        });
+        for (const { cap, top } of [{ cap: undefined, top: [] as Part[] }, ...strips]) {
+          const capped = top.length && top.length * (top[0].width + k) > x + EPS;
+          const depth = capped ? height : H;
+          const nested = a !== b && top.length === cols && top[0].width <= w;
+          const base = grid.concat(top.map((p, i) => ({
+            ...p, x: stock.trimLeft + i * ((nested ? w : p.width) + k),
+            y: stock.trimTop + (nested ? upper[i].height + k + lower[i].height : height) + k,
+          })));
+          for (const first of sides) {
+            if (first === cap) continue;
+            const across = Math.min(first.length, fit(W - x, first[0].width));
+            const rows = Math.min(Math.floor(first.length / across), fit(depth, first[0].height));
+            for (let r = rows; r > 0; r--) {
+              const gap = depth - r * (first[0].height + k);
+              for (const second of [undefined, ...sides]) {
+                if (second && (second === first || second === cap || second[0].height > gap + EPS ||
+                  second[0].height > first[0].height)) continue;
+                const wide = second ? Math.min(second.length, fit(W - x, second[0].width)) : 1;
+                const count = second ? Math.min(Math.floor(second.length / wide), fit(gap, second[0].height)) : 0;
+                if (second && !count) continue;
+                const one = Array.from({ length: r }, (_, i) => first.slice(i * across, (i + 1) * across));
+                const two = Array.from({ length: count }, (_, i) => second!.slice(i * wide, (i + 1) * wide));
+                const orders = [[...one, ...two]];
+                if (two.length > 1) {
+                  orders.push([two[0], ...one, ...two.slice(1)]);
+                  if (one.length > 1) orders.push([one[0], two[0], ...one.slice(1), ...two.slice(1)]);
+                }
+                for (const order of orders) {
+                  let y = stock.trimTop;
+                  const side = order.flatMap(row => {
+                    const placed = row.map((p, j) => ({ ...p, x: stock.trimLeft + x + j * (p.width + k), y }));
+                    y += row[0].height + k;
+                    return placed;
+                  });
+                  yield base.concat(side);
+                }
+              }
+            }
+          }
+        }
+        if (a === b) break;
+      }
+    }
+  }
+}
+
+// Reuse a template with actual instances. Never carry a template's identity,
+// edging or machining into a different copy.
+export function takePattern(template: Part[], available: Part[]) {
+  const rest = [...available];
+  const placed: Part[] = [];
+  for (const p of template) {
+    const index = rest.findIndex(q => size(q) === size(p));
+    if (index < 0) return;
+    placed.push({ ...rest.splice(index, 1)[0], x: p.x, y: p.y });
+  }
+  return { placed, rest };
+}
+
+// Rank inventories before rebuilding saw cuts. Keep the different side
+// strip orders together so they do not crowd out other panel combinations.
+export function denseGrids(stock: Board, parts: Part[], key: (parts: Part[]) => string) {
+  const candidates = new Map<string, { fill: number; orders: Part[][] }>();
+  let remaining = 12000;
+  for (const grid of gridCandidates(stock, parts)) {
+    if (--remaining < 0) break;
+    const fill = grid.reduce((sum, p) => sum + area(p), 0) / stock.totalSheetAreaSqIn;
+    if (fill < 0.85) continue;
+    const id = key(grid);
+    const entry = candidates.get(id) ?? { fill, orders: [] };
+    if (entry.orders.length < 6) entry.orders.push(grid);
+    candidates.set(id, entry);
+  }
+  return [...candidates.values()].sort((a, b) => b.fill - a.fill).slice(0, 128).flatMap(c => c.orders);
+}
+
+const reusable = (s: Board) => s.offcuts.reduce((v, o) => o.isReusable ? Math.max(v, o.width * o.height) : v, 0);
+const sawLength = (s: Board) => s.cuts.reduce((v, c) => v + Math.hypot(c.x2 - c.x1, c.y2 - c.y1), 0);
+
+// Keep fill order during packing. In the report, defer simple rips when
+// a mixed board is within one rip's kerf. For mixed boards within one
+// crosscut's kerf, prefer the shorter cutting sequence.
+export function orderNormalLayouts(grouped: Board[]) {
+  for (let i = 1; i < grouped.length; i++) {
+    const current = grouped[i];
+    if (current.parts.length <= 2) continue;
+    let j = i;
+    while (j > 0) {
+      const prev = grouped[j - 1];
+      const simple = prev.parts.length <= 2;
+      const span = simple ? prev.sheetLength - prev.trimLeft - prev.trimRight :
+        prev.sheetWidth - prev.trimTop - prev.trimBottom;
+      if (prev.usedAreaSqIn - current.usedAreaSqIn > prev.kerf * span + EPS) break;
+      if (!simple && current.cuts.length >= prev.cuts.length) break;
+      if (current.offcuts.some(o => prev.parts.some(p => p.width <= o.width + EPS && p.height <= o.height + EPS))) break;
+      grouped[j--] = prev;
+    }
+    grouped[j] = current;
+  }
+}
+
+// Equal end pieces on both sides of a stack let the operator use the
+// same stop setting. Keep balanced columns when comparing cut costs.
+function balancedColumns(s: Board) {
+  const columns = new Map<number, Part[]>();
+  for (const p of s.parts) {
+    if (!columns.has(p.x)) columns.set(p.x, []);
+    columns.get(p.x)!.push(p);
+  }
+  return [...columns.values()].filter(column => {
+    column.sort((a, b) => a.y - b.y);
+    return column.length > 2 && column.some(p => size(p) !== size(column[0])) &&
+      column.every((p, i) => size(p) === size(column[column.length - 1 - i]));
+  }).length;
+}
+
+// Optimize within the sheet count already found by the stock solver.
+// Only exchange complete inventories, never partially used templates.
+export function refinePatterns(sheets: Board[], variants: NormalVariants, grids: Board[],
+  key: (parts: Part[]) => string, rebuild: Rebuild) {
+  const counts = new Map<string, number>();
+  for (const s of sheets) counts.set(s.signature, (counts.get(s.signature) ?? 0) + 1);
+  const singles = sheets.filter(s => counts.get(s.signature) === 1);
+  const changes = new Map<Board, Board>();
+  const matches = (s: Board, p: Part[]) => {
+    const options = variants.get(key(p));
+    const boards: Board[] = [];
+    for (const candidate of options) {
+      const match = takePattern(candidate.parts, p);
+      if (!match || match.rest.length) continue;
+      const board = rebuild(s, match.placed);
+      if (board) boards.push(board);
+    }
+    return boards;
+  };
+  const better = (a: Board, b: Board) => balancedColumns(a) >= balancedColumns(b) && reusable(a) + EPS >= reusable(b) &&
+    a.cuts.length <= b.cuts.length && sawLength(a) < sawLength(b) - EPS;
+  for (const s of singles) {
+    let best = s;
+    for (const candidate of matches(s, s.parts)) if (better(candidate, best)) best = candidate;
+    if (best !== s) changes.set(s, best);
+  }
+  let budget = 15000;
+  const unique = new Map(grids.map(g => [key(g.parts), g]));
+  search: for (const g of unique.values()) {
+    const anchor = g.parts[0];
+    const donors = singles.filter(s => !changes.has(s) && s.parts.some(p => size(p) === size(anchor)));
+    for (const [i, a] of donors.entries()) for (const b of donors.slice(i + 1)) {
+      if (--budget < 0) break search;
+      if (changes.has(a) || changes.has(b) || g.usedAreaSqIn <= Math.max(a.usedAreaSqIn, b.usedAreaSqIn) + EPS) continue;
+      const split = takePattern(g.parts, [...a.parts, ...b.parts]);
+      if (!split || !split.rest.length) continue;
+      const others = matches(b, split.rest);
+      if (!others.length) continue;
+      let best: Board[] | undefined;
+      let bestCost = sawLength(a) + sawLength(b);
+      for (const first of matches(a, split.placed)) for (const second of others) {
+        if (Math.max(reusable(first), reusable(second)) + EPS < Math.max(reusable(a), reusable(b))) continue;
+        const cost = sawLength(first) + sawLength(second);
+        if (cost < bestCost - EPS && first.cuts.length + second.cuts.length <= a.cuts.length + b.cuts.length) {
+          best = [first, second];
+          bestCost = cost;
+        }
+      }
+      if (best) {
+        changes.set(a, best[0]);
+        changes.set(b, best[1]);
+      }
+    }
+  }
+  return sheets.map(s => changes.get(s) ?? s);
+}
+
+// Trade a strip of equal-depth pieces for a single rip elsewhere. The
+// resulting tail has fewer parts without consuming any more depth.
+function simplifyTail(tail: Board, candidates: Board[], rebuild: Rebuild, split: number) {
+  for (const p of tail.parts) {
+    const row = tail.parts.filter(q => q.y === p.y && q.height === p.height).sort(leftToRight);
+    if (row.length < 2 || p !== row[0]) continue;
+    for (const sheet of candidates) {
+      const rip = sheet.parts.find(q => q.height === p.height && q.width >= row.at(-1)!.x + row.at(-1)!.width - p.x - EPS);
+      if (!rip) continue;
+      const other = rebuild(sheet, sheet.parts.filter(q => q !== rip).concat(
+        row.map(q => ({ ...q, x: rip.x + q.x - p.x, y: rip.y }))));
+      const last = rebuild(tail, [...tail.parts.filter(q => !row.includes(q)), { ...rip, x: p.x, y: p.y }],
+        [{ axis: 'y', at: split }]);
+      if (last && other) return { sheet, other, last };
+    }
+  }
+}
+
+// Split a double rip between two copies of a complementary layout. Try
+// packing their remaining parts as one mixed grid plus a row in a remnant.
+export function repeatLongPairs(sheets: Board[], rebuild: Rebuild) {
+  if (sheets.length < 4) return sheets;
+  const groups = new Map<string, Board[]>();
+  for (const s of sheets) {
+    if (!groups.has(s.signature)) groups.set(s.signature, []);
+    groups.get(s.signature)!.push(s);
+  }
+  const singles = [...groups.values()].filter(g => g.length === 1).flat();
+  const tail = [...singles].sort((a, b) => a.usedAreaSqIn - b.usedAreaSqIn)[0];
+  if (!tail) return sheets;
+  const long = (p: Part) => p.width >= tail.sheetLength * 0.85 && p.height >= tail.sheetWidth * 0.4;
+  const pairs = [...groups.values()].map(g => g[0]).filter(s => s !== tail && s.parts.length === 2 && s.parts.every(long) &&
+    s.parts[0].width !== s.parts[1].width);
+  let best = sheets;
+  let bestRepeats = 0;
+  let bestRemnant = 0;
+  let bestLength = Infinity;
+  let budget = 2048;
+  for (const pair of pairs) for (const [a, b] of groups.values()) {
+    if (!b || a.parts.filter(long).length !== 1) continue;
+    for (const double of groups.values()) {
+      const c = double[0];
+      if (c === tail || c === pair || c.parts.filter(long).length !== 2 || c.parts.length <= 2) continue;
+      const first = takePattern(pair.parts, [...a.parts, ...b.parts, ...c.parts]);
+      const second = first && takePattern(pair.parts, first.rest);
+      if (!first || !second) continue;
+      const firstBoard = rebuild(a, first.placed), secondBoard = rebuild(b, second.placed);
+      if (!firstBoard || !secondBoard || firstBoard.signature !== pair.signature || secondBoard.signature !== pair.signature) continue;
+      for (const grid of gridCandidates(c, second.rest)) {
+        if (--budget < 0) return best;
+        const used = new Set(grid.map(p => p.instanceId));
+        const left = second.rest.filter(p => !used.has(p.instanceId));
+        if (left.some(p => size(p) !== size(left[0]))) continue;
+        const packed = rebuild(c, grid);
+        if (!packed) continue;
+        const changes = new Map([[a, firstBoard], [b, secondBoard], [c, packed]]);
+        if (left.length) {
+          const opening = tail.offcuts.find(o => o.width + EPS >= (left[0].width + tail.kerf) * left.length - tail.kerf &&
+            o.height + EPS >= left[0].height);
+          if (!opening) continue;
+          const split = opening.y - tail.kerf;
+          const filled = rebuild(tail, tail.parts.concat(left.map((p, i) => ({
+            ...p, x: opening.x + i * (p.width + tail.kerf), y: opening.y,
+          }))), [{ axis: 'y', at: split }]);
+          if (!filled || filled.usedAreaSqIn > packed.usedAreaSqIn) continue;
+          const simpler = simplifyTail(filled, singles.filter(s => s !== tail && s !== c && s !== pair), rebuild, split);
+          if (simpler) changes.set(simpler.sheet, simpler.other);
+          changes.set(tail, simpler?.last ?? filled);
+        }
+        const plan = sheets.map(s => changes.get(s) ?? s);
+        if (new Set(plan.map(s => s.signature)).size > groups.size) continue;
+        const remnant = reusable(changes.get(tail) ?? tail);
+        if (remnant + EPS < reusable(tail) / 2) continue;
+        const repeats = plan.filter(s => s.signature === pair.signature).length;
+        const length = plan.reduce((sum, s) => sum + sawLength(s), 0);
+        if (repeats > bestRepeats || (repeats === bestRepeats &&
+          (remnant > bestRemnant + EPS || (Math.abs(remnant - bestRemnant) <= EPS && length < bestLength - EPS)))) {
+          best = plan;
+          bestRepeats = repeats;
+          bestRemnant = remnant;
+          bestLength = length;
+        }
+      }
+    }
+  }
+  return best;
+}

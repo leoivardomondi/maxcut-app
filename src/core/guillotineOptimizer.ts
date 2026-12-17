@@ -1,5 +1,6 @@
 import { calculateEdgingTotals, computePanelDimensions } from './panelMath';
 import { layoutEdges } from './layoutEdging';
+import { denseGrids, NormalVariants, orderNormalLayouts, refinePatterns, repeatLongPairs } from './normalPatterns';
 import { normalizeSheetTurns } from './optimizationMethod';
 import { boardPatternKey, boardPatternPrices, hasBoardPatternSolver, MIN_PATTERN_SEARCH_PARTS, repeatBoardPatterns, selectBoardPatterns, selectStripItems, type BoardPattern } from './boardPatternSelection';
 import {
@@ -2154,6 +2155,7 @@ function optimizeForMaterial(
   const typesByGeometry = new Map<string, string>();
   const geomIdsByGeometry = new Map<string, number>();
   const boardPatterns = new Map<string, BoardPattern<OptimizedSheet>>();
+  const variants = new NormalVariants();
   for (const request of processedRequests) {
     const geometry = request.orientations.map(o => `${o.w},${o.h},${o.rotated ? 1 : 0}`).join(';');
     let gid = geomIdsByGeometry.get(geometry);
@@ -2171,13 +2173,19 @@ function optimizeForMaterial(
       requestsByType.set(type, requests);
     }
   }
-  const rememberPattern = (board: OptimizedSheet) => {
+  const countTypes = (parts: PlacedPart[]) => {
     const counts = new Map<string, number>();
-    for (const part of board.parts) {
+    for (const part of parts) {
       const type = patternTypes.get(part.instanceId)!;
       counts.set(type, (counts.get(type) ?? 0) + 1);
     }
+    return counts;
+  };
+  const inventoryKey = (parts: PlacedPart[]) => boardPatternKey(countTypes(parts));
+  const rememberPattern = (board: OptimizedSheet) => {
+    const counts = countTypes(board.parts);
     const key = boardPatternKey(counts);
+    if (wastagePlacement === 'maximize' && material.hasGrain && !material.subSizes?.length) variants.add(key, board);
     const existing = boardPatterns.get(key);
     if (existing) return existing;
     const pattern = { counts, board };
@@ -2594,6 +2602,18 @@ function optimizeForMaterial(
           chosen = reuseLayoutOffcuts(joined, processedRequests, material, settings, maxStages);
         }
         chosen = groupEdgedCopies(chosen, settings);
+        if (usePatternSearch && chosen.length > 1 && requestsByType.size <= 100) {
+          const rebuild = (sheet: OptimizedSheet, parts: PlacedPart[], cuts?: { axis: 'x' | 'y'; at: number }[]) =>
+            rebuildColumnLayout(sheet, parts, settings, cuts, 0);
+          const grids = denseGrids(chosen[0], chosen.flatMap(s => s.parts), inventoryKey).flatMap(parts => {
+            const grid = rebuild(chosen[0], parts);
+            if (!grid) return [];
+            variants.add(inventoryKey(parts), grid);
+            return [grid];
+          });
+          chosen = repeatLongPairs(chosen, rebuild);
+          chosen = refinePatterns(chosen, variants, grids, inventoryKey, rebuild);
+        }
       }
       const regrouped = chosen.map(sheet => compactStripUpward(sheet, settings));
       // Rebuild identical copies together or keep their original cut pattern.
@@ -2653,6 +2673,7 @@ function optimizeForMaterial(
 
   if (mode === 'normal' && wastagePlacement === 'maximize' && !lockedSet.size &&
     !Object.keys(overrides).length && !processedRequests.some(r => r.compositeParts)) {
+    if (material.hasGrain && !material.subSizes?.length) orderNormalLayouts(grouped);
     assignIdenticalRows(grouped, requests);
   }
   return grouped;
