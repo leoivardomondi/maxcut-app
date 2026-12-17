@@ -18,8 +18,53 @@ const settings: OptimizationSettings = {
   currencySymbol: '$', minReusableOffcutDimension: 1, projectTitle: '', customerName: '',
 };
 
+it('assigns identical input rows across repeated copies of each Normal layout position', () => {
+  const inputs = ['z', 'a'].map(id => ({ ...panel, id, length: 4.9, width: 4.8, quantity: 2 }));
+  const result = runOptimization(inputs, [material], [], { ...settings, engine: 'legacy', wastagePlacement: 'maximize' });
+  expect(result.sheets).toHaveLength(1);
+  const [sheet] = result.sheets;
+  expect(sheet.repeatCount).toBe(2);
+  expect([sheet.parts, ...sheet.repeatedParts!].map(parts => parts.map(p => p.instanceId)))
+    .toEqual([['z-1', 'a-1'], ['z-2', 'a-2']]);
+});
+
 describe.each(['legacy', 'new_beta', 'packing_solver'] as const)('%s grain rules', (engine) => {
   const options = { ...settings, engine };
+
+  it('keeps every instance and saw gap when combining long rips with short strips', () => {
+    for (const seed of [1, 173, 4096, 98765]) {
+      const stock = { ...material, kerf: 0.025 * (1 + seed % 4), trimTop: 0.05, trimRight: 0.1 };
+      const sizes = [[9.25, 2.25], [9.1, 2.1], [9.25, 2.25], [4.1, 1.85], [2.5, 0.4], [2.5, 2.05], [2, 1]];
+      const panels = sizes.map(([length, width], i): PanelItem => ({
+        ...panel, id: String(i), length, width, quantity: 2 + (seed + i) % 5,
+        grain: 'length', edging: i === 2 ? { length1: 'edge' } : {},
+      }));
+      const result = runOptimization(panels, [stock], [], { ...options, optimizationSeed: seed });
+      const seen = new Set<string>();
+      for (const sheet of result.sheets) {
+        const copies = [sheet.parts, ...(sheet.repeatedParts ?? [])];
+        expect(copies).toHaveLength(sheet.repeatCount);
+        for (const parts of copies) for (const [i, p] of parts.entries()) {
+          expect(seen.has(p.instanceId)).toBe(false);
+          seen.add(p.instanceId);
+          const input = panels[Number(p.panelId)];
+          expect(p.edging).toEqual(input.edging);
+          expect(p.rotated).toBe(false);
+          expect(p.width).toBeCloseTo(input.length);
+          expect(p.height).toBeCloseTo(input.width);
+          expect(p.x).toBeGreaterThanOrEqual(stock.trimLeft - 1e-6);
+          expect(p.y).toBeGreaterThanOrEqual(stock.trimTop - 1e-6);
+          expect(p.x + p.width).toBeLessThanOrEqual(stock.length - stock.trimRight + 1e-6);
+          expect(p.y + p.height).toBeLessThanOrEqual(stock.width - stock.trimBottom + 1e-6);
+          for (const q of parts.slice(i + 1)) {
+            expect(Math.max(p.x - q.x - q.width, q.x - p.x - p.width,
+              p.y - q.y - q.height, q.y - p.y - p.height)).toBeGreaterThanOrEqual(stock.kerf - 1e-6);
+          }
+        }
+      }
+      expect(seen.size).toBe(panels.reduce((n, p) => n + p.quantity, 0));
+    }
+  }, 15000);
 
   it('uses current material grain even when an imported panel has grain:none', () => {
     const free = runOptimization([panel], [{ ...material, hasGrain: false }], [], options);

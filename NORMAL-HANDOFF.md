@@ -1,0 +1,72 @@
+# MaxCut Normal optimizer handoff
+
+Checkpoint from the December 17, 2026 project conversation. This is a working summary of the discussion and experiments. The original chat and local MaxCut files are separate.
+
+## Resume in VS Code
+
+Open the project on branch `normal-handoff`. Give Codex this prompt in a new conversation.
+
+> Read NORMAL-HANDOFF.md and inspect the optimizer and tests. Continue working on Normal only. Reproduce the baseline, then investigate why MaxCut groups four large 914 mm panels on six boards while our app does so on one. Test changes against the full job and independent cases. Keep original job files untouched. Generate layouts from the inputs alone. Do not use reference layouts to drive optimization. Leave Multistage alone.
+
+## What the user wants
+
+Match the original MaxCut arrangement for every method, starting with Normal. The target is exact panel placement, orientation, grouping, repeat counts, edging, numbering and page order. Equal sheet counts and waste alone are insufficient. Test hypotheses against actual outputs and keep working through discrepancies. Avoid job-specific exceptions.
+
+## Verified checkpoint
+
+The 375-panel Smart Class job uses Normal, Maximize, legacy engine and seed 2072093337. Both plans place all panels on 64 physical sheets with 42 unique layouts and 14.89% waste. The core suite passed all 109 tests and the production build succeeded. Vite reported bundle size and HiGHS browser compatibility warnings.
+
+| Comparison | Matches |
+| --- | --- |
+| Physical sheets with the same panel dimensions, positions and rotations | 32 of 64 |
+| Same geometry plus symbols and edging | 32 of 64 |
+| Also matching reconstructed input row IDs | 29 of 64 |
+| Complete grouped drawings including repeat counts | 16 of 42 |
+| Matching grouped drawings on the same page | 13 of 42 |
+
+The earlier 20 of 64 figure counted physical sheets. A layout repeated three times contributes up to three matches, each used once. The latest seven trials improved small jobs. The full job remained at 32 geometry matches while the input ID count rose from 27 to 29.
+
+All 32 geometry misses are Summer Oak MDF 18 mm (11 of 43 matched). Backer Summer Oak, Dark Grey and Moonlight matched all 14, 4 and 3 sheets respectively. The same 32 sheets match by panel inventory alone. Focus on selecting which panels share a board.
+
+## Evidence from original MaxCut 2.9.6.8
+
+Seven separate test jobs used 2440 × 1220 mm grained stock, 4 mm trims and 3.5 mm kerf. The base has three 196 × 904, four 914 × 580 and two 580 × 150 pieces. Coordinates in the tests were inferred from displayed arrangements, trim and kerf. Cut lengths and waste were read from MaxCut.
+
+| Variation | Panels by board | First block | Cut length by board (mm) | Waste |
+| --- | --- | --- | --- | --- |
+| Base, reversed input rows, or seed +1 (three trials) | 9 | Narrow strip | 18372 | 5.06% |
+| 196 → 197 mm | 8 + 1 | Large grid | 17208.5 + 8713 | 52.49% |
+| 196 → 198 mm | 8 + 1 | Large grid | 17208.5 + 8714 | 52.44% |
+| Fourth 196 × 904 | 9 + 1 | Large grid | 18112.5 + 8712 | 49.56% |
+| Add four 914 × 580, two 558 × 448 and two 500 × 150 | 9 + 8 | Narrow strip | 18372 + 16966.5 | 6.00% |
+
+The grid leaves 597 mm. Three 196 mm pieces and two kerfs require 595 mm. At 197 mm they require 598 mm. The fourth piece changes which end starts the layout even though the first nine still fit. Full-job page 16 also puts the grid first. A decision based only on a single board cannot fully explain this.
+
+For all seven duplicate input families in the reference, filling one position across repeated copies before advancing follows input order. Reading whole sheets in sequence explains five families. This is empirical evidence from reconstructed rows. MaxCut's internal scoring is still unknown.
+
+## Next investigation
+
+1. Examine original pages 16, 19, 20 and 23. The offline block search finds their panel mixes at area ranks 5, 17, 26 and 42 among 3,403 possibilities. Test generating those kinds of grids and side strips as candidates within large mixed jobs. The existing grid pass handles simpler jobs with a complete main grid.
+2. Compare 2200 × 630 paired with 2264 × 558 (MaxCut 4 boards, app 1) and with 196 × 904 (MaxCut 0, app 5). Test the effect of competing long strips, quantity, remaining demand, cut length and usable offcuts one variable at a time.
+3. Check for regressions in sheet count, grouping, cut feasibility, grain, kerf, single use of every instance and runtime. Validate on unseen jobs. Treat 40, 50 and 60 geometry matches as milestones toward 64. Verify full page order and IDs separately.
+
+## Reproduce the work
+
+From the repository root with Node and npm installed, use the following PowerShell commands.
+
+```powershell
+npm.cmd ci
+node node_modules/vitest/vitest.mjs run --dir src/core/__tests__
+node node_modules/vite-node/vite-node.mjs scripts/analyze-normal.ts
+npm.cmd run build
+```
+
+Read the regenerated `output/Normal-patterns.html`. The optimizer is in `src/core/guillotineOptimizer.ts`. See `packGridStrips`, `pairLongRips`, `groupEdgedCopies` and `assignIdenticalRows`. The tests in `src/core/__tests__/optimizerBenchmark.test.ts` use `fixtures/smart-class-375.json` for inputs and `fixtures/smart-class-normal.json` for verification.
+
+The optional detailed benchmark needs the original numbered job locally. With a copy in the indicated path, run
+
+```powershell
+node node_modules/vite-node/vite-node.mjs scripts/benchmark-optimizer.ts "--project=output/Smart Class - Original Numbered Layouts.mc3" --legacy-only
+```
+
+Raw jobs, local trial files, reports and installed applications do not travel with Git. The tracked fixtures suffice for the core regression tests and pattern report. Update this file and push the branch after future sessions to keep both devices aligned.

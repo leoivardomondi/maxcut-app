@@ -69,7 +69,7 @@ interface FreeNode {
   mainRemainder?: boolean;
 }
 
-type PlacementRule = 'legacy' | 'ordered' | 'ordered_short_side' | 'ordered_long_side' | 'short_side' | 'area_fit';
+type PlacementRule = 'legacy' | 'ordered' | 'strip_fit' | 'ordered_short_side' | 'ordered_long_side' | 'short_side' | 'area_fit';
 
 const EPS = 1e-5;
 
@@ -467,6 +467,12 @@ function packMaterialSingleStrategy(
         for (let oi = 0; oi < oris.length; oi++) {
           const ori = oris[oi];
           if (ori.w <= rect.w + EPS && ori.h <= rect.h + EPS) {
+            // Keep using the final strip for parallel cuts. A panel that
+            // doesn't span it would require another turn to finish.
+            if (rect.stage >= maxStages && (
+              (rect.preferredSplit === 'vertical' && rect.h - ori.h > EPS) ||
+              (rect.preferredSplit === 'horizontal' && rect.w - ori.w > EPS)
+            )) continue;
             let score: number;
             if (isShortSideRule) {
               const remainingWidth = rect.w - ori.w;
@@ -509,7 +515,9 @@ function packMaterialSingleStrategy(
         }
         // Ordered passes must actually follow their input priority. Merely shuffling
         // the list before scanning for the same maximum score only changes ties.
-        if (isOrderedRule && bestPartIdx !== -1) break;
+        // Start strips in priority order, but search all orientations for
+        // a flush continuation before cutting into a narrower piece.
+        if ((isOrderedRule || (placementRule === 'strip_fit' && rect.mainRemainder)) && bestPartIdx !== -1) break;
       }
 
       if (bestPartIdx === -1 || !bestOrientation) {
@@ -968,6 +976,399 @@ function fullestFirst(a: OptimizedSheet, b: OptimizedSheet): number {
   return Math.abs(difference) > EPS ? difference : largestOffcut(a) - largestOffcut(b);
 }
 
+function largestReusableArea(rects: OffcutRect[]) {
+  return rects.reduce((max, r) => r.isReusable ? Math.max(max, r.width * r.height) : max, 0);
+}
+
+function rebuildColumnLayout(sheet: OptimizedSheet, parts: PlacedPart[], settings: OptimizationSettings,
+  preferred: { axis: 'x' | 'y'; at: number }[] = [], minimumOffcut = largestReusableArea(sheet.offcuts)) {
+  if (parts.some(p => p.x < sheet.trimLeft - EPS || p.x + p.width > sheet.sheetLength - sheet.trimRight + EPS ||
+    p.y < sheet.trimTop - EPS || p.y + p.height > sheet.sheetWidth - sheet.trimBottom + EPS)) return;
+  const geometry = rebuildGuillotineCuts(sheet, parts, settings, preferred);
+  if (!geometry) return;
+  if (largestReusableArea(geometry.offcuts) + EPS < minimumOffcut) return;
+  const usedAreaSqIn = parts.reduce((sum, p) => sum + p.width * p.height, 0);
+  const yieldPercent = usedAreaSqIn / sheet.totalSheetAreaSqIn * 100;
+  const signature = computeSheetSignature(sheet.sheetLength, sheet.sheetWidth, parts, settings.layoutGrouping);
+  return { ...sheet, ...geometry, parts, signature, usedAreaSqIn, yieldPercent, wastePercent: 100 - yieldPercent };
+}
+
+// Use the slack at the ends of repeated columns to fill earlier boards.
+// Exchange whole batches so the copies of a layout remain interchangeable.
+function balanceRepeatedColumns(sheets: OptimizedSheet[], settings: OptimizationSettings) {
+  const groups = new Map<string, OptimizedSheet[]>();
+  for (const sheet of [...sheets].sort(fullestFirst)) {
+    if (!groups.has(sheet.signature)) groups.set(sheet.signature, []);
+    groups.get(sheet.signature)!.push(sheet);
+  }
+  const batches = [...groups.values()].filter(group => group.length > 1).map(group => ({
+    group,
+    sizes: [...new Map(group[0].parts.map(p => [`${p.width}x${p.height}`, p])).values()],
+  }));
+  const replacements = new Map<OptimizedSheet, OptimizedSheet>();
+  const matches = (p: PlacedPart, target: PlacedPart) =>
+    Math.abs(p.width - target.width) < EPS && Math.abs(p.height - target.height) < EPS;
+
+  function exchange(group: OptimizedSheet[], target: PlacedPart, incoming: PlacedPart[]) {
+    let index = 0;
+    const result: OptimizedSheet[] = [];
+    for (const sheet of group) {
+      const slots = sheet.parts.filter(p => matches(p, target));
+      const parts = sheet.parts.map(p => {
+        if (matches(p, target)) return { ...incoming[index++], x: p.x, y: p.y };
+        const above = slots.filter(slot => Math.abs(slot.x - p.x) < EPS &&
+          Math.abs(slot.width - p.width) < EPS && slot.y < p.y);
+        return above.length ? { ...p, y: p.y + above.length * (incoming[0].height - target.height) } : p;
+      });
+      const updated = rebuildColumnLayout(sheet, parts, settings);
+      if (!updated || (result.length && result[0].signature !== updated.signature)) return;
+      result.push(updated);
+    }
+    return result;
+  }
+
+  for (const [i, { group: earlier, sizes }] of batches.entries()) {
+    if (replacements.has(earlier[0])) continue;
+    nextPair: for (const { group: later, sizes: laterSizes } of batches.slice(i + 1)) {
+      if (replacements.has(later[0])) continue;
+      for (const a of sizes) for (const b of laterSizes) {
+        if (Math.abs(a.width - b.width) >= EPS || b.height <= a.height + EPS) continue;
+        const small = earlier.flatMap(s => s.parts.filter(p => matches(p, a)));
+        const large = later.flatMap(s => s.parts.filter(p => matches(p, b)));
+        if (small.length !== large.length) continue;
+        const first = exchange(earlier, a, large);
+        if (!first) continue;
+        const second = exchange(later, b, small);
+        if (!second) continue;
+        earlier.forEach((s, j) => replacements.set(s, first[j]));
+        later.forEach((s, j) => replacements.set(s, second[j]));
+        break nextPair;
+      }
+    }
+  }
+  return sheets.map(sheet => replacements.get(sheet) ?? sheet);
+}
+
+// Fill the last column of a strip without breaking up repeated layouts.
+// Two substitutions can fit where increasing either panel alone cannot.
+function fillEndColumns(sheets: OptimizedSheet[], settings: OptimizationSettings) {
+  const counts = new Map<string, number>();
+  for (const s of sheets) counts.set(s.signature, (counts.get(s.signature) ?? 0) + 1);
+  const singles = [...sheets].sort(fullestFirst).filter(s => counts.get(s.signature) === 1);
+  const changed = new Map<OptimizedSheet, OptimizedSheet>();
+  for (const [i, sheet] of singles.entries()) {
+    if (changed.has(sheet)) continue;
+    const end = Math.max(...sheet.parts.map(p => p.x));
+    const tail = sheet.parts.filter(p => Math.abs(p.x - end) < EPS).sort((a, b) => a.y - b.y);
+    if (end <= sheet.trimLeft + EPS) continue;
+    // For paired pieces next to a divided strip, try matching its seam
+    // with a mirrored stack, keeping the widest pieces together in the middle.
+    if (tail.length >= 4 && tail.length % 2 === 0) {
+      const sorted = [...tail].sort((a, b) => a.width - b.width || a.height - b.height);
+      if (sorted.some((p, j) => j % 2 && cuttingSizeKey(p) !== cuttingSizeKey(sorted[j - 1]))) continue;
+      const half = tail.length / 2;
+      const order = [...sorted.filter((_, j) => j % 2 === 0), ...sorted.filter((_, j) => j % 2).reverse()];
+      let y = tail[0].y;
+      const stack = order.map(p => {
+        const placed = { ...p, y };
+        y += p.height + sheet.kerf;
+        return placed;
+      });
+      const seams = sheet.parts.filter(p => Math.abs(p.x + p.width + sheet.kerf - end) < EPS)
+        .map(p => p.y).filter(at => at > tail[0].y + EPS && at < y - EPS);
+      const distance = (at: number) => Math.min(...seams.map(seam => Math.abs(at - seam)));
+      if (distance(stack[half].y) + EPS < distance(tail[half].y)) {
+        const updated = rebuildColumnLayout(sheet, [...sheet.parts.filter(p => !tail.includes(p)), ...stack], settings);
+        if (updated) changed.set(sheet, updated);
+      }
+      continue;
+    }
+    if (tail.length !== 2) continue;
+    const [top, bottom] = tail;
+    if (Math.abs(top.y + top.height + sheet.kerf - bottom.y) > EPS) continue;
+    const room = sheet.sheetWidth - sheet.trimBottom - top.y - sheet.kerf;
+    const donors = singles.slice(i + 1, i + 33).filter(s => !changed.has(s));
+    const alternatives = (slot: PlacedPart) => donors.flatMap(source => source.parts
+      .filter(p => Math.abs(p.width - slot.width) < EPS && Math.abs(p.height - slot.height) > EPS)
+      .map(p => ({ source, p }))).slice(0, 32);
+    const lower = alternatives(bottom);
+    let best = top.width * top.height + bottom.width * bottom.height;
+    let plan: Map<OptimizedSheet, OptimizedSheet> | undefined;
+    for (const a of alternatives(top)) for (const b of lower) {
+      const area = a.p.width * a.p.height + b.p.width * b.p.height;
+      if (a.source === b.source || area <= best + EPS || a.p.height + b.p.height > room + EPS) continue;
+      const replace = (source: OptimizedSheet, old: PlacedPart, next: PlacedPart) =>
+        rebuildColumnLayout(source, source.parts.map(p => p === old ? { ...next, x: old.x, y: old.y } :
+          Math.abs(p.x - old.x) < EPS && p.y > old.y ? { ...p, y: p.y + next.height - old.height } : p), settings);
+      const first = replace(a.source, a.p, top);
+      if (!first) continue;
+      const second = replace(b.source, b.p, bottom);
+      if (!second) continue;
+      const packed = rebuildColumnLayout(sheet, sheet.parts.map(p => p === top ? { ...a.p, x: end, y: top.y } :
+        p === bottom ? { ...b.p, x: end, y: top.y + a.p.height + sheet.kerf } : p), settings);
+      if (!packed) continue;
+      best = area;
+      plan = new Map([[sheet, packed], [a.source, first], [b.source, second]]);
+    }
+    plan?.forEach((value, key) => changed.set(key, value));
+  }
+  return sheets.map(s => changed.get(s) ?? s);
+}
+
+// Place matching stacks on opposite sides of a single tall piece.
+// Retain each stack's internal cut positions and number across each row.
+function centerBetweenStacks(parts: PlacedPart[], kerf: number) {
+  const columns = new Map<number, PlacedPart[]>();
+  for (const part of parts) {
+    if (!columns.has(part.x)) columns.set(part.x, []);
+    columns.get(part.x)!.push(part);
+  }
+  if (columns.size !== 3) return parts;
+  const stacks = [...columns.values()].map(col => col.sort((a, b) => a.y - b.y))
+    .sort((a, b) => b.length - a.length);
+  const [left, right, center] = stacks;
+  if (left.length < 2 || center.length !== 1 || left.length !== right.length ||
+    left.some((p, i) => cuttingSizeKey(p) !== cuttingSizeKey(right[i]) ||
+      Math.abs(p.y - right[i].y) > EPS || Math.abs(p.width - left[0].width) > EPS) ||
+    Math.abs(center[0].y - left[0].y) > EPS || center[0].height < left[0].height) return parts;
+  const x = Math.min(...columns.keys());
+  const middle = x + left[0].width + kerf;
+  return [...left.map(p => ({ ...p, x })), { ...center[0], x: middle },
+    ...right.map(p => ({ ...p, x: middle + center[0].width + kerf }))]
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+}
+
+// Two boards with long rips can share one simple two-panel layout if the
+// remaining bands stack intact on the other board. Preserve within-band
+// placement and reject any change that consumes a reusable remnant.
+function pairLongRips(sheets: OptimizedSheet[], settings: OptimizationSettings) {
+  const counts = new Map<string, number>();
+  const sizes = new Map<string, number>();
+  for (const sheet of sheets) {
+    counts.set(sheet.signature, (counts.get(sheet.signature) ?? 0) + 1);
+    for (const key of new Set(sheet.parts.map(cuttingSizeKey))) sizes.set(key, (sizes.get(key) ?? 0) + 1);
+  }
+  const options = sheets.flatMap(sheet => {
+    if (sheet.parts.length < 3) return [];
+    const width = sheet.sheetLength - sheet.trimLeft - sheet.trimRight;
+    const height = sheet.sheetWidth - sheet.trimTop - sheet.trimBottom;
+    const bands: { top: number; bottom: number; parts: PlacedPart[] }[] = [];
+    for (const part of [...sheet.parts].sort((a, b) => a.y - b.y)) {
+      const last = bands.at(-1);
+      if (!last || part.y >= last.bottom + sheet.kerf - EPS) {
+        bands.push({ top: part.y, bottom: part.y + part.height, parts: [part] });
+      } else {
+        last.parts.push(part);
+        last.bottom = Math.max(last.bottom, part.y + part.height);
+      }
+    }
+    return bands.flatMap(band => {
+      const [part] = band.parts;
+      if (band.parts.length !== 1 || part.width < width * 0.9 || part.height < height * 0.4) return [];
+      const rest = bands.filter(b => b !== band);
+      const span = rest.reduce((sum, b) => sum + b.bottom - b.top + sheet.kerf, 0) - sheet.kerf;
+      const repeated = sizes.get(cuttingSizeKey(part))! > 1;
+      return repeated ? [{ sheet, part, rest, span, height }] : [];
+    });
+  });
+  const changed = new Map<OptimizedSheet, OptimizedSheet>();
+  const frequency = (s: OptimizedSheet) => counts.get(s.signature)!;
+  options.sort((a, b) => frequency(a.sheet) - frequency(b.sheet) || b.part.width - a.part.width || a.span - b.span);
+  for (const a of options) {
+    if (changed.has(a.sheet)) continue;
+    const { sheet, part, height } = a;
+    const candidates = options.filter(b => sheet !== b.sheet && !changed.has(b.sheet) &&
+      a.span + b.span + sheet.kerf <= height + EPS &&
+      part.height + b.part.height + sheet.kerf <= height + EPS &&
+      (Math.abs(part.width - b.part.width) > EPS || Math.abs(part.height - b.part.height) < EPS));
+    candidates.sort((b, c) => Math.abs(part.width - b.part.width) - Math.abs(part.width - c.part.width) ||
+      frequency(c.sheet) - frequency(b.sheet) || c.span - b.span);
+    for (const b of candidates) {
+      const [first, second] = [part, b.part].sort((p, q) => q.width - p.width);
+      const pair = rebuildColumnLayout(sheet, [
+        { ...first, y: sheet.trimTop }, { ...second, y: sheet.trimTop + first.height + sheet.kerf },
+      ], settings);
+      if (!pair) continue;
+      let y = sheet.trimTop;
+      const parts = [...a.rest, ...b.rest].flatMap(band => {
+        const offset = y - band.top;
+        y += band.bottom - band.top + sheet.kerf;
+        return band.parts.map(p => ({ ...p, y: p.y + offset }));
+      });
+      const other = rebuildColumnLayout(b.sheet, parts, settings);
+      if (!other) continue;
+      changed.set(sheet, pair);
+      changed.set(b.sheet, other);
+      break;
+    }
+  }
+  // If stacking both remainders is impossible, exchange a single band.
+  // Align equal ends to turn two short scraps into a continuous offcut.
+  for (const a of options) {
+    if (changed.has(a.sheet)) continue;
+    for (const b of options) {
+      if (changed.has(b.sheet) || b.sheet === a.sheet || b.part.width >= a.part.width - EPS ||
+        b.part.height >= a.part.height - EPS || b.span + a.part.height + b.sheet.kerf > b.height + EPS) continue;
+      const aligned = a.rest.find(r => r.parts.length === 1 && cuttingSizeKey(r.parts[0]) === cuttingSizeKey(b.part));
+      if (!aligned) continue;
+      const replace = (from: typeof a, to: typeof a) => from.sheet.parts.map(p => {
+        if (p === from.part) return { ...to.part, x: p.x, y: p.y };
+        return p.y > from.part.y ? { ...p, y: p.y + to.part.height - from.part.height } : p;
+      });
+      const start = Math.min(a.part.y, aligned.top - (aligned.top > a.part.y ? a.part.height - b.part.height : 0));
+      const first = rebuildColumnLayout(a.sheet, replace(a, b), settings, [
+        { axis: 'y', at: start - a.sheet.kerf }, { axis: 'x', at: a.part.x + b.part.width },
+      ]);
+      if (!first) continue;
+      if (largestReusableArea(first.offcuts) <= largestReusableArea(a.sheet.offcuts) +
+        largestReusableArea(b.sheet.offcuts) + EPS) continue;
+      const parts = replace(b, a);
+      const arranged = b.rest.length === 1 && b.part.y < b.rest[0].top
+        ? [parts[b.sheet.parts.indexOf(b.part)], ...centerBetweenStacks(
+          parts.filter((_, i) => b.sheet.parts[i] !== b.part), b.sheet.kerf)] : parts;
+      const other = rebuildColumnLayout(b.sheet, arranged, settings, [], 0);
+      if (!other) continue;
+      changed.set(a.sheet, first);
+      changed.set(b.sheet, other);
+      break;
+    }
+  }
+  return sheets.map(s => changed.get(s) ?? s);
+}
+
+// Place the more heavily edged copies on the simpler repeated layouts.
+// Move the complete part record (including machining) with its instance.
+function groupEdgedCopies(sheets: OptimizedSheet[], settings: OptimizationSettings) {
+  const copies = new Map<string, OptimizedSheet[]>();
+  for (const sheet of sheets) {
+    if (!copies.has(sheet.signature)) copies.set(sheet.signature, []);
+    copies.get(sheet.signature)!.push(sheet);
+  }
+  type Slot = { parts: PlacedPart[]; cuts: number; edges: number };
+  const slots = new Map<string, Slot[]>();
+  for (const group of copies.values()) {
+    if (group.length < 2) continue;
+    const [first] = group;
+    for (const p of first.parts) {
+      const parts = group.map(sheet => sheet.parts.find(q => q.x === p.x && q.y === p.y));
+      if (!parts.every((q): q is PlacedPart => !!q && q.width === p.width && q.height === p.height &&
+        q.rotated === p.rotated && !q.grainMatchGroup && q.name === p.name && q.groupTag === p.groupTag &&
+        q.grain === p.grain && buildPartGroupingKey(q) === buildPartGroupingKey(p))) continue;
+      const key = JSON.stringify([group.length, p.width, p.height, p.rotated, p.grain, p.groupTag, p.name]);
+      if (!slots.has(key)) slots.set(key, []);
+      slots.get(key)!.push({ parts, cuts: first.cuts.length, edges: layoutEdges(p).filter(e => e.id).length });
+    }
+  }
+  const moved = new Map<PlacedPart, PlacedPart>();
+  for (const list of slots.values()) {
+    if (new Set(list.map(s => s.edges)).size < 2) continue;
+    list.sort((a, b) => a.cuts - b.cuts || a.parts[0].y - b.parts[0].y);
+    const sources = [...list];
+    list.forEach((slot, i) => {
+      let best = i;
+      for (let j = i + 1; j < sources.length; j++) if (sources[j].edges > sources[best].edges) best = j;
+      [sources[i], sources[best]] = [sources[best], sources[i]];
+      if (slot !== sources[i]) slot.parts.forEach((p, j) => {
+        moved.set(p, { ...sources[i].parts[j], x: p.x, y: p.y });
+      });
+    });
+  }
+  return sheets.map(sheet => {
+    if (!sheet.parts.some(p => moved.has(p))) return sheet;
+    const parts = sheet.parts.map(p => moved.get(p) ?? p);
+    return { ...sheet, parts, signature: computeSheetSignature(sheet.sheetLength, sheet.sheetWidth, parts, settings.layoutGrouping) };
+  });
+}
+
+// Keep the side strip beside a repeated grid intact. Splitting it at
+// every column boundary can strand a piece spanning several columns.
+function packGridStrips(sheets: OptimizedSheet[], settings: OptimizationSettings) {
+  if (!sheets.length) return sheets;
+  const stock = sheets[0];
+  const k = stock.kerf;
+  const width = stock.sheetLength - stock.trimLeft - stock.trimRight;
+  const height = stock.sheetWidth - stock.trimTop - stock.trimBottom;
+  const fit = (span: number, size: number) => Math.floor((span + k + EPS) / (size + k));
+  const families = new Map<string, PlacedPart[]>();
+  for (const sheet of sheets) for (const p of sheet.parts) {
+    const key = JSON.stringify([p.width, p.height, p.rotated]);
+    if (!families.has(key)) families.set(key, []);
+    families.get(key)!.push(p);
+  }
+  const groups = [...families.values()].sort(([a], [b]) => b.width - a.width || b.height - a.height);
+  if (groups.length < 2) return sheets;
+  const [main, ...side] = groups;
+  const { width: w, height: h } = main[0];
+  const nx = fit(width, w), ny = fit(height, h);
+  const perSheet = nx * ny;
+  const boards = main.length / perSheet;
+  const space = width - nx * (w + k);
+  if (nx < 2 || ny < 2 || !Number.isInteger(boards) || boards > sheets.length ||
+    side.some(([p]) => p.width > space + EPS)) return sheets;
+
+  // Build full rows from like pieces before stacking shorter rows.
+  const rows: PlacedPart[][] = [];
+  for (const group of side) {
+    const n = fit(space, group[0].width);
+    if (n < 1) return sheets;
+    for (let i = 0; i < group.length; i += n) rows.push(group.slice(i, i + n));
+  }
+  rows.sort((a, b) => b[0].height - a[0].height || b.length - a.length || b[0].width - a[0].width);
+  const stacks = Array.from({ length: boards }, () => ({ span: 0, rows: [] as PlacedPart[][] }));
+  const left: PlacedPart[] = [];
+  for (const row of rows) {
+    const stack = stacks.find(s => s.span + row[0].height <= height + EPS);
+    if (!stack) { left.push(...row); continue; }
+    stack.rows.push(row);
+    stack.span += row[0].height + k;
+  }
+  if (boards + Number(left.length > 0) > sheets.length || stacks.some(s => !s.rows.length)) return sheets;
+  const plan: OptimizedSheet[] = [];
+  for (const [i, stack] of stacks.entries()) {
+    const span = Math.max(...stack.rows.map(row => row.length * (row[0].width + k) - k));
+    const stripFirst = !left.length && stack.span > ny * (h + k) + EPS;
+    const gridX = stock.trimLeft + (stripFirst ? span + k : 0);
+    const stripX = stock.trimLeft + (stripFirst ? 0 : nx * (w + k));
+    const grid = main.slice(i * perSheet, (i + 1) * perSheet).map((p, j) => ({
+      ...p, x: gridX + Math.floor(j / ny) * (w + k), y: stock.trimTop + (j % ny) * (h + k),
+    }));
+    let y = stock.trimTop;
+    const strip = stack.rows.flatMap(row => {
+      const placed = row.map((p, j) => ({ ...p, x: stripX + j * (p.width + k), y }));
+      y += row[0].height + k;
+      return placed;
+    });
+    const parts = stripFirst ? [...strip, ...grid] : [...grid, ...strip];
+    // Split off the grid first, then separate unequal rows before trimming their ends.
+    const boundary = Math.max(gridX, stripX) - k;
+    const preferred: { axis: 'x' | 'y'; at: number }[] = [{ axis: 'x', at: boundary }];
+    let rowY = stock.trimTop;
+    for (const [j, row] of stack.rows.entries()) {
+      rowY += row[0].height;
+      if (j + 1 < stack.rows.length && row[0].width !== stack.rows[j + 1][0].width) {
+        preferred.push({ axis: 'y', at: rowY });
+      }
+      rowY += k;
+    }
+    const packed = rebuildColumnLayout(sheets[i], parts, settings, preferred, 0);
+    if (!packed) return sheets;
+    plan.push(packed);
+  }
+  if (left.length) {
+    let y = stock.trimTop;
+    const tail = rebuildColumnLayout(sheets[boards], left.map(p => {
+      const placed = { ...p, x: stock.trimLeft, y };
+      y += p.height + k;
+      return placed;
+    }), settings, [], 0);
+    if (!tail) return sheets;
+    plan.push(tail);
+  }
+  if (plan.length === sheets.length && (compareNormalPlans(plan, sheets) < 0 ||
+    new Set(plan.map(s => s.signature)).size > new Set(sheets.map(s => s.signature)).size)) return sheets;
+  return plan;
+}
+
 function compareNormalPlans(a: OptimizedSheet[], b: OptimizedSheet[]): number {
   const fullA = [...a].sort(fullestFirst);
   const fullB = [...b].sort(fullestFirst);
@@ -1080,6 +1481,7 @@ function repeatedSizeBlocks(
 function stripTailBlock(
   sheet: OptimizedSheet,
   inputs: PartRequest[],
+  allowed: ReadonlyMap<string, PartRequest>,
   material: SheetMaterial,
   settings: OptimizationSettings,
   maxStages: number,
@@ -1161,10 +1563,27 @@ function stripTailBlock(
   };
 
   const candidates: OptimizedSheet[] = [];
-  for (const mode of ['length_first', 'width_first'] as const) {
+  const byArea = [...tailRequests].sort((a, b) =>
+    b.orientations[0].w * b.orientations[0].h - a.orientations[0].w * a.orientations[0].h);
+  const trials: { mode: OptimizationMode; list: PartRequest[]; commonLength?: boolean }[] = [
+    { mode: 'length_first', list: byArea }, { mode: 'width_first', list: byArea },
+  ];
+  // A common crosscut length lets smaller pieces form parallel columns
+  // beside the long panels. Only consider permitted orientations.
+  const rotatableTail = tailRequests.map(r => allowed.get(r.instanceId)!);
+  if (rotatableTail.some(r => r.orientations.length > 1)) {
+    for (const { w } of rotatableTail[0].orientations) {
+      const list = rotatableTail.map(r => ({ ...r, orientations: r.orientations.filter(o => Math.abs(o.w - w) < EPS) }));
+      if (list.every(r => r.orientations.length)) {
+        trials.push({ mode: 'width_first', commonLength: true,
+          list: list.sort((a, b) => a.orientations[0].h - b.orientations[0].h) });
+      }
+    }
+  }
+  for (const { mode, list, commonLength } of trials) {
     const [packed] = packMaterialSingleStrategy(
-      [...tailRequests].sort((a, b) => b.orientations[0].w * b.orientations[0].h - a.orientations[0].w * a.orientations[0].h),
-      stock,
+      list,
+      commonLength ? { ...stock, width: topBandWidth } : stock,
       mode,
       settings.minReusableOffcutDimension,
       'maximize',
@@ -1197,7 +1616,8 @@ function stripTailBlock(
       ...(leftCols.length ? [{ axis: 'y' as const, at: tailY - kerf }] : []),
       { axis: 'x' as const, at: sheet.trimLeft + bandLength },
     ];
-    const geometry = rebuildGuillotineCuts(sheet, parts, settings, preferred);
+    // Remove a full-width remnant before separating parallel columns.
+    const geometry = rebuildGuillotineCuts(sheet, parts, settings, commonLength ? [] : preferred);
     if (!geometry) continue;
     const signature = [
       `${sheet.sheetLength.toFixed(3)}x${sheet.sheetWidth.toFixed(3)}`,
@@ -1322,7 +1742,7 @@ function improveSheetOffcuts(
     }
     const grouped = group.map((sheet, index) => [
       ...repeatedSizeBlocks(sheet, inputs[index], material, settings, maxStages),
-      ...stripTailBlock(sheet, inputs[index], material, settings, maxStages),
+      ...stripTailBlock(sheet, inputs[index], byInstance, material, settings, maxStages),
     ]);
     for (const candidate of grouped[0]) {
       const copies = grouped.slice(1).map(options => options.find(sheet => sheet.signature === candidate.signature));
@@ -1557,7 +1977,7 @@ function optimizeForMaterial(
   const engine: OptimizationEngine = settings.engine || 'legacy';
   // The first cutting direction is stage 1. Each turn adds a stage,
   // including the final crosscut recorded by the packer.
-  const maxStages = mode === 'normal' ? 99 : normalizeSheetTurns(settings.multiStageLevels);
+  const maxStages = mode === 'normal' ? Infinity : 1 + normalizeSheetTurns(settings.multiStageLevels);
   const seed = settings.optimizationSeed ?? 1854737584;
   const layoutGrouping = settings.layoutGrouping;
 
@@ -1658,7 +2078,11 @@ function optimizeForMaterial(
         : (['max_area'] as const);
 
     for (const sr of splitRules) {
-      for (const placementRule of ['legacy', 'ordered', 'ordered_short_side', 'ordered_long_side', 'short_side', 'area_fit'] as const) {
+      const rules: PlacementRule[] = ['legacy', 'ordered', 'ordered_short_side', 'ordered_long_side', 'short_side', 'area_fit'];
+      if (mode === 'normal' && cand.subMode !== 'normal' && cand.list.some(r => r.orientations.length > 1)) {
+        rules.push('strip_fit');
+      }
+      for (const placementRule of rules) {
         const candidateSheets = packMaterialSingleStrategy(
           cand.list,
           material,
@@ -2043,6 +2467,13 @@ function optimizeForMaterial(
     chosen = improveSheetOffcuts(chosen, processedRequests, material, settings, maxStages);
     if (!settings.lockedSheetIds?.length && !Object.keys(settings.manualPlacementOverrides ?? {}).length &&
       !processedRequests.some(part => part.compositeParts)) {
+      if (material.hasGrain && !material.subSizes?.length) {
+        chosen = packGridStrips(chosen, settings);
+        chosen = balanceRepeatedColumns(chosen, settings);
+        chosen = fillEndColumns(chosen, settings);
+        chosen = pairLongRips(chosen, settings);
+        chosen = groupEdgedCopies(chosen, settings);
+      }
       const regrouped = chosen.map(sheet => compactStripUpward(sheet, settings));
       // Rebuild identical copies together or keep their original cut pattern.
       const bySignature = new Map<string, Set<string>>();
@@ -2099,7 +2530,49 @@ function optimizeForMaterial(
     }
   }
 
+  if (mode === 'normal' && wastagePlacement === 'maximize' && !lockedSet.size &&
+    !Object.keys(overrides).length && !processedRequests.some(r => r.compositeParts)) {
+    assignIdenticalRows(grouped, requests);
+  }
   return grouped;
+}
+
+// Number identical input rows in layout order. On a repeated layout, fill
+// every copy of one position before advancing to the next position.
+function assignIdenticalRows(sheets: OptimizedSheet[], requests: PartRequest[]) {
+  const families = new Map<string, PartRequest[]>();
+  const byInstance = new Map<string, PartRequest[]>();
+  for (const request of requests) {
+    if (request.grainMatchGroup) continue;
+    const { instanceId, panelId, partIndex, panelUniqueNumber, ...spec } = request;
+    const key = JSON.stringify(spec);
+    if (!families.has(key)) families.set(key, []);
+    const family = families.get(key)!;
+    family.push(request);
+    byInstance.set(instanceId, family);
+  }
+  const positions = new Map<PartRequest[], PlacedPart[]>();
+  for (const sheet of sheets) {
+    const copies = [sheet.parts, ...(sheet.repeatedParts ?? [])];
+    for (const [i, first] of sheet.parts.entries()) {
+      for (const parts of copies) {
+        const p = parts[i]?.x === first.x && parts[i]?.y === first.y ? parts[i] :
+          parts.find(q => q.x === first.x && q.y === first.y);
+        if (!p) continue;
+        const family = byInstance.get(p.instanceId);
+        if (!family || family[0].panelId === family.at(-1)!.panelId) continue;
+        if (!positions.has(family)) positions.set(family, []);
+        positions.get(family)!.push(p);
+      }
+    }
+  }
+  for (const [family, parts] of positions) {
+    if (parts.length !== family.length || new Set(parts.map(p => p.instanceId)).size !== family.length) continue;
+    parts.forEach((part, i) => {
+      const { instanceId, panelId, partIndex } = family[i];
+      Object.assign(part, { instanceId, panelId, partIndex });
+    });
+  }
 }
 
 /**
@@ -2317,7 +2790,24 @@ export function runOptimization(
   for (const [matId, reqs] of referenceSheets ? [] : Object.entries(requestsByMaterial)) {
     const mat = materialMap[matId];
     if (!mat || reqs.length === 0) continue;
-    const optimized = optimizeForMaterial(reqs, mat, settings, grainMatchGroups);
+    let optimized = optimizeForMaterial(reqs, mat, settings, grainMatchGroups);
+    // Expanding the solver's pattern pool can change its search path and
+    // exhaust the time budget before finding a smaller feasible plan.
+    if (settings.engine === 'packing_solver' && settings.mode === 'normal' &&
+        hasBoardPatternSolver() && reqs.length >= MIN_PATTERN_SEARCH_PARTS &&
+        !mat.subSizes?.length && !settings.lockedSheetIds?.length &&
+        !Object.keys(settings.manualPlacementOverrides ?? {}).length) {
+      const count = optimized.reduce((sum, s) => sum + s.repeatCount, 0);
+      const area = optimized.reduce((sum, s) => sum + s.usedAreaSqIn * s.repeatCount, 0);
+      const usable = (mat.length - mat.trimLeft - mat.trimRight) * (mat.width - mat.trimTop - mat.trimBottom);
+      if (count > 1 && area <= (count - 1) * usable + EPS) {
+        const baseline = optimizeForMaterial(reqs, mat, { ...settings, engine: 'legacy' }, grainMatchGroups);
+        const placed = baseline.reduce((sum, s) => sum + s.parts.length * s.repeatCount, 0);
+        if (placed === reqs.length && baseline.reduce((sum, s) => sum + s.repeatCount, 0) < count) {
+          optimized = baseline;
+        }
+      }
+    }
     allGroupedSheets.push(...optimized);
   }
   allGroupedSheets.sort((a, b) => a.materialName.localeCompare(b.materialName, undefined, { sensitivity: 'base' }));

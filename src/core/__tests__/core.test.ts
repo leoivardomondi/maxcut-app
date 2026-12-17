@@ -87,6 +87,40 @@ const baseSettings: OptimizationSettings = {
   customerName: 'Test Workshop',
 };
 
+describe.each(['legacy', 'new_beta', 'packing_solver'] as const)('%s multistage layouts', engine => {
+  const panel: PanelItem = {
+    id: 'grid', name: 'Grid', materialId: birchSheet.id, groupTag: '',
+    length: 30, width: 20, quantity: 6, grain: 'length', edging: {}, enabled: true,
+  };
+  it.each(['length_first', 'width_first'] as const)('%s finishes the strip with parallel cuts after one turn', mode => {
+    const settings = { ...baseSettings, engine, mode, multiStageLevels: 1 };
+    const result = runOptimization([panel], [birchSheet], [], settings);
+    expect(result.totalPhysicalSheets).toBe(1);
+    const sheet = result.sheets[0];
+    const row = [[0.25, 0.25], [30.375, 0.25], [60.5, 0.25]];
+    const grid = [...row, ...row.map(([x]) => [x, 20.375])];
+    const order = mode === 'length_first' ? [0, 1, 2, 3, 4, 5] : [0, 3, 1, 4, 2, 5];
+    expect(sheet.parts.map(p => [p.x, p.y])).toEqual(order.map(i => grid[i]));
+    const cuts = sheet.cuts.filter(c => c.stage > 0);
+    expect(cuts[0].orientation).toBe(mode === 'length_first' ? 'horizontal' : 'vertical');
+    expect(Math.max(...cuts.map(c => c.stage))).toBe(2);
+  });
+
+  it.each(['length_first', 'width_first'] as const)('%s needs a second turn for a narrower piece', mode => {
+    const wide = { ...panel, length: 55, width: 30, quantity: 1 };
+    const small = { ...wide, id: 'small', length: 35, width: 15 };
+    const panels = mode === 'length_first' ? [wide, { ...small, width: 20 }]
+      : [wide, { ...small, length: 45 }];
+    const run = (multiStageLevels: number) => runOptimization(panels, [birchSheet], [],
+      { ...baseSettings, engine, mode, multiStageLevels });
+    expect(run(1).totalPhysicalSheets).toBe(2);
+    const two = run(2);
+    expect(two.totalPhysicalSheets).toBe(1);
+    expect(two.totalPartsPlaced).toBe(2);
+    expect(Math.max(...two.sheets[0].cuts.map(c => c.stage))).toBe(3);
+  });
+});
+
 it.each([
   { name: '12-panel sheet', sizes: [[558, 448, 8], [350, 300, 2], [852, 150, 2]], offcut: [869.5, 309] },
   { name: '24-panel mixed-direction sheet', sizes: [[914, 100, 11], [350, 300, 9], [196, 904, 4]], offcut: [454, 304.5] },
