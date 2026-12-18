@@ -14,17 +14,17 @@ Match the original MaxCut arrangement for every method, starting with Normal. Th
 
 ## Verified checkpoint
 
-The 375-panel Smart Class job uses Normal, Maximize, legacy engine and seed 2072093337. Both plans place all panels on 64 physical sheets with 42 unique layouts and 14.89% waste. The core suite passed all 115 tests and the production build succeeded. Vite reported bundle size and HiGHS browser compatibility warnings.
+The 375-panel Smart Class job uses Normal, Maximize, legacy engine and seed 2072093337. Both plans place all panels on 64 physical sheets with 42 unique layouts and 14.89% waste. The core suite passed all 117 tests and the production build succeeded. Vite reported bundle size and HiGHS browser compatibility warnings.
 
 | Comparison | Matches |
 | --- | --- |
-| Physical sheets with the same panel dimensions, positions and rotations | 37 of 64 |
-| Same geometry plus symbols and edging | 37 of 64 |
-| Also matching reconstructed input row IDs | 32 of 64 |
-| Complete grouped drawings including repeat counts | 18 of 42 |
-| Matching grouped drawings on the same page | 15 of 42 |
+| Physical sheets with the same panel dimensions, positions and rotations | 38 of 64 |
+| Same geometry plus symbols and edging | 38 of 64 |
+| Also matching reconstructed input row IDs | 33 of 64 |
+| Complete grouped drawings including repeat counts | 20 of 42 |
+| Matching grouped drawings on the same page | 16 of 42 |
 
-The earlier 20 of 64 figure counted physical sheets. A layout repeated three times contributes up to three matches, each used once. The latest seven trials improved small jobs. The full job remained at 32 geometry matches while the input ID count rose from 27 to 29.
+The earlier 20 of 64 figure counted physical sheets. A layout repeated three times contributes up to three matches, each used once. Seven earlier trials improved small jobs. The full job remained at 32 geometry matches while the input ID count rose from 27 to 29.
 
 The grid exchange in `joinGridRows` recovered original page 16 at commit 956ded2. Joining two partial rows required swapping another band because the remaining heights plus kerf totalled 1215 mm in a 1212 mm space.
 
@@ -40,7 +40,11 @@ Compared with 2cccbbc, cuts rose from 851 to 854. Saw travel increased from 1,06
 
 `completeMixedGrid` recovered one copy of page 20 by completing three equal-length panels with a fourth of different depth. The five-sheet exchange moves a narrow blocking panel and rebuilds the affected cuts. Compacting the changed strips before reusing offcuts is important for the 414 × 100 piece. Compared with 89caa61, same-page matches fell from 16 to 15, saw travel rose by 2942.5 mm and reusable area fell from 16.649 to 16.566 m². The cut count stayed at 854.
 
-All 27 geometry misses are Summer Oak MDF 18 mm (16 of 43 matched). Backer Summer Oak, Dark Grey and Moonlight matched all 14, 4 and 3 sheets respectively. The same 37 sheets match by panel inventory alone. Focus on selecting which panels share a board.
+`optimizeBatch` and `selectBalancedPatterns` recovered the fourth copy of page 40 (2200 × 630 with 2264 × 558) and removed an excess copy of page 31. The second solve fixes sheet count and exact quantities by size and rotation. It protects existing grid and long-pair counts, considers alternative grids and combines up to five whole horizontal bands at 90% fill or better. Band search stops at 60,000 attempts or 3,000 inventories. A five-second solver limit and cut reconstruction checks allow fallback to the previous plan. This is a bounded search with experimental preferences.
+
+Compared with 59e3ae9, physical matches rose from 37 to 38, ID matches from 32 to 33, grouped matches from 18 to 20 and same-page matches from 15 to 16. Cuts rose from 854 to 855, travel from 1,067,013 to 1,068,078 mm and reusable area fell from 16.566 to 16.388 m². The last offcut stayed at 1721 × 501.5 mm.
+
+All 26 geometry misses are Summer Oak MDF 18 mm (17 of 43 matched). Backer Summer Oak, Dark Grey and Moonlight matched all 14, 4 and 3 sheets respectively. The same 38 sheets match by panel inventory alone. Focus on selecting which panels share a board.
 
 ## Evidence from original MaxCut 2.9.6.8
 
@@ -60,8 +64,8 @@ For all seven duplicate input families in the reference, filling one position ac
 
 ## Next investigation
 
-1. Keep pages 16, 19 and one copy each of 20 and 23. The current mixed-grid search protects repeated layouts and starts from three large panels of equal length. Investigate exchanging whole batches from repeated sheets and building a second grid from two partial columns. Check the report order and reusable material as well as the physical layouts.
-2. Compare 2200 × 630 paired with 2264 × 558 (MaxCut 4 boards, app 3) and with 196 × 904 (MaxCut 0, app 2). Test the effect of competing long strips, quantity, remaining demand, cut length and usable offcuts one variable at a time.
+1. Keep pages 16, 19 and one copy each of 20 and 23. The current mixed-grid search protects repeated layouts and starts from three large panels of equal length. Try splitting bands along valid cuts and building a second grid from two partial columns. Track where all displaced parts land. Check the report order and reusable material as well as the physical layouts.
+2. Protect all four page 40 pairs. Vary competing long strips and quantity in independent jobs to test when MaxCut prefers repeating a pair over retaining more usable offcut area.
 3. Check for regressions in sheet count, grouping, cut feasibility, grain, kerf, single use of every instance and runtime. Validate on unseen jobs. Treat 40, 50 and 60 geometry matches as milestones toward 64. Verify full page order and IDs separately.
 
 ## Reproduce the work

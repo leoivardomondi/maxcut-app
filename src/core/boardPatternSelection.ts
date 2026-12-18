@@ -13,6 +13,70 @@ export interface BoardPattern<T> {
   board: T;
 }
 
+export interface BatchPattern<T> extends BoardPattern<T> {
+  copies: number;
+  preferred: boolean;
+}
+
+// Optimize the complete batch at fixed stock count. Unlike the initial
+// covering solve, every demand constraint here is an equality. No surplus
+// placements may be dropped from the returned drawings.
+export function selectBalancedPatterns<T>(patterns: BatchPattern<T>[], demand: ReadonlyMap<string, number>) {
+  if (!highs || !patterns.length || !demand.size) return;
+  const total = patterns.reduce((sum, p) => sum + p.copies, 0);
+  const preferred = patterns.reduce((sum, p) => sum + (p.preferred ? p.copies : 0), 0);
+  if (!total || !preferred) return;
+  const terms = new Map([...demand.keys()].map(type => [type, [] as string[]]));
+  const names: string[] = [], bounds: string[] = [], objective: string[] = [], constraints: string[] = [];
+  for (const [i, pattern] of patterns.entries()) {
+    const x = 'x' + i;
+    names.push(x);
+    let limit = total;
+    if (!pattern.counts.size) return;
+    for (const [type, n] of pattern.counts) {
+      if (!terms.has(type) || !Number.isSafeInteger(n) || n <= 0) return;
+      terms.get(type)!.push(n + ' ' + x);
+      limit = Math.min(limit, Math.floor(demand.get(type)! / n));
+    }
+    // Never exchange a completed grid or complementary pair for a
+    // different preferred pattern just because the total score improves.
+    bounds.push(' ' + (pattern.preferred ? pattern.copies : 0) + ' <= ' + x + ' <= ' + limit);
+    // Favor complete grids and complementary rips. A retained single
+    // drawing is worth slightly more than a spare copy of a drawing.
+    if (pattern.preferred) objective.push('10 ' + x);
+    if (pattern.copies) {
+      const r = 'r' + i;
+      bounds.push(' 0 <= ' + r + ' <= ' + pattern.copies);
+      constraints.push(' keep' + i + ': ' + r + ' - ' + x + ' <= 0');
+      objective.push((pattern.copies === 1 ? '1.25 ' : '1 ') + r);
+    }
+  }
+  if ([...terms.values()].some(row => !row.length)) return;
+  const model = [
+    'Maximize', ' obj: ' + objective.join(' + '), 'Subject To',
+    ' stock: ' + names.join(' + ') + ' = ' + total,
+    ...[...terms].map(([type, row], i) => ' demand' + i + ': ' + row.join(' + ') + ' = ' + demand.get(type)),
+    ...constraints, 'Bounds', ...bounds, 'Generals', ...names, 'End',
+  ].join('\n');
+  const result = highs.solve(model, { time_limit: 5, output_flag: false });
+  if (result.Status !== 'Optimal') return;
+  const remaining = new Map(demand);
+  const selected: number[] = [];
+  let count = 0, score = 0;
+  for (const [i, pattern] of patterns.entries()) {
+    const column = result.Columns[names[i]];
+    if (!column || !('Primal' in column)) return;
+    const n = Math.round(column.Primal);
+    if (!Number.isSafeInteger(n) || n < 0 || Math.abs(n - column.Primal) > 1e-6 ||
+      (pattern.preferred && n < pattern.copies)) return;
+    for (const [type, amount] of pattern.counts) remaining.set(type, remaining.get(type)! - n * amount);
+    count += n;
+    if (pattern.preferred) score += n;
+    selected.push(n);
+  }
+  if (count === total && score > preferred && [...remaining.values()].every(v => v === 0)) return selected;
+}
+
 export function boardPatternKey(counts: ReadonlyMap<string, number>): string {
   const entries = [...counts];
   entries.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));

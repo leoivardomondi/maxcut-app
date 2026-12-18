@@ -1,6 +1,7 @@
 import { calculateEdgingTotals, computePanelDimensions } from './panelMath';
 import { layoutEdges } from './layoutEdging';
-import { completeGrid, completeMixedGrid, denseGrids, NormalVariants, orderNormalLayouts, refinePatterns, repeatLongPairs } from './normalPatterns';
+import { completeGrid, completeMixedGrid, denseGrids, horizontalBands, NormalVariants, optimizeBatch,
+  orderNormalLayouts, refinePatterns, repeatLongPairs } from './normalPatterns';
 import { normalizeSheetTurns } from './optimizationMethod';
 import { boardPatternKey, boardPatternPrices, hasBoardPatternSolver, MIN_PATTERN_SEARCH_PARTS, repeatBoardPatterns, selectBoardPatterns, selectStripItems, type BoardPattern } from './boardPatternSelection';
 import {
@@ -1137,20 +1138,6 @@ function centerBetweenStacks(parts: PlacedPart[], kerf: number) {
   return [...left.map(p => ({ ...p, x })), { ...center[0], x: middle },
     ...right.map(p => ({ ...p, x: middle + center[0].width + kerf }))]
     .sort((a, b) => a.y - b.y || a.x - b.x);
-}
-
-function horizontalBands(sheet: OptimizedSheet) {
-  const bands: { top: number; bottom: number; parts: PlacedPart[] }[] = [];
-  for (const part of [...sheet.parts].sort((a, b) => a.y - b.y || a.x - b.x)) {
-    const last = bands.at(-1);
-    if (!last || part.y >= last.bottom + sheet.kerf - EPS) {
-      bands.push({ top: part.y, bottom: part.y + part.height, parts: [part] });
-    } else {
-      last.parts.push(part);
-      last.bottom = Math.max(last.bottom, part.y + part.height);
-    }
-  }
-  return bands;
 }
 
 // Two boards with long rips can share one simple two-panel layout if the
@@ -2622,6 +2609,7 @@ function optimizeForMaterial(
             const compacted = mixed.map(s => chosen.includes(s) ? s : compactStripUpward(s, settings));
             chosen = reuseLayoutOffcuts(compacted, processedRequests, material, settings, maxStages);
           }
+          chosen = optimizeBatch(chosen, grids, rebuild);
         }
       }
       const regrouped = chosen.map(sheet => compactStripUpward(sheet, settings));

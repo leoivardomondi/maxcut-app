@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { runOptimization } from '../guillotineOptimizer';
-import { denseGrids } from '../normalPatterns';
-import { initializeBoardPatternSolver, selectStripItems } from '../boardPatternSelection';
+import { denseGrids, optimizeBatch } from '../normalPatterns';
+import { initializeBoardPatternSolver, selectBalancedPatterns, selectStripItems } from '../boardPatternSelection';
 import { computePanelDimensions } from '../panelMath';
 import { edgingPattern, jobEdgingPatternMap, sheetEdgingIds } from '../layoutEdging';
 import type { EdgingMaterial, OptimizationSettings, PanelItem, SheetMaterial } from '../types';
@@ -36,6 +36,46 @@ describe('375-panel production benchmark', () => {
       expect(job.settings.referenceLayouts).toBeUndefined();
       result = runOptimization(job.panels, job.materials, job.edgingMaterials, job.settings);
     }, 90000);
+
+    it('balances the whole batch without overproducing any panel size', () => {
+      const pattern = (board: string, copies: number, preferred = false) => ({
+        board, copies, preferred, counts: new Map([...board].map(id => [id, 1])),
+      });
+      const demand = new Map([['A', 3], ['B', 2], ['C', 2], ['D', 1]]);
+      const start = [pattern('AB', 1, true), pattern('AC', 2), pattern('BD', 1)];
+      // ACD would cover demand but produce an extra A.
+      expect(selectBalancedPatterns([...start, pattern('ACD', 0)], demand)).toBeUndefined();
+      expect(selectBalancedPatterns([...start, pattern('CD', 0)], demand)).toEqual([2, 1, 0, 1]);
+      // Two preferred drawings (AB and CD) must never displace a protected BD.
+      expect(selectBalancedPatterns([start[0], start[1], pattern('BD', 1, true),
+        pattern('CD', 0, true)], demand)).toBeUndefined();
+      expect(selectBalancedPatterns([...start, pattern('CD', 0)], new Map([...demand, ['E', 1]]))).toBeUndefined();
+    });
+
+    it('releases a single repeated copy and restores the incumbent if cuts cannot be rebuilt', () => {
+      const stock = { ...result.sheets[0], sheetLength: 10, sheetWidth: 5, totalSheetAreaSqIn: 50,
+        trimLeft: 0, trimRight: 0, trimTop: 0, trimBottom: 0, kerf: 0.1, offcuts: [], cuts: [] };
+      const part = (instanceId: string, x: number, y: number, width: number) => ({
+        ...stock.parts[0], instanceId, x, y, width, height: 2.4, rotated: false, cutLength: width, cutWidth: 2.4,
+      });
+      const sheet = (id: string, parts: typeof stock.parts) => ({
+        ...stock, id, parts, usedAreaSqIn: parts.reduce((v, p) => v + p.width * p.height, 0),
+        signature: parts.map(p => p.width).sort().join(),
+      });
+      const duplicate = (id: string) => sheet(id, [part(id + 'a', 0, 0, 9.9),
+        part(id + 'c', 0, 2.5, 4.8), part(id + 'd', 4.9, 2.5, 4.8)]);
+      const plan = [
+        sheet('pair', [part('a', 0, 0, 9.9), part('b', 0, 2.5, 9.8)]),
+        duplicate('one'), duplicate('two'),
+        sheet('other', [part('b2', 0, 0, 9.8), part('e', 0, 2.5, 4.7), part('f', 4.8, 2.5, 4.7)]),
+      ];
+      expect(optimizeBatch(plan, [], () => undefined)).toBe(plan);
+      const after = optimizeBatch(plan, [], (s, parts) => sheet(s.id, parts));
+      expect(after.filter(s => s.signature === plan[0].signature)).toHaveLength(2);
+      expect(after[1]).toBe(plan[1]);
+      const ids = (boards: typeof result.sheets) => boards.flatMap(s => s.parts.map(p => p.instanceId)).sort();
+      expect(ids(after)).toEqual(ids(plan));
+    });
 
     // MaxCut 2.9.6.8 Normal / Maximize trials. Coordinates inferred from the
     // displayed arrangement, 4 mm trims and 3.5 mm kerf. Cut totals read in MaxCut.
@@ -116,7 +156,8 @@ describe('375-panel production benchmark', () => {
           available.splice(i, 1);
           return true;
         }).length);
-        expect(matches.reduce((sum, n) => sum + n, 0)).toBeGreaterThanOrEqual(identify ? 32 : 37);
+        expect(matches.reduce((sum, n) => sum + n, 0)).toBeGreaterThanOrEqual(identify ? 33 : 38);
+        expect(matches[39]).toBe(4);
         if (identify) expect(matches[36]).toBe(3);
         if (!identify) {
           expect(matches.slice(0, 12)).toEqual(original.slice(0, 12).map(s => s.copies));

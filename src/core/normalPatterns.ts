@@ -1,4 +1,5 @@
 import type { OptimizedSheet, PlacedPart } from './types';
+import { boardPatternKey, selectBalancedPatterns, type BatchPattern } from './boardPatternSelection';
 
 const EPS = 1e-7;
 type Board = OptimizedSheet;
@@ -7,6 +8,128 @@ type Rebuild = (sheet: Board, parts: Part[], preferred?: { axis: 'x' | 'y'; at: 
 const size = (p: Part) => [p.width, p.height, p.rotated].join('/');
 const area = (p: Pick<Part, 'width' | 'height'>) => p.width * p.height;
 const leftToRight = (a: Part, b: Part) => a.x - b.x;
+
+export function horizontalBands(sheet: Board) {
+  const bands: { top: number; bottom: number; parts: Part[] }[] = [];
+  for (const part of [...sheet.parts].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const last = bands.at(-1);
+    if (!last || part.y >= last.bottom + sheet.kerf - EPS) {
+      bands.push({ top: part.y, bottom: part.y + part.height, parts: [part] });
+    } else {
+      last.parts.push(part);
+      last.bottom = Math.max(last.bottom, part.y + part.height);
+    }
+  }
+  return bands;
+}
+
+// A band has full-width horizontal boundaries. Its pieces can move as a
+// unit without changing the arrangement inside the band.
+export function optimizeBatch(sheets: Board[], grids: Board[], rebuild: Rebuild) {
+  if (sheets.length < 4) return sheets;
+  const stock = sheets[0];
+  const k = stock.kerf, depth = stock.sheetWidth - stock.trimTop - stock.trimBottom;
+  const demand = new Map<string, number>();
+  const patterns = new Map<string, BatchPattern<Part[]>>();
+  const bands = new Map<string, { parts: Part[]; height: number }>();
+  const inventory = (parts: Part[]) => {
+    const counts = new Map<string, number>();
+    for (const p of parts) counts.set(size(p), (counts.get(size(p)) ?? 0) + 1);
+    return counts;
+  };
+  for (const s of sheets) {
+    const counts = inventory(s.parts);
+    for (const [type, n] of counts) demand.set(type, (demand.get(type) ?? 0) + n);
+    const key = boardPatternKey(counts);
+    const current = patterns.get(key);
+    if (current) { current.copies++; continue; }
+    const longPair = s.parts.length === 2 && s.parts[0].width !== s.parts[1].width &&
+      s.parts.every(p => p.width >= stock.sheetLength * 0.85 && p.height >= depth * 0.4);
+    const grid = s.parts.some(p => p.width >= stock.sheetLength / 3 &&
+      s.parts.filter(q => q.width === p.width && q.height >= depth * 0.4).length === 4);
+    patterns.set(key, { board: s.parts, copies: 1, counts, preferred: longPair || grid });
+    const rows = horizontalBands(s);
+    if (rows.length < 2) continue;
+    for (const row of rows) {
+      const parts = row.parts.map(p => ({ ...p, y: p.y - row.top }));
+      const id = boardPatternKey(inventory(parts));
+      const height = row.bottom - row.top;
+      if (height < (bands.get(id)?.height ?? Infinity)) bands.set(id, { parts, height });
+    }
+  }
+  if (![...patterns.values()].some(p => p.preferred &&
+    [...p.counts].every(([type, n]) => demand.get(type)! >= (p.copies + 1) * n))) return sheets;
+  // Add alternative grid inventories to the same solve. Incumbent
+  // templates take precedence when the inventory is already represented.
+  for (const grid of grids) {
+    const counts = inventory(grid.parts);
+    const key = boardPatternKey(counts);
+    if (!patterns.has(key)) patterns.set(key, { board: grid.parts, copies: 0, counts, preferred: false });
+  }
+  const rows = [...bands.values()].sort((a, b) => b.height - a.height);
+  const counts = new Map<string, number>();
+  let budget = 60000;
+  function combine(start: number, y: number, parts: Part[], used: number, level: number) {
+    if (level >= 5) return;
+    for (let i = start; i < rows.length; i++) {
+      if (--budget < 0 || patterns.size >= 3000) return;
+      const row = rows[i];
+      if (y + row.height > depth + EPS) continue;
+      let valid = true;
+      for (const part of row.parts) {
+        const type = size(part), n = (counts.get(type) ?? 0) + 1;
+        counts.set(type, n);
+        if (n > demand.get(type)!) valid = false;
+      }
+      if (valid) {
+        const next = parts.concat(row.parts.map(p => ({ ...p, y: stock.trimTop + y + p.y })));
+        const fill = used + row.parts.reduce((sum, p) => sum + area(p), 0);
+        if (fill >= stock.totalSheetAreaSqIn * 0.9) {
+          const key = boardPatternKey(counts);
+          if (!patterns.has(key)) patterns.set(key, { board: next, copies: 0, counts: new Map(counts), preferred: false });
+        }
+        combine(i, y + row.height + k, next, fill, level + 1);
+      }
+      for (const part of row.parts) {
+        const type = size(part), n = counts.get(type)! - 1;
+        if (n) counts.set(type, n);
+        else counts.delete(type);
+      }
+    }
+  }
+  combine(0, 0, [], 0, 0);
+  const list = [...patterns.values()];
+  const selected = selectBalancedPatterns(list, demand);
+  if (!selected) return sheets;
+  const needed = new Map([...patterns.keys()].map((key, i) => [key, selected[i]]));
+  // Reserve unchanged copies first, including their machining and edging.
+  const released = sheets.filter(s => {
+    const id = boardPatternKey(inventory(s.parts));
+    const n = needed.get(id)!;
+    if (!n) return true;
+    needed.set(id, n - 1);
+    return false;
+  });
+  let available = released.flatMap(s => s.parts);
+  const changes = new Map<Board, Board>();
+  for (const [key, p] of patterns) {
+    const n = needed.get(key)!;
+    for (let j = 0; j < n; j++) {
+      const match = takePattern(p.board, available);
+      if (!match) return sheets;
+      const original = released[changes.size];
+      const packed = rebuild(original, match.placed);
+      if (!packed) return sheets;
+      changes.set(original, packed);
+      available = match.rest;
+    }
+  }
+  if (available.length || changes.size !== released.length) return sheets;
+  const plan = sheets.map(s => changes.get(s) ?? s);
+  const distinct = (boards: Board[]) => new Set(boards.map(s => s.signature)).size;
+  const last = (boards: Board[]) => boards.reduce((a, b) => a.usedAreaSqIn < b.usedAreaSqIn ? a : b);
+  return distinct(plan) <= distinct(sheets) && reusable(last(plan)) + EPS >= reusable(last(sheets)) ? plan : sheets;
+}
 
 // The stock solver needs only one column per inventory. Keep the alternative
 // placements separately so selecting that column does not fix its cut order.
