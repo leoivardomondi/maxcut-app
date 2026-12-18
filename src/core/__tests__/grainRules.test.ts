@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { joinGridRows, runOptimization } from '../guillotineOptimizer';
-import { NormalVariants, orderNormalLayouts, takePattern } from '../normalPatterns';
+import { completeGrid, NormalVariants, orderNormalLayouts, takePattern } from '../normalPatterns';
 import type { OptimizationSettings, PanelItem, SheetMaterial } from '../types';
 
 const material: SheetMaterial = {
@@ -50,6 +50,32 @@ it('breaks near ties without moving a usable opening ahead of a panel that fits'
   const beyond = [rip, { ...mixed, usedAreaSqIn: 44.9 }];
   orderNormalLayouts(beyond);
   expect(beyond[0]).toBe(rip);
+});
+
+it('completes a grid from two donors only if the displaced piece has a verified opening', () => {
+  const [stock] = runOptimization([{ ...panel, length: 10, width: 5 }], [material], [], settings).sheets;
+  const part = (instanceId: string, x: number, y: number, width: number, height: number) =>
+    ({ ...stock.parts[0], instanceId, x, y, width, height, cutLength: width, cutWidth: height });
+  const board = (id: string, parts: typeof stock.parts) => ({
+    ...stock, id, signature: id, parts, usedAreaSqIn: parts.reduce((sum, p) => sum + p.width * p.height, 0),
+  });
+  const core = [0, 1, 2, 3].map(i => part(String(i), (i % 2) * 3.1, Math.floor(i / 2) * 2.1, 3, 2));
+  const first = part('first', 0, 0, 2, 3), second = part('second', 0, 0, 1, 3);
+  const sheets = [
+    board('base', [...core, part('strip', 6.2, 0, 2, 1)]),
+    board('a', [first, part('a1', 2.1, 0, 6, 4)]),
+    board('b', [second, part('b1', 1.1, 0, 6, 4)]),
+  ];
+  const grid = board('grid', [...core, { ...first, x: 6.2 }, { ...second, x: 8.3 }]);
+  const rebuild = (width: number) => (s: typeof stock, parts: typeof stock.parts) => ({
+    ...board(s.id, parts), offcuts: s.id === 'a' && parts.length === 1 ?
+      [{ x: 0, y: 0, width, height: 3, isReusable: false }] : [],
+  });
+  expect(completeGrid(sheets, [grid], rebuild(1.99))).toBe(sheets);
+  const result = completeGrid(sheets, [grid], rebuild(2));
+  expect(result[0].parts).toEqual(grid.parts);
+  expect(result[1].parts.map(p => p.instanceId)).toEqual(['a1', 'strip']);
+  expect(result[2].parts.map(p => p.instanceId)).toEqual(['b1']);
 });
 
 it('joins two partial grids only when the displaced end panels fit with a saw gap', () => {

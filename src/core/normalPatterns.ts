@@ -5,7 +5,7 @@ type Board = OptimizedSheet;
 type Part = PlacedPart;
 type Rebuild = (sheet: Board, parts: Part[], preferred?: { axis: 'x' | 'y'; at: number }[]) => Board | undefined;
 const size = (p: Part) => [p.width, p.height, p.rotated].join('/');
-const area = (p: Part) => p.width * p.height;
+const area = (p: Pick<Part, 'width' | 'height'>) => p.width * p.height;
 const leftToRight = (a: Part, b: Part) => a.x - b.x;
 
 // The stock solver needs only one column per inventory. Keep the alternative
@@ -234,6 +234,99 @@ export function refinePatterns(sheets: Board[], variants: NormalVariants, grids:
     }
   }
   return sheets.map(s => changes.get(s) ?? s);
+}
+
+// When the exchange opens a gap on the fuller donor, fill it before
+// comparing remnants. Keep the other donor's remaining positions intact.
+function balanceDonors(a: Board, b: Board, rebuild: Rebuild): [Board, Board] {
+  const [receiver, source] = a.usedAreaSqIn >= b.usedAreaSqIn ? [a, b] : [b, a];
+  if (source.parts.length < 2) return [a, b];
+  for (const o of receiver.offcuts) {
+    const p = source.parts.filter(q => q.width <= o.width + EPS && q.height <= o.height + EPS)
+      .sort((u, v) => area(v) - area(u))[0];
+    if (!p) continue;
+    const placed = rebuild(receiver, [...receiver.parts, { ...p, x: o.x, y: o.y }]);
+    const remaining = rebuild(source, source.parts.filter(q => q !== p));
+    if (placed && remaining) return a === receiver ? [placed, remaining] : [remaining, placed];
+  }
+  return [a, b];
+}
+
+// Complete a partially filled grid using two different donor sheets. A
+// displaced piece must fit into a real opening on one of those donors.
+export function completeGrid(sheets: Board[], grids: Board[], rebuild: Rebuild) {
+  if (sheets.length < 3 || !grids.length) return sheets;
+  const reusableArea = (s: Board) => s.offcuts.reduce((sum, o) => o.isReusable ? sum + area(o) : sum, 0);
+  const counts = new Map<string, number>();
+  for (const s of sheets) counts.set(s.signature, (counts.get(s.signature) ?? 0) + 1);
+  const singles = sheets.filter(s => counts.get(s.signature) === 1);
+  let best = sheets;
+  let bestGain = 0, bestKept = 0, bestSpace = 0, bestCost = Infinity;
+  const lastSpace = reusable(sheets.reduce((x, y) => x.usedAreaSqIn < y.usedAreaSqIn ? x : y));
+  let budget = 256;
+  for (const template of grids) {
+    const anchor = size(template.parts[0]);
+    const required = template.parts.filter(p => size(p) === anchor).length;
+    if (required < 4) continue;
+    for (const base of singles) {
+      const gain = template.usedAreaSqIn - base.usedAreaSqIn;
+      if (gain < bestGain - EPS || gain <= EPS || base.parts.filter(p => size(p) === anchor).length !== required) continue;
+      const excess = [...base.parts];
+      const missing = template.parts.filter(p => {
+        const i = excess.findIndex(q => size(q) === size(p));
+        if (i < 0) return true;
+        excess.splice(i, 1);
+        return false;
+      });
+      if (excess.length !== 1 || missing.length < 2) continue;
+      const kept = template.parts.filter(p => base.parts.some(q => size(p) === size(q) &&
+        Math.abs(p.x - q.x) <= EPS && Math.abs(p.y - q.y) <= EPS)).length;
+      if (gain <= bestGain + EPS && kept < bestKept) continue;
+      const needed = new Set(missing.map(size));
+      const donors = singles.filter(s => s !== base && s.parts.some(p => needed.has(size(p))));
+      for (const [i, a] of donors.entries()) for (const b of donors.slice(i + 1)) {
+        if (--budget < 0) return best;
+        const match = takePattern(missing, [...a.parts, ...b.parts]);
+        if (!match) continue;
+        const used = new Set(match.placed.map(p => p.instanceId));
+        const keep = (s: Board) => s.parts.filter(p => !used.has(p.instanceId));
+        const left = keep(a), right = keep(b);
+        if (!left.length || !right.length || left.length === a.parts.length || right.length === b.parts.length) continue;
+        const full = takePattern(template.parts, [...base.parts, ...match.placed]);
+        if (!full || full.rest.length !== 1) continue;
+        const grid = rebuild(base, full.placed);
+        const first = rebuild(a, left), second = rebuild(b, right);
+        if (!grid || !first || !second) continue;
+        const [piece] = full.rest;
+        for (const donor of [first, second]) for (const opening of donor.offcuts) {
+          if (piece.width > opening.width + EPS || piece.height > opening.height + EPS) continue;
+          const filled = rebuild(donor, [...donor.parts, { ...piece, x: opening.x, y: opening.y }]);
+          if (!filled) continue;
+          const [nextA, nextB] = balanceDonors(donor === first ? filled : first, donor === second ? filled : second, rebuild);
+          // Protect the largest final remnant separately. Across the donors
+          // credit every usable piece, including separate reusable strips.
+          const space = reusableArea(nextA) + reusableArea(nextB) + reusableArea(grid) -
+            reusableArea(base) - reusableArea(a) - reusableArea(b);
+          const cost = sawLength(nextA) + sawLength(nextB) + sawLength(grid) - sawLength(base) - sawLength(a) - sawLength(b);
+          if (space < -EPS || (gain <= bestGain + EPS && kept === bestKept && (space < bestSpace - EPS ||
+            (Math.abs(space - bestSpace) <= EPS && cost >= bestCost - EPS)))) continue;
+          const replacements = new Map([[base, grid], [a, nextA], [b, nextB]]);
+          const plan = sheets.map(s => replacements.get(s) ?? s);
+          const last = plan.reduce((x, y) => x.usedAreaSqIn < y.usedAreaSqIn ? x : y);
+          if (reusable(last) + EPS < lastSpace) continue;
+          if ([grid, nextA, nextB].some(s => s.offcuts.some(o => plan.some(t =>
+            t.usedAreaSqIn < s.usedAreaSqIn - EPS && t.parts.some(p =>
+              p.width <= o.width + EPS && p.height <= o.height + EPS))))) continue;
+          best = plan;
+          bestGain = gain;
+          bestKept = kept;
+          bestSpace = space;
+          bestCost = cost;
+        }
+      }
+    }
+  }
+  return best;
 }
 
 // Trade a strip of equal-depth pieces for a single rip elsewhere. The
