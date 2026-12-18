@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { verifyCuts } from './verifyCuts';
 import { compactStripUpward, runOptimization } from '../guillotineOptimizer';
 import { completeMixedGrid, denseGrids, optimizeBatch } from '../normalPatterns';
 import { repackTwo } from '../normalRepack';
@@ -244,6 +245,21 @@ describe('375-panel production benchmark', () => {
         ]).sort());
         expect(actual, 'Original page ' + (i + 1)).toEqual(wanted);
       }
+    });
+
+    it('compares saw travel with the printed group totals, including all repeats', () => {
+      const printed = JSON.parse(readFileSync(new URL('./fixtures/smart-class-travel-mm.json', import.meta.url), 'utf8')) as
+        { copies: number; travelMm: number }[];
+      expect(printed.reduce((total, row) => total + row.travelMm, 0)).toBe(1030078);
+      expect(result.sheets.map(s => s.repeatCount)).toEqual(printed.map(row => row.copies));
+      const errors = result.sheets.map((sheet, i) => {
+        const length = sheet.cuts.reduce((sum, c) => sum + Math.hypot(c.x2 - c.x1, c.y2 - c.y1), 0);
+        return Math.abs(printed[i].travelMm - length * 25.4 * sheet.repeatCount);
+      });
+      // Count exact matches separately so errors on different pages cannot cancel.
+      expect(errors.filter(error => error < tolerance).length).toBeGreaterThanOrEqual(24);
+      expect(errors.reduce((sum, error) => sum + error, 0)).toBeLessThanOrEqual(3927.5 + tolerance);
+      result.sheets.forEach(verifyCuts);
     });
 
     it('compacts a broken narrow strip and retains the opening at its end', () => {

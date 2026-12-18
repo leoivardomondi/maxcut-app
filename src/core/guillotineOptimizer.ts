@@ -1,6 +1,7 @@
 import { calculateEdgingTotals, computePanelDimensions } from './panelMath';
 import { consolidateRuns } from './normalRuns';
 import { orderRuns } from './normalReport';
+import { alignedRuns, endStrips, repeatRow } from './normalStrips';
 import { layoutEdges } from './layoutEdging';
 import { completeGrid, completeMixedGrid, denseGrids, horizontalBands, NormalVariants, optimizeBatch,
   improveRepeatedRow, orderNormalLayouts, refinePatterns, repeatFilledRow, repeatLongPairs, repeatUniformGrid } from './normalPatterns';
@@ -842,28 +843,19 @@ function largestOffcut(sheet: OptimizedSheet): number {
 }
 
 type CutRegion = Omit<OffcutRect, 'isReusable'>;
+type CutPreference = { axis: 'x' | 'y'; at: number }[] | 'shortest' | 'maximize';
 
 function rebuildGuillotineCuts(sheet: OptimizedSheet, parts: PlacedPart[], settings: OptimizationSettings,
-  preferred: { axis: 'x' | 'y'; at: number }[] = []) {
+  preferred: CutPreference = []) {
   const cuts = sheet.cuts.filter(cut => cut.stage === 0);
   const offcuts: OffcutRect[] = [];
   const kerf = sheet.kerf;
   let remainingAttempts = 2000;
+  const reusable = (rect: CutRegion) => rect.width >= settings.minReusableOffcutDimension - EPS &&
+    rect.height >= (settings.minReusableOffcutWidth ?? settings.minReusableOffcutDimension) - EPS;
 
-  function divide(rect: CutRegion, inside: PlacedPart[], priorAxis?: 'x' | 'y', priorStage = 0): boolean {
-    if (--remainingAttempts < 0) return false;
-    if (!inside.length) {
-      if (rect.width > 0.25 && rect.height > 0.25) offcuts.push({
-        ...rect,
-        isReusable: rect.width >= settings.minReusableOffcutDimension - EPS &&
-          rect.height >= (settings.minReusableOffcutWidth ?? settings.minReusableOffcutDimension) - EPS,
-      });
-      return true;
-    }
-    if (inside.length === 1 && Math.abs(inside[0].width - rect.width) <= EPS &&
-      Math.abs(inside[0].height - rect.height) <= EPS) return true;
-
-    const splits = (['x', 'y'] as const).flatMap(axis => {
+  function optionsFor(rect: CutRegion, inside: PlacedPart[]) {
+    return (['x', 'y'] as const).flatMap(axis => {
       const vertical = axis === 'x';
       const size = vertical ? 'width' : 'height';
       const across = vertical ? 'height' : 'width';
@@ -883,7 +875,57 @@ function rebuildGuillotineCuts(sheet: OptimizedSheet, parts: PlacedPart[], setti
         axis, at: edge, count: inside.length, waste: Math.max(0, end - edge - kerf) * rect[across],
       });
       return options.map(option => ({ ...option, ordered, size, start, end }));
-    }).sort((a, b) => {
+    });
+  }
+  type Split = ReturnType<typeof optionsFor>[number];
+  const complete = (rect: CutRegion, inside: PlacedPart[]) => inside.length === 1 &&
+    Math.abs(inside[0].width - rect.width) <= EPS && Math.abs(inside[0].height - rect.height) <= EPS;
+
+  // The region determines its contents because no cut can cross a panel.
+  // For strip candidates compare travel alone. On a completed batch keep
+  // the largest reusable rectangle in each region, then price extra cuts
+  // and changes of direction. These setup allowances are empirical.
+  type Plan = { cost: number; remnant: number; split?: Split };
+  const plans = typeof preferred === 'string' ? new Map<string, Plan>() : undefined;
+  const maximize = preferred === 'maximize';
+  function solve(rect: CutRegion, inside: PlacedPart[]): Plan {
+    if (!inside.length) return { cost: 0, remnant: maximize && reusable(rect) ? rect.width * rect.height : 0 };
+    if (complete(rect, inside)) return { cost: 0, remnant: 0 };
+    const key = [rect.x, rect.y, rect.width, rect.height].join();
+    const known = plans!.get(key);
+    if (known) return known;
+    let best: Plan = { cost: Infinity, remnant: 0 };
+    for (const split of optionsFor(rect, inside)) {
+      if (--remainingAttempts < 0) break;
+      const { axis, at, count, ordered, size, start, end } = split;
+      const first = solve({ ...rect, [size]: at - start }, ordered.slice(0, count));
+      const second = solve({ ...rect, [axis]: at + kerf, [size]: Math.max(0, end - at - kerf) }, ordered.slice(count));
+      if (!Number.isFinite(first.cost + second.cost)) continue;
+      const remnant = Math.max(first.remnant, second.remnant);
+      const turns = Number(first.split !== undefined && first.split.axis !== axis) +
+        Number(second.split !== undefined && second.split.axis !== axis);
+      const setup = maximize ? sheet.sheetWidth / 2 + turns * kerf * 2 : 0;
+      const cost = first.cost + second.cost + (axis === 'x' ? rect.height : rect.width) + setup;
+      if (remnant > best.remnant + EPS ||
+        (Math.abs(remnant - best.remnant) <= EPS && cost < best.cost - EPS)) best = { cost, remnant, split };
+    }
+    plans!.set(key, best);
+    return best;
+  }
+
+  function divide(rect: CutRegion, inside: PlacedPart[], priorAxis?: 'x' | 'y', priorStage = 0): boolean {
+    if (--remainingAttempts < 0) return false;
+    if (!inside.length) {
+      if (rect.width > 0.25 && rect.height > 0.25) offcuts.push({ ...rect, isReusable: reusable(rect) });
+      return true;
+    }
+    if (complete(rect, inside)) return true;
+    let splits: Split[];
+    if (typeof preferred === 'string') {
+      const { split } = solve(rect, inside);
+      if (!split) return false;
+      splits = [split];
+    } else splits = optionsFor(rect, inside).sort((a, b) => {
       const rank = (split: { axis: 'x' | 'y'; at: number }) => {
         const index = preferred.findIndex(cut => cut.axis === split.axis && Math.abs(cut.at - split.at) <= EPS);
         return index < 0 ? preferred.length : index;
@@ -985,7 +1027,7 @@ function largestReusableArea(rects: OffcutRect[]) {
 }
 
 function rebuildColumnLayout(sheet: OptimizedSheet, parts: PlacedPart[], settings: OptimizationSettings,
-  preferred: { axis: 'x' | 'y'; at: number }[] = [], minimumOffcut = largestReusableArea(sheet.offcuts)) {
+  preferred: CutPreference = [], minimumOffcut = largestReusableArea(sheet.offcuts)) {
   if (parts.some(p => p.x < sheet.trimLeft - EPS || p.x + p.width > sheet.sheetLength - sheet.trimRight + EPS ||
     p.y < sheet.trimTop - EPS || p.y + p.height > sheet.sheetWidth - sheet.trimBottom + EPS)) return;
   const geometry = rebuildGuillotineCuts(sheet, parts, settings, preferred);
@@ -2461,7 +2503,27 @@ function optimizeForMaterial(
         }
       }
     }
-    const selected = selectBoardPatterns([...boardPatterns.values()], demand, chosen.length - 1);
+    let selected = selectBoardPatterns([...boardPatterns.values()], demand, chosen.length - 1);
+    const usableArea = (material.length - material.trimLeft - material.trimRight) *
+      (material.width - material.trimTop - material.trimBottom);
+    if (!selected && chosen.length < 8 && wastagePlacement === 'maximize' && !material.subSizes?.length &&
+      chosen.reduce((area, s) => area + s.usedAreaSqIn, 0) <= usableArea * (chosen.length - 1) + EPS) {
+      // A layout taken from a later sheet may still have room for a panel
+      // already consumed on an earlier one. Give each such layout first
+      // pick of the full inventory before ruling out a smaller stock count.
+      const before = boardPatterns.size;
+      const byId = new Map(processedRequests.map(r => [r.instanceId, r]));
+      for (const { board } of [...boardPatterns.values()].slice(0, 128)) {
+        const prefix = board.parts.map(p => byId.get(p.instanceId)!);
+        const used = new Set(prefix);
+        const order = [...prefix, ...processedRequests.filter(r => !used.has(r))];
+        for (const subMode of candidateModes) {
+          rememberPatterns(packMaterialSingleStrategy(order, material, subMode, minReusableOffcutDim,
+            wastagePlacement, maxStages, layoutGrouping, undefined, 'max_area', 'ordered', 1, undefined, true));
+        }
+      }
+      if (boardPatterns.size > before) selected = selectBoardPatterns([...boardPatterns.values()], demand, chosen.length - 1);
+    }
     const assignBoards = (boards: OptimizedSheet[]) => {
       const remaining = new Map([...requestsByType].map(([type, requests]) => [type, [...requests]]));
       // Pattern coordinates are reusable. Each physical copy gets its own
@@ -2646,6 +2708,38 @@ function optimizeForMaterial(
         consolidated = batch !== chosen;
         chosen = batch;
       }
+      if (!material.subSizes?.length && chosen.length === 1 && chosen[0].parts.length <= 24) {
+        const sheet = chosen[0];
+        const travel = (s: OptimizedSheet) => s.cuts.reduce((sum, c) =>
+          sum + Math.hypot(c.x2 - c.x1, c.y2 - c.y1), 0);
+        const allowed = new Map(processedRequests.map(r => [r.instanceId, r.orientations]));
+        const canTurn = (p: PlacedPart) => allowed.get(p.instanceId)?.some(o => o.rotated !== p.rotated) ?? false;
+        for (const parts of endStrips(sheet, canTurn)) {
+          const candidate = rebuildColumnLayout(sheet, parts, settings, 'shortest');
+          if (candidate && largestReusableArea(candidate.offcuts) > largestReusableArea(chosen[0].offcuts) + EPS &&
+            travel(candidate) <= travel(chosen[0]) + EPS) chosen = [candidate];
+        }
+        const aligned = chosen[0] === sheet && material.hasGrain && alignedRuns(sheet);
+        if (aligned) {
+          // Allow a one percent remnant trade for fewer cuts, with at
+          // most one sheet width of additional travel.
+          const candidate = rebuildColumnLayout(sheet, aligned, settings, 'shortest',
+            largestReusableArea(sheet.offcuts) * 0.99);
+          if (candidate && candidate.cuts.length < chosen[0].cuts.length &&
+            travel(candidate) - travel(chosen[0]) <= sheet.sheetWidth) chosen = [candidate];
+        }
+      }
+      if (material.hasGrain && !material.subSizes?.length && chosen.length > 1 && chosen.length < 8) {
+        const rows = chosen.map(s => s.parts.length <= 24 ? repeatRow(s) : undefined);
+        const key = (row: PlacedPart[]) => row.filter(p => p.y === chosen[0].trimTop)
+          .map(p => [p.width, p.height].join()).sort().join('|');
+        const pattern = rows[0] && key(rows[0]);
+        if (pattern && rows.every(row => row && key(row) === pattern)) {
+          const repeated = chosen.map((s, i) => rebuildColumnLayout(s, rows[i]!, settings, 'shortest'));
+          if (repeated.every(s => s !== undefined) &&
+            new Set(repeated.map(s => s.signature)).size <= new Set(chosen.map(s => s.signature)).size) chosen = repeated;
+        }
+      }
     }
   }
   if (mode === 'normal' && material.subSizeMethod !== 'last_sheet_only') chosen.sort(fullestFirst);
@@ -2698,6 +2792,15 @@ function optimizeForMaterial(
     if (consolidated) orderRuns(grouped);
     else if (material.hasGrain && !material.subSizes?.length) orderNormalLayouts(grouped);
     assignIdenticalRows(grouped, requests);
+    if (usePatternSearch && chosen.length > 1 && !material.subSizes?.length) {
+      for (const sheet of grouped) {
+        if (sheet.parts.length > 24) continue;
+        const plan = rebuildGuillotineCuts(sheet, sheet.parts, settings, 'maximize');
+        if (!plan || largestReusableArea(plan.offcuts) + EPS < largestReusableArea(sheet.offcuts)) continue;
+        sheet.cuts = plan.cuts;
+        sheet.offcuts = plan.offcuts;
+      }
+    }
   }
   return grouped;
 }

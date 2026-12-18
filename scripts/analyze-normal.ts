@@ -181,6 +181,25 @@ const pages = data.flatMap((ref, i) => {
 });
 const matched = pages.filter(p => p.equal).length;
 console.log('Same-page copies matching geometry, symbols and input rows', matched, '/', result.totalPhysicalSheets);
+// MaxCut prints one length for the entire repeat group. Never use a
+// reconstructed cut tree from a PDF as a measurement of the actual travel.
+const printed: { copies: number; travelMm: number }[] =
+  JSON.parse(readFileSync(fixtures + 'smart-class-travel-mm.json', 'utf8'));
+const lengths = result.sheets.map(s => mm(s.repeatCount * s.cuts.reduce((sum, c) =>
+  sum + Math.hypot(c.x2 - c.x1, c.y2 - c.y1), 0)));
+const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 3 });
+let index = 0;
+const travel = printed.map(({ copies, travelMm }, i) => {
+  const start = index;
+  index += copies;
+  const sameDrawing = pages.slice(start, index).every(p => p.equal);
+  const delta = sameDrawing ? lengths[i] - travelMm : undefined;
+  return { start, page: i + 1, copies, travelMm, actual: lengths[i], delta };
+});
+const travelMatches = travel.filter(row => row.delta === 0).length;
+const measured = printed.reduce((sum, row) => sum + row.travelMm, 0);
+const calculated = lengths.reduce((sum, n) => sum + n, 0);
+console.log('Matching printed cut lengths', travelMatches, '/', travel.length, { measured, calculated });
 mkdirSync('output', { recursive: true });
 writeFileSync('output/Normal-patterns.html', `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Normal mode | Summer Oak patterns</title>
@@ -195,6 +214,10 @@ summary{cursor:pointer;font-weight:650}small{color:#526978}svg{width:100%}input{
 .boards svg{display:block;margin-top:6px;fill:#193347}.boards g:hover rect{fill:#fff4bb}
 select,button{font:inherit;padding:6px 10px;margin:0 2px 12px 0;background:white;border:1px solid #a4b8c4;border-radius:6px}
 @media(max-width:660px){.boards{grid-template-columns:1fr}}
+#travel td:not(:first-child),#travel th:not(:first-child){text-align:right}
+#travel button{margin:0;padding:2px 8px;cursor:pointer;color:#006b63}
+#travel tr[data-equal="false"] td:last-child{font-weight:650;color:#9f430a}
+#differences:checked ~ table tr[data-equal="true"]{display:none}
 @media print{details{break-before:page}tr{break-inside:avoid}}
 </style><body>
 <strong>SMART CLASS &nbsp; / &nbsp; NORMAL · LEGACY &nbsp; / &nbsp; SEED ${job.settings.optimizationSeed}</strong>
@@ -204,6 +227,17 @@ select,button{font:inherit;padding:6px 10px;margin:0 2px 12px 0;background:white
 <button id="back">Previous</button> <select aria-label="Report page and copy" id="page">
 ${pages.map(p => '<option>' + p.title + (p.equal ? '' : ' · Difference') + '</option>').join('')}</select> <button id="next">Next</button>
 ${pages.map(p => p.html).join('')}</section>
+<section id="travel">
+<h2 style="margin-top:0">Saw travel matches on ${travelMatches} of ${travel.length} drawings</h2>
+<p>MaxCut reports <b class="ref">${fmt(measured)} mm</b>. The app generates <b class="app">${fmt(calculated)} mm</b>.
+Each row includes every copy of that drawing. A matching length leaves the order of individual cuts unknown.</p>
+<input type="checkbox" id="differences" checked> <label for="differences">Show differences only</label>
+<table><thead><tr><th>View page</th><th>Copies</th><th>MaxCut (mm)</th><th>App (mm)</th><th>App minus MaxCut (mm)</th></tr></thead>
+<tbody>${travel.map(row => '<tr data-equal="' + (row.delta === 0) + '"><td><button data-index="' + row.start +
+  '">Page ' + row.page + '</button></td><td>' + row.copies + '</td><td>' + fmt(row.travelMm) +
+  '</td><td>' + (row.actual === undefined ? 'Missing' : fmt(row.actual)) + '</td><td>' +
+  (row.delta === undefined ? 'Different drawing' : (row.delta > 0 ? '+' : '') + fmt(row.delta)) + '</td></tr>').join('')}</tbody>
+</table></section>
 <script>
 const menu=document.querySelector('#page'), cards=document.querySelectorAll('.compare');
 function show(index){
@@ -215,6 +249,11 @@ function show(index){
 document.querySelector('#back').onclick=()=>show(menu.selectedIndex-1);
 document.querySelector('#next').onclick=()=>show(menu.selectedIndex+1);
 menu.onchange=()=>show(menu.selectedIndex);
+document.querySelectorAll('#travel button').forEach(button=>button.onclick=()=>{
+  show(Number(button.dataset.index));
+  menu.closest('section').scrollIntoView();
+  menu.focus({preventScroll:true});
+});
 show(${pages.findIndex(p => p.title === 'Page ' + original[0].page)});
 </script>
 <h2>How the two optimizers group Summer Oak panels</h2>

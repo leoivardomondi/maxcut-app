@@ -14,7 +14,7 @@ Match the original MaxCut arrangement for every method, starting with Normal. Th
 
 ## Verified checkpoint
 
-The 375-panel Smart Class job uses Normal, Maximize, legacy engine and seed 2072093337. Both plans place all panels on 64 physical sheets with 42 unique layouts and 14.89% waste. The core suite passed all 122 tests and the production build succeeded. Vite reported bundle size and HiGHS browser compatibility warnings.
+The 375-panel Smart Class job uses Normal, Maximize, legacy engine and seed 2072093337. Both plans place all panels on 64 physical sheets with 42 unique layouts and 14.89% waste. The core suite passed all 127 tests and the production build succeeded. Vite reported bundle size and HiGHS browser compatibility warnings.
 
 | Comparison | Matches |
 | --- | --- |
@@ -23,8 +23,30 @@ The 375-panel Smart Class job uses Normal, Maximize, legacy engine and seed 2072
 | Also matching reconstructed input row IDs | 64 of 64 |
 | Complete grouped drawings including repeat counts | 42 of 42 |
 | Matching grouped drawings on the same page | 42 of 42 |
+| Same printed saw travel across all copies of a drawing | 24 of 42 |
 
 One physical sheet counts once, even if its drawing repeats. Compared with ff7e27a, matching geometry increased from 43 to 64 sheets, input IDs from 35 to 64, complete drawings from 23 to 42 and correct page positions from 16 to 42. All 43 Summer Oak MDF sheets now match. The other three materials kept their 21 matches.
+
+## Two additional layout reports
+
+Both reports were used to refine the rules. Treat them as regression cases going forward. Their headers do not show the optimization mode. Windows denied access to the MaxCut window during this comparison, so the original settings could not be verified live. The app ran in Normal with Maximize and the legacy engine. No saved layouts or expected travel figures enter the optimization.
+
+| Inputs | Before | After |
+| --- | --- | --- |
+| Saved 22-panel job, two materials, seed 972606432 | 2 sheets, neither drawing matched | Both drawings match, including rotations, symbols, edge positions and the printed lengths of 13,925.5 and 21,367.5 mm |
+| 13 panels reconstructed from the second report, grained stock, zero trim, app default seed | 4 sheets in the initial probe | 3 sheets, 2 drawings with repeat counts 1 and 2, matching symbols, edging and total travel of 17,791.5 mm |
+
+The second case checks what the engine can produce given the reconstructed quantities. The original input order and seed are unknown. The synthetic changes to the first case check stability under altered seed, input order, orientation restrictions, dimensions, quantity and edging. Only the base case has a corresponding report. See `src/core/__tests__/normalStrips.test.ts` for the anonymized inputs and the separate drawing assertions.
+
+For small jobs where the stock search could save a sheet, the solver retries up to 128 patterns using the full inventory. A late drawing may have a space for a panel already assigned to the first board. This recovered the missing three-sheet solution. `src/core/normalStrips.ts` also tries turning a narrow run after a wide crosscut, aligning near-equal rips, and balancing a repeated row. The alignment rule can trade up to 1% of the largest usable remnant for fewer cuts and at most one sheet width of added travel.
+
+## Saw travel
+
+The original Smart Class PDF prints 1,030,078 mm for the job. Its 42 printed lengths include repeat counts and sum to that total. The test reads them from `fixtures/smart-class-travel-mm.json` after optimization. The app now generates 825 cuts, 1,026,154.5 mm of travel and 17.163 m² of reusable area. At 8026198 it generated 840 cuts, 1,071,615 mm and 16.794 m². Exact length matches rose from 9 to 24 drawings, covering 38 of 64 physical sheets. The sum of absolute differences across all pages fell from 42,533 to 3,927.5 mm.
+
+For completed multi-sheet pattern searches the engine compares guillotine splits for each drawing of up to 24 pieces. It preserves the largest usable remnant in each region and estimates setup effort as half a sheet width per cut plus two kerfs per change of direction. These weights are empirical. The search keeps the current cuts on budget exhaustion or loss of the largest usable remnant. A matching travel total cannot prove cut order. The 867 cuts in the numbered project were inferred by `scripts/recover-reference-layout.py` from positions.
+
+`src/core/__tests__/verifyCuts.ts` replays each post-trim cut on the available stock and checks that every panel ends up as a separate rectangle. The core suite checks Smart Class and both additional reports this way. A separate local stress run checked Smart Class plus 72 generated jobs with varied grain, kerf, trim and quantities, covering 310 sheets and 1,574 panels. The synthetic cases check feasibility only.
 
 ## How the final batch works
 
@@ -33,8 +55,6 @@ One physical sheet counts once, even if its drawing repeats. Compared with ff7e2
 `src/core/normalReport.ts` assigns whole instances with their edging to the new positions. It scans bands and columns for symbol order and ranks complete layouts using fill, rip widths and repeated runs before identical row IDs are assigned. The shape choices, thresholds, edging distribution and ordering weights were calibrated on Smart Class. These are empirical heuristics. The optimizer receives only job inputs in the benchmark. The numbered PDF and expected fixture are used for comparison. Exact results on these inputs do not establish equivalence for unseen inputs or knowledge of MaxCut's internal scoring.
 
 The previous fill-order assertion conflicted with 59 pairs of Summer Oak drawings where the fuller one appears later in the original report. Both reports now have those 59 inversions. The test compares every page, physical copy, position, size, orientation, symbol and reconstructed row. It also checks instance uniqueness, grain, edging, saw gaps and cuts. A separate synthetic test preserves the earlier narrow-strip compaction check because that intermediate layout is absent from the original report.
-
-The generated plan has 840 cuts and 1,071,615 mm of saw travel, compared with 862 and 1,077,319 mm before consolidation. Reusable area increased from 16.103 to 16.794 m². The numbered file contains 867 cuts including trims. Those cuts were inferred from panel positions by `scripts/recover-reference-layout.py`. Do not treat them as a verified saw sequence from MaxCut. The exact match concerns sheet drawings, grouping, numbering, edging and panel assignment.
 
 ## Earlier experiments
 
@@ -91,7 +111,7 @@ For all seven duplicate input families in the reference, filling one position ac
 ## Next investigation
 
 1. Check new independent Normal jobs against fresh MaxCut reports, keeping their expected layouts out of the solver. Vary dimensions, quantities, edging, seed and input order independently. Preserve the 64-sheet match and the seven small trials.
-2. Check saw travel and cut order against direct observations from MaxCut if available. Keep cut counts inferred from PDFs separate.
+2. The 18 remaining travel differences are on pages 15, 18, 19, 20, 21, 23, 24, 25, 26, 29, 30, 31, 32, 33, 35, 36, 38 and 42. Start with pages 35 and 20. Open the saw travel table in `output/Normal-patterns.html` and click a page to inspect the matching geometry. Check cut order against direct observations if available.
 3. Watch the time spent on the two-sheet searches and the batch fallback rate. Revalidate the full job after any changes to candidate ordering, floating-point comparisons or solver dependencies.
 
 ## Reproduce the work
