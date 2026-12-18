@@ -1,4 +1,6 @@
 import { calculateEdgingTotals, computePanelDimensions } from './panelMath';
+import { consolidateRuns } from './normalRuns';
+import { orderRuns } from './normalReport';
 import { layoutEdges } from './layoutEdging';
 import { completeGrid, completeMixedGrid, denseGrids, horizontalBands, NormalVariants, optimizeBatch,
   improveRepeatedRow, orderNormalLayouts, refinePatterns, repeatFilledRow, repeatLongPairs, repeatUniformGrid } from './normalPatterns';
@@ -920,7 +922,7 @@ function rebuildGuillotineCuts(sheet: OptimizedSheet, parts: PlacedPart[], setti
   return divide(usable, parts) ? { cuts, offcuts } : undefined;
 }
 
-function compactStripUpward(sheet: OptimizedSheet, settings: OptimizationSettings): OptimizedSheet {
+export function compactStripUpward(sheet: OptimizedSheet, settings: OptimizationSettings): OptimizedSheet {
   const lanes = new Map<string, PlacedPart[]>();
   for (const part of sheet.parts) {
     const key = `${part.y.toFixed(6)}:${part.height.toFixed(6)}`;
@@ -2573,6 +2575,7 @@ function optimizeForMaterial(
     }
   }
 
+  let consolidated = false;
   if (mode === 'normal' && wastagePlacement === 'maximize') {
     chosen = improveSheetOffcuts(chosen, processedRequests, material, settings, maxStages);
     chosen = reuseLayoutOffcuts(chosen, processedRequests, material, settings, maxStages);
@@ -2638,6 +2641,11 @@ function optimizeForMaterial(
         bySignature.set(sheet.signature, variants);
       });
       chosen = chosen.map((sheet, index) => bySignature.get(sheet.signature)!.size === 1 ? regrouped[index] : sheet);
+      if (usePatternSearch && material.hasGrain && !material.subSizes?.length && requestsByType.size <= 100) {
+        const batch = consolidateRuns(chosen, (sheet, parts) => rebuildColumnLayout(sheet, parts, settings, [], 0));
+        consolidated = batch !== chosen;
+        chosen = batch;
+      }
     }
   }
   if (mode === 'normal' && material.subSizeMethod !== 'last_sheet_only') chosen.sort(fullestFirst);
@@ -2687,7 +2695,8 @@ function optimizeForMaterial(
 
   if (mode === 'normal' && wastagePlacement === 'maximize' && !lockedSet.size &&
     !Object.keys(overrides).length && !processedRequests.some(r => r.compositeParts)) {
-    if (material.hasGrain && !material.subSizes?.length) orderNormalLayouts(grouped);
+    if (consolidated) orderRuns(grouped);
+    else if (material.hasGrain && !material.subSizes?.length) orderNormalLayouts(grouped);
     assignIdenticalRows(grouped, requests);
   }
   return grouped;

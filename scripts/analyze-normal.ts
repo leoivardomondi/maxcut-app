@@ -85,7 +85,7 @@ const fresh = result.sheets.map((s, i) => ({
   material: s.materialName, page: i + 1, copies: s.repeatCount,
   parts: s.parts.map(p => ({ w: mm(p.width), h: mm(p.height) })),
 })).filter(s => s.material === stock.name);
-const data: {material: string; copies: number; panels: number[][]}[] =
+const data: {material: string; copies: number; panels: number[][]; rows: number[][]}[] =
   JSON.parse(readFileSync(fixtures + 'smart-class-normal.json', 'utf8'));
 const original = data.map((s, i) => ({
   material: s.material, page: i + 1, copies: s.copies, parts: s.panels.map(([, , w, h]) => ({ w, h })),
@@ -136,6 +136,51 @@ const cards = [original, fresh].map(boards => boards.map(s => {
   return '<tr><td>' + s.page + '</td><td>' + s.copies + '</td><td>' + s.parts.length + '</td><td>' +
     (area(s.parts) * 100 / mm(stock.length) / mm(stock.width)).toFixed(2) + '%</td><td>' + mix.join(', ') + '</td></tr>';
 }).join(''));
+// Compare each copy in its actual report position. The optimizer has
+// already finished before we read any numbered report measurements.
+const inputRows = new Map(job.panels.map((p, i) => [p.id, i]));
+type Box = { xywh: number[]; symbol: number; row: number; rotation: boolean };
+function diagram(parts: Box[], width: number, height: number) {
+  const colors = ['#bbe5dc', '#f9d9a7', '#bfd5ee', '#d9ceee', '#bcd7b7', '#f5bcb4'];
+  return '<svg role="img" aria-label="Panel arrangement" viewBox="0 0 ' + width + ' ' + height + '">' +
+    '<rect width="100%" height="100%" fill="#e4e9ed"/>' +
+    parts.map(({ xywh: [x, y, w, h], row, symbol }) =>
+      '<g><title>' + w + ' × ' + h + ' mm · X ' + x + ' · Y ' + y + ' · Input row ' + (row + 1) + '</title>' +
+      '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" stroke="#244556" stroke-width="3" fill="' +
+      colors[(symbol - 1) % colors.length] + '"/><text text-anchor="middle" dominant-baseline="central" font-size="' +
+      Math.min(65, h * 0.8, w * 0.6) + '" x="' + (x + w / 2) + '" y="' + (y + h / 2) + '">' + symbol + '</text></g>'
+    ).join('') + '</svg>';
+}
+const matches = (parts: Box[]) => parts.map(p => JSON.stringify([p.xywh, p.symbol, p.row, p.rotation])).sort().join('|');
+const pages = data.flatMap((ref, i) => {
+  const sheet = result.sheets[i];
+  const material = job.materials.find(m => m.name === ref.material)!;
+  const labels = new Set<string>();
+  const symbols = ref.panels.map(([, , w, h, rotated]) => {
+    const key = rotated ? [h, w].join() : [w, h].join();
+    labels.add(key);
+    return [...labels].indexOf(key) + 1;
+  });
+  return ref.rows.map((ids, j) => {
+    const expected = ref.panels.map((p, k) => ({
+      xywh: p.slice(0, 4), symbol: symbols[k], row: ids[k], rotation: Boolean(p[4]),
+    }));
+    const parts = j ? sheet?.repeatedParts?.[j - 1] : sheet?.parts;
+    const actual = (parts ?? []).map(p => ({
+      xywh: [p.x, p.y, p.width, p.height].map(mm), row: inputRows.get(p.panelId)!,
+      symbol: p.panelUniqueNumber ?? 0, rotation: p.rotated,
+    }));
+    const equal = sheet?.materialName === ref.material && sheet.repeatCount === ref.copies &&
+      matches(expected) === matches(actual);
+    const title = 'Page ' + (i + 1) + (ref.copies > 1 ? ' · Copy ' + (j + 1) + ' of ' + ref.copies : '');
+    return { title, equal, html: '<div class="compare" hidden><b>' + (equal ? 'Match' : 'Difference') +
+      '</b> · ' + ref.material + ' · ' + expected.length + ' panels<div class="boards"><div class="ref">Original MaxCut' +
+      diagram(expected, mm(material.length), mm(material.width)) + '</div><div class="app">App' +
+      (sheet ? diagram(actual, mm(sheet.sheetLength), mm(sheet.sheetWidth)) : 'Missing') + '</div></div></div>' };
+  });
+});
+const matched = pages.filter(p => p.equal).length;
+console.log('Same-page copies matching geometry, symbols and input rows', matched, '/', result.totalPhysicalSheets);
 mkdirSync('output', { recursive: true });
 writeFileSync('output/Normal-patterns.html', `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Normal mode | Summer Oak patterns</title>
@@ -146,10 +191,33 @@ strong,.ref{color:#006b63}.app{color:#b95718}section,details{background:white;bo
 table{border-collapse:collapse;width:100%;font-size:14px;text-align:left;font-variant-numeric:tabular-nums}
 td,th{padding:8px;border-bottom:1px solid #e4ebef;vertical-align:top}th{background:#eaf0f3}
 summary{cursor:pointer;font-weight:650}small{color:#526978}svg{width:100%}input{font:inherit;padding:6px}tr[hidden]{display:none}
+.boards{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:12px;font-weight:650}
+.boards svg{display:block;margin-top:6px;fill:#193347}.boards g:hover rect{fill:#fff4bb}
+select,button{font:inherit;padding:6px 10px;margin:0 2px 12px 0;background:white;border:1px solid #a4b8c4;border-radius:6px}
+@media(max-width:660px){.boards{grid-template-columns:1fr}}
 @media print{details{break-before:page}tr{break-inside:avoid}}
 </style><body>
 <strong>SMART CLASS &nbsp; / &nbsp; NORMAL · LEGACY &nbsp; / &nbsp; SEED ${job.settings.optimizationSeed}</strong>
-<h1>How the two optimizers group Summer Oak panels</h1>
+<h1>Normal layout comparison</h1>
+<section><h2 style="margin-top:0">${matched} of ${pages.length} physical sheets match on the same page</h2>
+<p>Compare positions, sizes, rotations, symbol numbers and reconstructed input rows. Hover over a panel to see its dimensions and position in millimetres. The comparison excludes saw sequences.</p>
+<button id="back">Previous</button> <select aria-label="Report page and copy" id="page">
+${pages.map(p => '<option>' + p.title + (p.equal ? '' : ' · Difference') + '</option>').join('')}</select> <button id="next">Next</button>
+${pages.map(p => p.html).join('')}</section>
+<script>
+const menu=document.querySelector('#page'), cards=document.querySelectorAll('.compare');
+function show(index){
+  menu.selectedIndex=index;
+  cards.forEach((c,i)=>c.hidden=i!==index);
+  document.querySelector('#back').disabled=index===0;
+  document.querySelector('#next').disabled=index===cards.length-1;
+}
+document.querySelector('#back').onclick=()=>show(menu.selectedIndex-1);
+document.querySelector('#next').onclick=()=>show(menu.selectedIndex+1);
+menu.onchange=()=>show(menu.selectedIndex);
+show(${pages.findIndex(p => p.title === 'Page ' + original[0].page)});
+</script>
+<h2>How the two optimizers group Summer Oak panels</h2>
 <p>Both plans place ${physical(original).flatMap(s => s.parts).length} panels on 43 boards using 30 distinct layouts. Counts below include every physical copy. Dimensions are in millimetres.</p>
 <h2>Which pieces share a board?</h2>
 <section><table><thead><tr><th>Pattern</th><th class="ref">MaxCut boards</th><th class="app">App boards</th><th>Original pages</th><th>App pages</th></tr></thead>

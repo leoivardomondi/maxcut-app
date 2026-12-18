@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { runOptimization } from '../guillotineOptimizer';
+import { compactStripUpward, runOptimization } from '../guillotineOptimizer';
 import { completeMixedGrid, denseGrids, optimizeBatch } from '../normalPatterns';
 import { repackTwo } from '../normalRepack';
+import { consolidateRuns } from '../normalRuns';
 import { initializeBoardPatternSolver, selectBalancedPatterns, selectStripItems } from '../boardPatternSelection';
 import { computePanelDimensions } from '../panelMath';
 import { edgingPattern, jobEdgingPatternMap, sheetEdgingIds } from '../layoutEdging';
@@ -65,6 +66,29 @@ describe('375-panel production benchmark', () => {
       const boards = repackTwo(stock, groups, { nodes: 1500000 })!;
       expect(boards.map(s => s.length)).toEqual([11, 18]);
       expect(boards.flat().map(p => p.instanceId).sort()).toEqual(groups.flat().map(p => p.instanceId).sort());
+    });
+
+    it('consolidates mixed narrow rips on different stock and falls back on incomplete runs', () => {
+      const stock = { ...result.sheets[0], sheetLength: 100, sheetWidth: 100, kerf: 1,
+        trimLeft: 0, trimRight: 0, trimTop: 0, trimBottom: 0, cuts: [], offcuts: [] };
+      const mixed = (id: string, first: number, second: number) => ({
+        ...stock, id, signature: id,
+        parts: [first, second, first, second, first, 49.5, 49.5].map((width, i) => ({
+          ...stock.parts[0], width, height: i < 5 ? 17 : 10, x: i === 6 ? 50.5 : 0, y: Math.min(i, 5) * 18,
+          cutLength: width, cutWidth: i < 5 ? 17 : 10, instanceId: id + i, rotated: false,
+        })),
+      });
+      const plan = [mixed('a', 91, 89), mixed('b', 89, 91)];
+      const rebuild = (s: typeof result.sheets[number], parts: typeof s.parts) => ({ ...s, parts });
+      const after = consolidateRuns(plan, rebuild);
+      expect(after).not.toBe(plan);
+      for (const [i, board] of after.entries()) {
+        expect(board.parts.filter(p => p.width === [91, 89][i]).map(p => p.y)).toEqual([0, 18, 36, 54, 72]);
+        expect(board.parts.filter(p => p.y === 90).map(p => p.x)).toEqual([0, 50.5]);
+      }
+      expect(consolidateRuns(plan, () => undefined)).toBe(plan);
+      const incomplete = [plan[0], { ...plan[1], parts: plan[1].parts.slice(0, -1) }];
+      expect(consolidateRuns(incomplete, rebuild)).toBe(incomplete);
     });
 
     it('balances the whole batch without overproducing any panel size', () => {
@@ -192,7 +216,7 @@ describe('375-panel production benchmark', () => {
       for (const page of [16, 19, 20, 23]) expect(seen.has(key(reference[page - 1].panels))).toBe(true);
     });
 
-    it('retains the verified original layouts, counting each physical copy once', () => {
+    it('matches the numbered report page by page, including symbols, copies and input IDs', () => {
       // Original numbered PDF, separate from optimizer inputs. Each tuple is
       // x, y, length, width (mm), rotation flag. Rows identify input items per copy.
       const original = JSON.parse(readFileSync(new URL('./fixtures/smart-class-normal.json', import.meta.url), 'utf8')) as
@@ -200,37 +224,50 @@ describe('375-panel production benchmark', () => {
       expect(original).toHaveLength(42);
       expect(original.reduce((sum, s) => sum + s.copies, 0)).toBe(64);
       const rows = new Map(job.panels.map((panel, i) => [panel.id, i]));
-      for (const identify of [false, true]) {
-        const key = (material: string, panels: number[][], ids: number[]) =>
-          JSON.stringify([material, panels.map((p, i) => JSON.stringify(identify ? [...p, ids[i]] : p)).sort()]);
-        const available = result.sheets.flatMap(s => [s.parts, ...(s.repeatedParts ?? [])].map(parts =>
-          key(s.materialName, parts.map(p => [...[p.x, p.y, p.width, p.height]
-            .map(v => Math.round(v * 25400) / 1000), Number(p.rotated)]), parts.map(p => rows.get(p.panelId)!))));
-        const matches = original.map(s => s.rows.filter(ids => {
-          const i = available.indexOf(key(s.material, s.panels, ids));
-          if (i < 0) return false;
-          available.splice(i, 1);
-          return true;
-        }).length);
-        expect(matches.reduce((sum, n) => sum + n, 0)).toBeGreaterThanOrEqual(identify ? 35 : 43);
-        expect(matches[39]).toBe(4);
-        if (identify) expect(matches[36]).toBe(3);
-        if (!identify) {
-          expect(matches[19]).toBe(2);
-          expect(matches[22]).toBe(2);
-          expect(matches.slice(0, 12)).toEqual(original.slice(0, 12).map(s => s.copies));
-          expect(matches[31]).toBe(3);
-          for (const page of [16, 17, 19, 31, 33, 34, 37, 40]) {
-            expect(matches[page - 1]).toBeGreaterThanOrEqual([33, 37, 40].includes(page) ? 3 : 1);
-          }
-        }
+      // Full page order is significant. The original has multiple cases
+      // where a less full sheet precedes a fuller one.
+      expect(result.sheets).toHaveLength(original.length);
+      for (const [i, expected] of original.entries()) {
+        const sheet = result.sheets[i];
+        expect(sheet.materialName).toBe(expected.material);
+        expect(sheet.repeatCount).toBe(expected.copies);
+        const sizes = new Set<string>();
+        const positions = expected.panels.map(([x, y, w, h, rotation]) => {
+          const key = rotation ? [h, w].join() : [w, h].join();
+          sizes.add(key);
+          return [x, y, w, h, rotation, [...sizes].indexOf(key) + 1];
+        });
+        const wanted = expected.rows.map(ids => positions.map((p, j) => [...p, ids[j]]).sort());
+        const actual = [sheet.parts, ...(sheet.repeatedParts ?? [])].map(parts => parts.map(p => [
+          ...[p.x, p.y, p.width, p.height].map(v => Math.round(v * 25400) / 1000),
+          Number(p.rotated), p.panelUniqueNumber, rows.get(p.panelId),
+        ]).sort());
+        expect(actual, 'Original page ' + (i + 1)).toEqual(wanted);
       }
+    });
+
+    it('compacts a broken narrow strip and retains the opening at its end', () => {
+      // A previous intermediate layout had this gap. Keep checking the
+      // compactor independently now that the final batch reuses its panels.
+      const stock = result.sheets.find(sheet => sheet.materialName.startsWith('Summer Oak'))!;
+      const parts = [[921.5, 500], [1495, 352], [1930, 352]].map(([x, w], i) => ({
+        ...stock.parts[0], instanceId: 'lane' + i, x: x / 25.4, y: 1063 / 25.4,
+        width: w / 25.4, height: 150 / 25.4, cutLength: w / 25.4, cutWidth: 150 / 25.4,
+      }));
+      const compact = compactStripUpward({ ...stock, parts, offcuts: [] }, job.settings);
+      for (let i = 1; i < compact.parts.length; i++) {
+        const prior = compact.parts[i - 1];
+        expect(compact.parts[i].y).toBeCloseTo(prior.y, 5);
+        expect(compact.parts[i].x).toBeCloseTo(prior.x + prior.width + compact.kerf, 5);
+      }
+      expect(compact.offcuts.some(o => o.width * 25.4 >= 275.5 - tolerance &&
+        o.height * 25.4 >= 150 - tolerance && o.x > compact.parts.at(-1)!.x)).toBe(true);
     });
 
     it('finds 64 boards from inputs alone and preserves cutting and edging constraints', () => {
       expect(result.unplacedParts).toEqual([]);
       expect(result.totalPhysicalSheets).toBe(64);
-      expect(result.sheets.length).toBeLessThanOrEqual(42);
+      expect(result.sheets).toHaveLength(42);
       expect(result.totalPartsPlaced).toBe(375);
       const patterns = jobEdgingPatternMap(result.sheets, job.edgingMaterials);
       expect(Object.fromEntries(job.edgingMaterials.map(material =>
@@ -267,40 +304,14 @@ describe('375-panel production benchmark', () => {
         expect(sheet.offcuts.some(offcut => later.some(({ parts }) =>
           parts.some(part => part.width <= offcut.width + tolerance && part.height <= offcut.height + tolerance)))).toBe(false);
       }
-      const markedLayout = result.sheets.find(sheet => sheet.parts.length === 10 &&
-        sheet.parts.filter(part => Math.abs(part.height * 25.4 - 150) < tolerance).length === 3);
-      expect(markedLayout).toBeDefined();
-      const narrowStrip = markedLayout!.parts.filter(part => Math.abs(part.height * 25.4 - 150) < tolerance)
-        .sort((a, b) => a.x - b.x);
-      for (const [index, part] of narrowStrip.slice(1).entries()) {
-        const prior = narrowStrip[index];
-        expect(part.y).toBeCloseTo(prior.y, 5);
-        expect(part.x).toBeCloseTo(prior.x + prior.width + markedLayout!.kerf, 5);
-      }
-      expect(markedLayout!.offcuts.some(offcut => offcut.width * 25.4 >= 275.5 - tolerance &&
-        offcut.height * 25.4 >= 150 - tolerance),
-      JSON.stringify(markedLayout!.offcuts.map(offcut => [offcut.width * 25.4, offcut.height * 25.4]))).toBe(true);
       expect(job.materials.filter(m => m.hasGrain).map(m => m.name)).toEqual([
         'Summer Oak MDF 18mm', 'Moonlight 18mm', 'Backer Summer Oak 3mm',
       ]);
 
       const counts = new Map<string, number>();
-      const earlier = new Map<string, typeof result.sheets>();
+      const instances = new Set<string>();
       const edges = Object.fromEntries(job.edgingMaterials.map(edge => [edge.id, edge]));
       for (const sheet of result.sheets) {
-        const prior = earlier.get(sheet.materialId) ?? [];
-        for (const other of prior) {
-          if (other.usedAreaSqIn + tolerance >= sheet.usedAreaSqIn) continue;
-          // A lower-fill layout may precede a fuller one only within the
-          // corresponding saw allowance and with a simpler cut sequence.
-          const rip = sheet.parts.length <= 2;
-          expect(other.parts.length).toBeGreaterThan(2);
-          if (!rip) expect(other.cuts.length).toBeLessThan(sheet.cuts.length);
-          const length = rip ? sheet.sheetLength - sheet.trimLeft - sheet.trimRight :
-            sheet.sheetWidth - sheet.trimTop - sheet.trimBottom;
-          expect(sheet.usedAreaSqIn - other.usedAreaSqIn).toBeLessThanOrEqual(sheet.kerf * length + tolerance);
-        }
-        earlier.set(sheet.materialId, [...prior, sheet]);
         const material = job.materials.find(m => m.id === sheet.materialId)!;
         expect(material.kerf * 25.4).toBeCloseTo(3.5);
         expect(material.trimLeft * 25.4).toBeCloseTo(4);
@@ -313,6 +324,8 @@ describe('375-panel production benchmark', () => {
         const copies = [sheet.parts, ...(sheet.repeatedParts ?? [])];
         expect(copies).toHaveLength(sheet.repeatCount);
         for (const part of copies.flat()) {
+          expect(instances.has(part.instanceId)).toBe(false);
+          instances.add(part.instanceId);
           counts.set(part.panelId, (counts.get(part.panelId) ?? 0) + 1);
           const panel = job.panels.find(p => p.id === part.panelId)!;
           expect(part.edging).toEqual(panel.edging);
