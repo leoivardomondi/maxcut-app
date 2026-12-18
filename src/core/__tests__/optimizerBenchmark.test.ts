@@ -53,6 +53,20 @@ describe('375-panel production benchmark', () => {
       expect(repackTwo(stock, [parts], { nodes: 1 })).toBeUndefined();
     });
 
+    it('separates long runs of repeated panels across two sheets', () => {
+      const stock = { ...result.sheets[0], sheetLength: 10, sheetWidth: 10, kerf: 0,
+        trimLeft: 0, trimRight: 0, trimTop: 0, trimBottom: 0 };
+      const run = (label: string, width: number, height: number, copies: number) =>
+        Array.from({ length: copies }, (_, i) => ({ ...stock.parts[0], instanceId: label + i, width, height }));
+      // One sheet fits a full rip and ten vertical pieces. The other
+      // fits nine full-height pieces plus a column of short cuts.
+      const groups = [run('a', 1, 9, 10), run('b', 1, 10, 9), run('rip', 10, 1, 1),
+        ...Array.from({ length: 9 }, (_, i) => run('c' + i, 1, (i + 1) * 2 / 9, 1))];
+      const boards = repackTwo(stock, groups, { nodes: 1500000 })!;
+      expect(boards.map(s => s.length)).toEqual([11, 18]);
+      expect(boards.flat().map(p => p.instanceId).sort()).toEqual(groups.flat().map(p => p.instanceId).sort());
+    });
+
     it('balances the whole batch without overproducing any panel size', () => {
       const pattern = (board: string, copies: number, preferred = false) => ({
         board, copies, preferred, counts: new Map([...board].map(id => [id, 1])),
@@ -198,14 +212,15 @@ describe('375-panel production benchmark', () => {
           available.splice(i, 1);
           return true;
         }).length);
-        expect(matches.reduce((sum, n) => sum + n, 0)).toBeGreaterThanOrEqual(identify ? 35 : 41);
+        expect(matches.reduce((sum, n) => sum + n, 0)).toBeGreaterThanOrEqual(identify ? 35 : 43);
         expect(matches[39]).toBe(4);
         if (identify) expect(matches[36]).toBe(3);
         if (!identify) {
           expect(matches[19]).toBe(2);
           expect(matches[22]).toBe(2);
           expect(matches.slice(0, 12)).toEqual(original.slice(0, 12).map(s => s.copies));
-          for (const page of [16, 17, 19, 31, 32, 33, 34, 37, 40]) {
+          expect(matches[31]).toBe(3);
+          for (const page of [16, 17, 19, 31, 33, 34, 37, 40]) {
             expect(matches[page - 1]).toBeGreaterThanOrEqual([33, 37, 40].includes(page) ? 3 : 1);
           }
         }

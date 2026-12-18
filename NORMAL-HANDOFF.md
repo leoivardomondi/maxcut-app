@@ -6,7 +6,7 @@ Checkpoint updated December 18, 2026. This is a working summary of the discussio
 
 Open the project on branch `normal-handoff`. Give Codex this prompt in a new conversation.
 
-> Read NORMAL-HANDOFF.md and inspect the optimizer and tests. Continue working on Normal only. Reproduce the baseline, then investigate how to retain both copies of pages 20 and 23 and recover the remaining copies of page 32 while placing all displaced parts. Proceed automatically through routine experiments, verification and syncing tested changes to normal-handoff. Test changes against the full job and independent cases. Keep original job files untouched. Generate layouts from the inputs alone. Do not use reference layouts to drive optimization. Leave Multistage alone.
+> Read NORMAL-HANDOFF.md and inspect the optimizer and tests. Continue working on Normal only. Reproduce the baseline, then investigate the ordering and composition of earlier sheets while retaining both copies of pages 20 and 23 and all three copies of page 32 while placing all displaced parts. Proceed automatically through routine experiments, verification and syncing tested changes to normal-handoff. Test changes against the full job and independent cases. Keep original job files untouched. Generate layouts from the inputs alone. Do not use reference layouts to drive optimization. Leave Multistage alone.
 
 ## What the user wants
 
@@ -14,14 +14,14 @@ Match the original MaxCut arrangement for every method, starting with Normal. Th
 
 ## Verified checkpoint
 
-The 375-panel Smart Class job uses Normal, Maximize, legacy engine and seed 2072093337. Both plans place all panels on 64 physical sheets with 42 unique layouts and 14.89% waste. The core suite passed all 119 tests and the production build succeeded. Vite reported bundle size and HiGHS browser compatibility warnings.
+The 375-panel Smart Class job uses Normal, Maximize, legacy engine and seed 2072093337. Both plans place all panels on 64 physical sheets with 42 unique layouts and 14.89% waste. The core suite passed all 120 tests and the production build succeeded. Vite reported bundle size and HiGHS browser compatibility warnings.
 
 | Comparison | Matches |
 | --- | --- |
-| Physical sheets with the same panel dimensions, positions and rotations | 41 of 64 |
-| Same geometry plus symbols and edging | 41 of 64 |
+| Physical sheets with the same panel dimensions, positions and rotations | 43 of 64 |
+| Same geometry plus symbols and edging | 43 of 64 |
 | Also matching reconstructed input row IDs | 35 of 64 |
-| Complete grouped drawings including repeat counts | 22 of 42 |
+| Complete grouped drawings including repeat counts | 23 of 42 |
 | Matching grouped drawings on the same page | 16 of 42 |
 
 The earlier 20 of 64 figure counted physical sheets. A layout repeated three times contributes up to three matches, each used once. Seven earlier trials improved small jobs. The full job remained at 32 geometry matches while the input ID count rose from 27 to 29.
@@ -48,11 +48,15 @@ The repeat pass in `completeMixedGrid` recovered the second copy of original pag
 
 Compared with 7a043cb, physical matches rose from 38 to 39, ID matches from 33 to 35, grouped matches from 20 to 21 and same-page matches fell from 16 to 15. Cuts rose from 855 to 859, saw travel fell from 1,068,078 to 1,066,181 mm and reusable area fell from 16.3885 to 16.3857 m².
 
-The second page 23 copy came from `repeatUniformGrid`. The successful exchange on the a89c72a plan used drawings 21, 26, 37 and 41. The 2300 × 300 strip moved alongside the stack of 1900 × 100 strips. The solver rebuilt the other two donors together. Reusing the opening for a 764 × 50 piece left 40 matches and 41 grouped layouts. After that, `improveRepeatedRow` recovered one copy of page 32 by replacing a third large panel and narrow filler with a pair and a crosspiece. Both passes use generated patterns. The two-board search in `normalRepack.ts` retains only undominated rectangle dimensions per inventory and includes trailing kerf. Limits are 64 pieces, 65,536 inventory states and 1.5 million split attempts per pass. Cut reconstruction must succeed before accepting a plan.
+The second page 23 copy came from `repeatUniformGrid`. The successful exchange on the a89c72a plan used drawings 21, 26, 37 and 41. The 2300 × 300 strip moved alongside the stack of 1900 × 100 strips. The solver rebuilt the other two donors together. Reusing the opening for a 764 × 50 piece left 40 matches and 41 grouped layouts. After that, `improveRepeatedRow` recovered one copy of page 32 by replacing a third large panel and narrow filler with a pair and a crosspiece. Both passes use generated patterns. The two-board search in `normalRepack.ts` retains only undominated rectangle dimensions per inventory and includes trailing kerf. Limits are 64 pieces, 131,072 inventory states and 1.5 million split attempts per pass. Cut reconstruction must succeed before accepting a plan.
 
 Compared with a89c72a, physical matches rose from 39 to 41, grouped matches from 21 to 22 and same-page matches from 15 to 16. ID matches stayed at 35. Cuts rose from 859 to 860, travel from 1,066,181 to 1,073,544 mm and reusable area fell from 16.3857 to 16.2469 m². Verify tradeoffs on other jobs.
 
-All 23 geometry misses are Summer Oak MDF 18 mm (20 of 43 matched). Backer Summer Oak, Dark Grey and Moonlight matched all 14, 4 and 3 sheets respectively. The same 41 sheets match by panel inventory alone. Focus on selecting which panels share a board.
+The two extra copies of page 32 came from `repeatFilledRow`. The second copy used app drawings 31, 14 and 30 on the 1606317 plan. The third used drawings 28, 24 and 41 from that plan. The donors supply a pair and crosspiece separately. Only one repeated drawing can be broken per exchange. Above 65,536 states the two-sheet solver tries keeping the most common size with a long rip and the second most common on the other sheet. This reduced split attempts for the third copy from 11,375,640 to 1,014,817 in a local experiment.
+
+Compared with 1606317, physical matches rose from 41 to 43 and complete grouped matches from 22 to 23. ID matches stayed at 35 and same-page matches at 16. Cuts rose from 860 to 862 and travel from 1,073,544 to 1,077,319 mm. Reusable area fell from 16.2469 to 16.1030 m². The expanded search adds work. Compare timings on an idle machine.
+
+All 21 geometry misses are Summer Oak MDF 18 mm (22 of 43 matched). Backer Summer Oak, Dark Grey and Moonlight matched all 14, 4 and 3 sheets respectively. The same 43 sheets match by panel inventory alone. Focus on selecting which panels share a board.
 
 ## Evidence from original MaxCut 2.9.6.8
 

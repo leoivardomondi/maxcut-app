@@ -18,7 +18,7 @@ export function repackTwo(stock: OptimizedSheet, groups: PlacedPart[][], budget:
   for (const group of groups) {
     units.push(states);
     states *= group.length + 1;
-    if (!group.length || states > 65536) return;
+    if (!group.length || states > 131072) return;
   }
   const areas = new Float64Array(states);
   const memo = new Map<number, Shape[]>();
@@ -45,11 +45,16 @@ export function repackTwo(stock: OptimizedSheet, groups: PlacedPart[][], budget:
       }
       result.push({ w, h, first, second, horizontal });
     }
+    const active: { step: number; count: number }[] = [];
+    for (let i = 0; i < groups.length; i++) {
+      const n = count(id, i);
+      if (n) active.push({ step: units[i], count: n });
+    }
     function split(i: number, left: number) {
       if (left * 2 > id || budget.nodes <= 0) return;
-      if (i < groups.length) {
-        const step = units[i], count = Math.floor(id / step) % (groups[i].length + 1);
-        for (let n = 0; n <= count; n++) split(i + 1, left + n * step);
+      if (i < active.length) {
+        const { step, count: copies } = active[i];
+        for (let n = 0; n <= copies; n++) split(i + 1, left + n * step);
       } else if (left) {
         budget.nodes--;
         for (const a of shapes(left)) for (const b of shapes(id - left)) {
@@ -73,9 +78,23 @@ export function repackTwo(stock: OptimizedSheet, groups: PlacedPart[][], budget:
         y + (shape.horizontal ? shape.first.h : 0), parts);
     }
   }
-  for (let i = 1; i < states / 2 && budget.nodes > 0; i++) {
+  // In large searches, keep long runs of identical pieces together.
+  // Orient each partition by its long rip, then minimize the pieces
+  // separated from the two most frequent families on opposite sheets.
+  const rip = groups.findIndex(g => g.length === 1 && g[0].width > width * 0.85);
+  const rankRuns = states > 65536 && rip >= 0 && groups[1]?.length > 1;
+  const count = (id: number, i: number) => Math.floor(id / units[i]) % (groups[i].length + 1);
+  const partitions: number[][] = [];
+  for (let id = 1; id < states / 2; id++) {
+    const other = states - 1 - id;
+    if (Math.max(areas[id], areas[other]) > width * height + EPS) continue;
+    const i = rankRuns && !count(id, rip) ? other : id;
+    const rank = rankRuns ? groups[0].length - count(i, 0) + count(i, 1) : 0;
+    (partitions[rank] ??= []).push(i);
+  }
+  for (const bucket of partitions) for (const i of bucket ?? []) {
+    if (budget.nodes <= 0) return;
     const rest = states - 1 - i;
-    if (Math.max(areas[i], areas[rest]) > width * height + EPS) continue;
     const a = shapes(i)[0], b = a && shapes(rest)[0];
     if (!b || budget.nodes <= 0) continue;
     return [a, b].map(shape => {

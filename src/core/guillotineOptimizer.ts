@@ -1,7 +1,7 @@
 import { calculateEdgingTotals, computePanelDimensions } from './panelMath';
 import { layoutEdges } from './layoutEdging';
 import { completeGrid, completeMixedGrid, denseGrids, horizontalBands, NormalVariants, optimizeBatch,
-  improveRepeatedRow, orderNormalLayouts, refinePatterns, repeatLongPairs, repeatUniformGrid } from './normalPatterns';
+  improveRepeatedRow, orderNormalLayouts, refinePatterns, repeatFilledRow, repeatLongPairs, repeatUniformGrid } from './normalPatterns';
 import { normalizeSheetTurns } from './optimizationMethod';
 import { boardPatternKey, boardPatternPrices, hasBoardPatternSolver, MIN_PATTERN_SEARCH_PARTS, repeatBoardPatterns, selectBoardPatterns, selectStripItems, type BoardPattern } from './boardPatternSelection';
 import {
@@ -2618,7 +2618,14 @@ function optimizeForMaterial(
           if (uniform !== chosen) {
             chosen = reuseLayoutOffcuts(uniform, processedRequests, material, settings, maxStages);
             const row = improveRepeatedRow(chosen, rebuild);
-            if (row !== chosen) chosen = reuseLayoutOffcuts(row, processedRequests, material, settings, maxStages);
+            if (row) {
+              chosen = reuseLayoutOffcuts(row.plan, processedRequests, material, settings, maxStages);
+              for (let pass = 0; pass < 2; pass++) {
+                const filled = repeatFilledRow(chosen, row.template, rebuild);
+                if (filled === chosen) break;
+                chosen = reuseLayoutOffcuts(filled, processedRequests, material, settings, maxStages);
+              }
+            }
           }
         }
       }

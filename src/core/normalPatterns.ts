@@ -721,16 +721,57 @@ export function improveRepeatedRow(sheets: Board[], rebuild: Rebuild) {
         const copies = (s: Board) => s.parts.filter(r => size(r) === size(cap)).length;
         for (const b of partners.sort((u, v) => copies(v) - copies(u))) {
           if (a === b) continue;
-          if (budget.nodes <= 0) return sheets;
+          if (budget.nodes <= 0) return;
           const rest = [...base.parts, ...a.parts, ...b.parts].filter(r => !used.has(r.instanceId));
           const changes = repackDonors(a, b, rest, rebuild, budget);
           if (!changes) continue;
           changes.set(base, packed);
           const plan = sheets.map(s => changes.get(s) ?? s);
-          if (reusable(last(plan)) + EPS >= reusable(last(sheets))) return plan;
+          if (reusable(last(plan)) + EPS >= reusable(last(sheets))) return { plan, template: packed };
         }
       }
     }
+  }
+}
+
+// A newly filled row may repeat on another board with the same rip
+// and large pair. Source its smaller pair and crosspiece independently.
+export function repeatFilledRow(sheets: Board[], template: Board, rebuild: Rebuild) {
+  const pairs = families(template.parts).filter(g => g.length === 2);
+  const rip = template.parts.find(p => p.width >= template.sheetLength * 0.85);
+  if (pairs.length !== 2 || !rip) return sheets;
+  const [large, small] = pairs;
+  const cap = template.parts.find(p => p !== rip && !large.includes(p) && !small.includes(p));
+  if (!cap) return sheets;
+  const counts = new Map<string, number>();
+  for (const s of sheets) counts.set(s.signature, (counts.get(s.signature) ?? 0) + 1);
+  const candidates = [...new Map(sheets.map(s => [s.signature, s])).values()]
+    .filter(s => s.signature !== template.signature && s.parts.length > 2 && !isGrid(s));
+  const repeated = (s: Board) => Number(counts.get(s.signature)! > 1);
+  const copies = (s: Board, p: Part) => s.parts.filter(q => size(q) === size(p)).length;
+  const bases = candidates.filter(s => copies(s, rip) && copies(s, large[0]) >= 2 &&
+    s.usedAreaSqIn < template.usedAreaSqIn - EPS).sort((a, b) => repeated(a) - repeated(b));
+  const sides = candidates.filter(s => copies(s, small[0]) >= 2);
+  const caps = candidates.filter(s => copies(s, cap))
+    .sort((a, b) => repeated(b) - repeated(a) || copies(b, cap) - copies(a, cap));
+  const last = (boards: Board[]) => boards.reduce((a, b) => a.usedAreaSqIn < b.usedAreaSqIn ? a : b);
+  const budget = { nodes: 1500000 };
+  // Preserve a repeated base when possible. If it must be split,
+  // prefer an exact pair so fewer different sizes need relocating.
+  const orderedSides = (base: Board) => sides.sort((a, b) =>
+    (repeated(base) ? 1 : -1) * (copies(a, small[0]) - copies(b, small[0])));
+  for (const base of bases) for (const a of orderedSides(base)) for (const b of caps) {
+    if (budget.nodes <= 0) return sheets;
+    if (base === a || base === b || a === b || repeated(base) + repeated(a) + repeated(b) > 1) continue;
+    const match = takePattern(template.parts, [...base.parts, ...a.parts, ...b.parts]);
+    if (!match) continue;
+    const changes = repackDonors(a, b, match.rest, rebuild, budget);
+    if (!changes) continue;
+    const packed = rebuild(base, match.placed);
+    if (!packed) continue;
+    changes.set(base, packed);
+    const plan = sheets.map(s => changes.get(s) ?? s);
+    if (reusable(last(plan)) + EPS >= reusable(last(sheets))) return plan;
   }
   return sheets;
 }
