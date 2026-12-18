@@ -1,6 +1,6 @@
 import { calculateEdgingTotals, computePanelDimensions } from './panelMath';
 import { layoutEdges } from './layoutEdging';
-import { completeGrid, denseGrids, NormalVariants, orderNormalLayouts, refinePatterns, repeatLongPairs } from './normalPatterns';
+import { completeGrid, completeMixedGrid, denseGrids, NormalVariants, orderNormalLayouts, refinePatterns, repeatLongPairs } from './normalPatterns';
 import { normalizeSheetTurns } from './optimizationMethod';
 import { boardPatternKey, boardPatternPrices, hasBoardPatternSolver, MIN_PATTERN_SEARCH_PARTS, repeatBoardPatterns, selectBoardPatterns, selectStripItems, type BoardPattern } from './boardPatternSelection';
 import {
@@ -2616,6 +2616,11 @@ function optimizeForMaterial(
           const completed = completeGrid(chosen, grids, rebuild);
           if (completed !== chosen) {
             chosen = reuseLayoutOffcuts(completed, processedRequests, material, settings, maxStages);
+          }
+          const mixed = completeMixedGrid(chosen, grids, rebuild);
+          if (mixed !== chosen) {
+            const compacted = mixed.map(s => chosen.includes(s) ? s : compactStripUpward(s, settings));
+            chosen = reuseLayoutOffcuts(compacted, processedRequests, material, settings, maxStages);
           }
         }
       }

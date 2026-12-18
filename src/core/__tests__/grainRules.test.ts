@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { joinGridRows, runOptimization } from '../guillotineOptimizer';
-import { completeGrid, NormalVariants, orderNormalLayouts, takePattern } from '../normalPatterns';
+import { completeGrid, completeMixedGrid, NormalVariants, orderNormalLayouts, takePattern } from '../normalPatterns';
 import type { OptimizationSettings, PanelItem, SheetMaterial } from '../types';
 
 const material: SheetMaterial = {
@@ -76,6 +76,33 @@ it('completes a grid from two donors only if the displaced piece has a verified 
   expect(result[0].parts).toEqual(grid.parts);
   expect(result[1].parts.map(p => p.instanceId)).toEqual(['a1', 'strip']);
   expect(result[2].parts.map(p => p.instanceId)).toEqual(['b1']);
+});
+
+it('relocates a blocking panel for a mixed grid and rejects an oversized replacement', () => {
+  const [stock] = runOptimization([{ ...panel, length: 10, width: 5 }], [material], [], settings).sheets;
+  const part = (instanceId: string, x: number, y: number, width: number, height: number) =>
+    ({ ...stock.parts[0], instanceId, x, y, width, height, cutLength: width, cutWidth: height });
+  const board = (id: string, parts: typeof stock.parts) => ({
+    ...stock, id, signature: id, parts, usedAreaSqIn: parts.reduce((sum, p) => sum + p.width * p.height, 0),
+  });
+  const core = [part('a', 0, 0, 3.5, 2), part('b', 0, 2.1, 3.5, 2), part('c', 3.6, 0, 3.5, 2)];
+  const deep = part('deep', 0, 0, 3.5, 2.4), side = part('side', 0, 0, 1, 3);
+  const grid = board('grid', [...core, { ...deep, x: 3.6, y: 2.1 }, { ...side, x: 7.2 }]);
+  const plan = (width: number) => [
+    board('base', [...core, part('spare', 3.6, 2.1, width, 2.1)]),
+    board('first', [deep, part('blocker', 3.6, 0, 0.5, 5), part('fixed', 4.2, 0, 5.8, 5)]),
+    board('second', [side, part('wide', 1.1, 0, 8.9, 5)]),
+  ];
+  const rebuild = (s: typeof stock, parts: typeof stock.parts) => board(s.id, parts);
+  const tooWide = plan(4.11);
+  expect(completeMixedGrid(tooWide, [grid], rebuild)).toBe(tooWide);
+  const before = plan(4.1);
+  const after = completeMixedGrid(before, [grid], rebuild);
+  expect(after[0].parts).toEqual(grid.parts);
+  expect(after[1].parts.find(p => p.instanceId === 'spare')).toMatchObject({ x: 0, y: 0 });
+  expect(after[2].parts.find(p => p.instanceId === 'blocker')).toMatchObject({ x: 0, y: 0 });
+  const ids = (sheets: typeof before) => sheets.flatMap(s => s.parts.map(p => p.instanceId)).sort();
+  expect(ids(after)).toEqual(ids(before));
 });
 
 it('joins two partial grids only when the displaced end panels fit with a saw gap', () => {

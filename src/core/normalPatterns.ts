@@ -329,6 +329,147 @@ export function completeGrid(sheets: Board[], grids: Board[], rebuild: Rebuild) 
   return best;
 }
 
+// Refill the donors of a mixed-depth grid. Try the exposed corners after
+// each placement. One original panel may move again to join two openings.
+function refill(donors: Board[], removed: Set<string>, displaced: Part[], rebuild: Rebuild,
+  budget: { nodes: number }) {
+  const rows = donors.map(s => s.parts.filter(p => !removed.has(p.instanceId)));
+  const originals = new Set(rows.flat());
+  const byArea = (a: Part, b: Part) => area(b) - area(a);
+  function search(todo: Part[], canMove: boolean): Board[] | undefined {
+    if (--budget.nodes < 0) return;
+    if (!todo.length) {
+      const plan: Board[] = [];
+      for (const [i, s] of donors.entries()) {
+        if (!rows[i].length) return;
+        const packed = rebuild(s, rows[i]);
+        if (!packed) return;
+        plan.push(packed);
+      }
+      return plan;
+    }
+    const [p, ...rest] = todo;
+    for (const move of canMove ? [false, true] : [false]) {
+      for (const [i, s] of donors.entries()) {
+        const parts = rows[i], k = s.kerf;
+        const xs = new Set([s.trimLeft, ...parts.map(q => q.x + q.width + k)]);
+        const ys = new Set([s.trimTop, ...parts.map(q => q.y + q.height + k)]);
+        for (const x of xs) for (const y of ys) {
+          if (x + p.width > s.sheetLength - s.trimRight + EPS || y + p.height > s.sheetWidth - s.trimBottom + EPS) continue;
+          let blocked: Part | undefined, invalid = false;
+          for (const q of parts) {
+            if (x + p.width + k <= q.x + EPS || q.x + q.width + k <= x + EPS ||
+              y + p.height + k <= q.y + EPS || q.y + q.height + k <= y + EPS) continue;
+            if (!move || blocked || !originals.has(q) || area(q) > area(p)) { invalid = true; break; }
+            blocked = q;
+          }
+          if (invalid || move !== !!blocked) continue;
+          // Retain only bottom-left stable positions.
+          const kept = blocked ? parts.filter(q => q !== blocked) : parts;
+          if (x > s.trimLeft + EPS && !kept.some(q => Math.abs(q.x + q.width + k - x) <= EPS &&
+            q.y < y + p.height + k - EPS && q.y + q.height + k > y + EPS)) continue;
+          if (y > s.trimTop + EPS && !kept.some(q => Math.abs(q.y + q.height + k - y) <= EPS &&
+            q.x < x + p.width + k - EPS && q.x + q.width + k > x + EPS)) continue;
+          rows[i] = [...kept, { ...p, x, y }];
+          const found = search(blocked ? [...rest, blocked].sort(byArea) : rest, canMove && !blocked);
+          rows[i] = parts;
+          if (found || budget.nodes < 0) return found;
+        }
+      }
+    }
+  }
+  return search([...displaced].sort(byArea), true);
+}
+
+// Draw each missing size from a single source. Preserve complete grids
+// and repeated sheets while filling one incomplete pair of columns.
+export function completeMixedGrid(sheets: Board[], grids: Board[], rebuild: Rebuild) {
+  const counts = new Map<string, number>();
+  for (const s of sheets) counts.set(s.signature, (counts.get(s.signature) ?? 0) + 1);
+  const singles = sheets.filter(s => counts.get(s.signature) === 1);
+  if (singles.length < 3) return sheets;
+  const stock = singles[0];
+  const large = (p: Part) => p.height >= stock.sheetWidth * 0.4 && p.width >= stock.sheetLength / 3;
+  const donors = singles.filter(s => !s.parts.some(p => large(p) &&
+    s.parts.filter(q => q.width === p.width && large(q)).length >= 4));
+  const budget = { nodes: 5000 };
+  const last = (boards: Board[]) => boards.reduce((a, b) => a.usedAreaSqIn < b.usedAreaSqIn ? a : b);
+  const lastSpace = reusable(last(sheets));
+  let best = sheets, bestFits = Infinity, bestSpace = -Infinity, bestCost = Infinity;
+  for (const grid of grids) {
+    const main = grid.parts.filter(p => large(p) && p.width === grid.parts[0].width);
+    if (main.length !== 4 || main.every(p => p.height === main[0].height)) continue;
+    const side = grid.parts.filter(p => p.x > Math.max(...main.map(q => q.x)) + main[0].width - EPS);
+    // When possible use a repeated two-piece strip beside the columns.
+    if (side.length === 4 && families(side).every(g => g.length === 2) &&
+      (size(side[0]) !== size(side[2]) || size(side[1]) !== size(side[3]))) continue;
+    for (const base of donors) {
+      if (base.usedAreaSqIn >= grid.usedAreaSqIn - EPS ||
+        base.parts.filter(p => p.width === main[0].width && large(p)).length !== main.length - 1) continue;
+      const excess = [...base.parts];
+      const missing = grid.parts.filter(p => {
+        const i = excess.findIndex(q => size(q) === size(p));
+        if (i < 0) return true;
+        excess.splice(i, 1);
+        return false;
+      });
+      if (missing.length > grid.parts.length / 2 || !excess.length || excess.length > 6) continue;
+      const needs = families(missing);
+      const supply = needs.map(group => donors.flatMap(sheet => {
+        if (sheet === base) return [];
+        const same = sheet.parts.filter(p => size(p) === size(group[0]));
+        if (same.length < group.length) return [];
+        return same.slice(0, same.length - group.length + 1).map((_, i) => ({
+          sheet, parts: same.slice(i, i + group.length),
+        }));
+      }));
+      if (supply.some(list => !list.length)) continue;
+      function choose(i: number, sources: Board[], picked: Part[]): Board[] | undefined {
+        if (--budget.nodes < 0) return;
+        if (i < supply.length) {
+          for (const option of supply[i]) {
+            const next = sources.includes(option.sheet) ? sources : [...sources, option.sheet];
+            const plan = choose(i + 1, next, [...picked, ...option.parts]);
+            if (plan || budget.nodes < 0) return plan;
+          }
+          return;
+        }
+        const full = takePattern(grid.parts, [...base.parts, ...picked]);
+        if (!full) return;
+        const packed = rebuild(base, full.placed);
+        if (!packed) return;
+        const others = refill(sources, new Set(picked.map(p => p.instanceId)), full.rest, rebuild, budget);
+        if (!others) return;
+        const replacements = new Map(sources.map((s, j) => [s, others[j]]));
+        replacements.set(base, packed);
+        const plan = sheets.map(s => replacements.get(s) ?? s);
+        if (reusable(last(plan)) + EPS < lastSpace) return;
+        let fits = 0, space = 0, cost = 0;
+        for (const s of plan) {
+          cost += sawLength(s);
+          for (const o of s.offcuts) {
+            if (o.isReusable) space += area(o);
+            if (plan.some(t => t.usedAreaSqIn < s.usedAreaSqIn - EPS &&
+              t.parts.some(p => p.width <= o.width + EPS && p.height <= o.height + EPS))) fits++;
+          }
+        }
+        if (fits < bestFits || (fits === bestFits && (space > bestSpace + EPS ||
+          (Math.abs(space - bestSpace) <= EPS && cost < bestCost)))) {
+          best = plan;
+          bestFits = fits;
+          bestSpace = space;
+          bestCost = cost;
+        }
+        if (!fits) return plan;
+      }
+      const result = choose(0, [], []);
+      if (result) return result;
+      if (budget.nodes < 0) return best;
+    }
+  }
+  return best;
+}
+
 // Trade a strip of equal-depth pieces for a single rip elsewhere. The
 // resulting tail has fewer parts without consuming any more depth.
 function simplifyTail(tail: Board, candidates: Board[], rebuild: Rebuild, split: number) {
