@@ -1,4 +1,5 @@
 import type { OptimizedSheet, PlacedPart } from './types';
+import { repackTwo } from './normalRepack';
 import { boardPatternKey, selectBalancedPatterns, type BatchPattern } from './boardPatternSelection';
 
 const EPS = 1e-7;
@@ -601,6 +602,137 @@ export function completeMixedGrid(sheets: Board[], grids: Board[], rebuild: Rebu
     }
   }
   return best;
+}
+
+function repackDonors(a: Board, b: Board, parts: Part[], rebuild: Rebuild, budget: { nodes: number }) {
+  const groups = families(parts).sort((u, v) => v.length - u.length);
+  const assignments = repackTwo(a, groups, budget);
+  if (!assignments) return;
+  const first = rebuild(a, assignments[0]), second = rebuild(b, assignments[1]);
+  if (first && second) return new Map([[a, first], [b, second]]);
+}
+
+function isGrid(s: Board) {
+  const depth = s.sheetWidth - s.trimTop - s.trimBottom;
+  return s.parts.some(p => p.width >= s.sheetLength / 3 &&
+    s.parts.filter(q => q.width === p.width && q.height >= depth * 0.4).length >= 4);
+}
+
+// Complete a second uniform grid from a half grid and two isolated
+// panels. Move the displaced long rip above a stack of narrow rips,
+// then search both donor sheets together for the remaining pieces.
+export function repeatUniformGrid(sheets: Board[], rebuild: Rebuild) {
+  const counts = new Map<string, number>();
+  for (const s of sheets) counts.set(s.signature, (counts.get(s.signature) ?? 0) + 1);
+  const singles = sheets.filter(s => counts.get(s.signature) === 1);
+  if (singles.length < 5) return sheets;
+  const stock = singles[0], k = stock.kerf;
+  const depth = stock.sheetWidth - stock.trimTop - stock.trimBottom;
+  const budget = { nodes: 1500000 };
+  const last = (boards: Board[]) => boards.reduce((a, b) => a.usedAreaSqIn < b.usedAreaSqIn ? a : b);
+  const donors = singles.filter(s => !isGrid(s));
+  for (const grid of singles) {
+    const main = families(grid.parts).find(g => g.length === 4 && g[0].width >= stock.sheetLength / 3 &&
+      g[0].height >= depth * 0.4);
+    if (!main) continue;
+    const copies = (s: Board) => s.parts.filter(p => size(p) === size(main[0])).length;
+    const isolated = donors.filter(s => copies(s) === 1);
+    if (isolated.length < 2) continue;
+    for (const base of donors.filter(s => copies(s) === 2)) {
+      const rip = base.parts.find(p => p.width >= stock.sheetLength * 0.85);
+      if (!rip) continue;
+      for (const source of donors) {
+        if (copies(source) || source.parts.length < 4) continue;
+        const partial = grid.parts.filter(p => p !== main[0] && p !== main[1]);
+        const match = takePattern(partial, [...base.parts, ...source.parts]);
+        if (!match || !match.rest.includes(rip)) continue;
+        const remaining = match.rest.filter(p => source.parts.includes(p));
+        const stack = families(remaining).find(g => g.length > 1 && g[0].width > stock.sheetLength / 2);
+        if (!stack) continue;
+        const limit = depth - rip.height - k;
+        const run = stack.length * (stack[0].height + k) - k;
+        if (run > limit + EPS) continue;
+        const kept = new Set(stack);
+        const packed = stack.map((p, i) => ({ ...p, x: stock.trimLeft, y: stock.trimTop + i * (p.height + k) }));
+        const x = stock.trimLeft + stack[0].width + k;
+        let y = 0;
+        for (const p of remaining.sort((a, b) => area(b) - area(a))) {
+          if (x + p.width > stock.sheetLength - stock.trimRight + EPS || y + p.height > limit + EPS) continue;
+          kept.add(p);
+          packed.push({ ...p, x, y: stock.trimTop + y });
+          y += p.height + k;
+        }
+        packed.push({ ...rip, x: stock.trimLeft, y: stock.trimTop + Math.max(run + k, y) });
+        const strips = rebuild(source, packed);
+        if (!strips) continue;
+        for (const [i, a] of isolated.entries()) for (const b of isolated.slice(i + 1)) {
+          if (budget.nodes <= 0) return sheets;
+          const full = takePattern(grid.parts, [...base.parts, ...source.parts, ...a.parts, ...b.parts]);
+          if (!full) continue;
+          const rest = full.rest.filter(p => p !== rip && !kept.has(p));
+          const changes = repackDonors(a, b, rest, rebuild, budget);
+          if (!changes) continue;
+          const copy = rebuild(base, full.placed);
+          if (!copy) continue;
+          changes.set(base, copy).set(source, strips);
+          const plan = sheets.map(s => changes.get(s) ?? s);
+          if (reusable(last(plan)) + EPS >= reusable(last(sheets))) return plan;
+        }
+      }
+    }
+  }
+  return sheets;
+}
+
+// Check the end of a repeated row beside a long rip. Two smaller
+// pieces with a crosspiece can fill the width more closely than a
+// third large panel and a narrow filler.
+export function improveRepeatedRow(sheets: Board[], rebuild: Rebuild) {
+  const counts = new Map<string, number>();
+  for (const s of sheets) counts.set(s.signature, (counts.get(s.signature) ?? 0) + 1);
+  const last = (boards: Board[]) => boards.reduce((a, b) => a.usedAreaSqIn < b.usedAreaSqIn ? a : b);
+  const donors = sheets.filter(s => counts.get(s.signature) === 1 && s.parts.length > 2 && !isGrid(s));
+  const budget = { nodes: 1500000 };
+  for (const base of sheets) {
+    if (counts.get(base.signature)! < 2 || base.parts.length !== 5 || isGrid(base)) continue;
+    const triple = families(base.parts).find(g => g.length === 3 && g.every(p => Math.abs(p.y - g[0].y) < EPS));
+    const rip = base.parts.find(p => p.width >= base.sheetLength * 0.85);
+    if (!triple || !rip) continue;
+    const k = base.kerf, x = base.trimLeft, y = base.trimTop;
+    const start = x + 2 * (triple[0].width + k);
+    const width = base.sheetLength - base.trimRight - start;
+    const end = Math.max(...base.parts.filter(p => p !== rip).map(p => p.x + p.width));
+    const partners = donors.filter(s => s.parts.some(p => size(p) === size(rip)));
+    for (const a of donors) {
+      for (const group of families(a.parts)) {
+        const [p, q] = group;
+        if (!q || 2 * p.width + k > width + EPS || start + 2 * p.width + k <= end + EPS) continue;
+        const cap = a.parts.filter(r => r !== p && r !== q && r.width > p.width && r.width <= width + EPS &&
+          p.height + k + r.height <= triple[0].height + EPS).sort((u, v) => area(v) - area(u))[0];
+        if (!cap) continue;
+        const row = [
+          { ...triple[0], x, y }, { ...triple[1], x: x + triple[0].width + k, y },
+          { ...p, x: start, y }, { ...q, x: start + p.width + k, y },
+          { ...cap, x: start, y: y + p.height + k }, { ...rip, x, y: y + triple[0].height + k },
+        ];
+        const packed = rebuild(base, row);
+        if (!packed || packed.usedAreaSqIn <= base.usedAreaSqIn + EPS) continue;
+        const used = new Set(row.map(r => r.instanceId));
+        const copies = (s: Board) => s.parts.filter(r => size(r) === size(cap)).length;
+        for (const b of partners.sort((u, v) => copies(v) - copies(u))) {
+          if (a === b) continue;
+          if (budget.nodes <= 0) return sheets;
+          const rest = [...base.parts, ...a.parts, ...b.parts].filter(r => !used.has(r.instanceId));
+          const changes = repackDonors(a, b, rest, rebuild, budget);
+          if (!changes) continue;
+          changes.set(base, packed);
+          const plan = sheets.map(s => changes.get(s) ?? s);
+          if (reusable(last(plan)) + EPS >= reusable(last(sheets))) return plan;
+        }
+      }
+    }
+  }
+  return sheets;
 }
 
 // Trade a strip of equal-depth pieces for a single rip elsewhere. The

@@ -1,7 +1,7 @@
 import { calculateEdgingTotals, computePanelDimensions } from './panelMath';
 import { layoutEdges } from './layoutEdging';
 import { completeGrid, completeMixedGrid, denseGrids, horizontalBands, NormalVariants, optimizeBatch,
-  orderNormalLayouts, refinePatterns, repeatLongPairs } from './normalPatterns';
+  improveRepeatedRow, orderNormalLayouts, refinePatterns, repeatLongPairs, repeatUniformGrid } from './normalPatterns';
 import { normalizeSheetTurns } from './optimizationMethod';
 import { boardPatternKey, boardPatternPrices, hasBoardPatternSolver, MIN_PATTERN_SEARCH_PARTS, repeatBoardPatterns, selectBoardPatterns, selectStripItems, type BoardPattern } from './boardPatternSelection';
 import {
@@ -2613,6 +2613,12 @@ function optimizeForMaterial(
           const repeated = completeMixedGrid(chosen, grids, rebuild, 'repeat');
           if (repeated !== chosen) {
             chosen = reuseLayoutOffcuts(repeated, processedRequests, material, settings, maxStages);
+          }
+          const uniform = repeatUniformGrid(chosen, rebuild);
+          if (uniform !== chosen) {
+            chosen = reuseLayoutOffcuts(uniform, processedRequests, material, settings, maxStages);
+            const row = improveRepeatedRow(chosen, rebuild);
+            if (row !== chosen) chosen = reuseLayoutOffcuts(row, processedRequests, material, settings, maxStages);
           }
         }
       }

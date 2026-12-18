@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { runOptimization } from '../guillotineOptimizer';
 import { completeMixedGrid, denseGrids, optimizeBatch } from '../normalPatterns';
+import { repackTwo } from '../normalRepack';
 import { initializeBoardPatternSolver, selectBalancedPatterns, selectStripItems } from '../boardPatternSelection';
 import { computePanelDimensions } from '../panelMath';
 import { edgingPattern, jobEdgingPatternMap, sheetEdgingIds } from '../layoutEdging';
@@ -36,6 +37,21 @@ describe('375-panel production benchmark', () => {
       expect(job.settings.referenceLayouts).toBeUndefined();
       result = runOptimization(job.panels, job.materials, job.edgingMaterials, job.settings);
     }, 90000);
+
+    it('repacks two sheets at the kerf boundary and rejects excess or unfinished work', () => {
+      const stock = { ...result.sheets[0], sheetLength: 10, sheetWidth: 5, kerf: 0.2,
+        trimLeft: 0.1, trimRight: 0.1, trimTop: 0.1, trimBottom: 0.1 };
+      const parts = Array.from({ length: 8 }, (_, i) => ({ ...stock.parts[0],
+        instanceId: String(i), width: 4.8, height: 2.3 }));
+      const boards = repackTwo(stock, [parts], { nodes: 100 })!;
+      expect(boards.flat().map(p => p.instanceId).sort()).toEqual(parts.map(p => p.instanceId));
+      for (const board of boards) {
+        expect(board.map(p => [p.x, p.y].map(n => n.toFixed(1)).join()).sort())
+          .toEqual(['0.1,0.1', '0.1,2.6', '5.1,0.1', '5.1,2.6']);
+      }
+      expect(repackTwo({ ...stock, kerf: 0.201 }, [parts], { nodes: 100 })).toBeUndefined();
+      expect(repackTwo(stock, [parts], { nodes: 1 })).toBeUndefined();
+    });
 
     it('balances the whole batch without overproducing any panel size', () => {
       const pattern = (board: string, copies: number, preferred = false) => ({
@@ -182,13 +198,14 @@ describe('375-panel production benchmark', () => {
           available.splice(i, 1);
           return true;
         }).length);
-        expect(matches.reduce((sum, n) => sum + n, 0)).toBeGreaterThanOrEqual(identify ? 35 : 39);
+        expect(matches.reduce((sum, n) => sum + n, 0)).toBeGreaterThanOrEqual(identify ? 35 : 41);
         expect(matches[39]).toBe(4);
         if (identify) expect(matches[36]).toBe(3);
         if (!identify) {
           expect(matches[19]).toBe(2);
+          expect(matches[22]).toBe(2);
           expect(matches.slice(0, 12)).toEqual(original.slice(0, 12).map(s => s.copies));
-          for (const page of [16, 17, 19, 20, 23, 31, 33, 34, 37, 40]) {
+          for (const page of [16, 17, 19, 31, 32, 33, 34, 37, 40]) {
             expect(matches[page - 1]).toBeGreaterThanOrEqual([33, 37, 40].includes(page) ? 3 : 1);
           }
         }
