@@ -14,6 +14,7 @@ import {
   WastagePlacement,
 } from '../core/types';
 import { MaxCutLogo } from './MaxCutLogo';
+import { NormalStripOption } from './NormalStripOption';
 
 export type SettingsDialogMode =
   | 'general'
@@ -172,6 +173,7 @@ export const MaxCutSettingsDialog: React.FC<MaxCutSettingsDialogProps> = ({
   const [optEngine, setOptEngine] = useState<OptimizationEngine>('legacy');
   const [optSeed, setOptSeed] = useState(1854737584);
   const [wastagePlacement, setWastagePlacement] = useState<WastagePlacement>('maximize');
+  const [preferNormalStripCuts, setPreferNormalStripCuts] = useState(false);
   const [diagramLabelling, setDiagramLabelling] = useState<PanelLabellingType>('numbers');
   const [layoutGrouping, setLayoutGrouping] = useState(settings.layoutGrouping!);
   const [globalKerfText, setGlobalKerfText] = useState('3.5 mm');
@@ -275,6 +277,7 @@ export const MaxCutSettingsDialog: React.FC<MaxCutSettingsDialogProps> = ({
     setOptEngine(settings.engine || 'legacy');
     setOptSeed(settings.optimizationSeed ?? 1854737584);
     setWastagePlacement(settings.wastagePlacement || 'maximize');
+    setPreferNormalStripCuts(!!settings.preferNormalStripCuts);
     setDiagramLabelling(settings.diagramLabelling || 'numbers');
     setLayoutGrouping({ ...settings.layoutGrouping! });
 
@@ -417,6 +420,7 @@ export const MaxCutSettingsDialog: React.FC<MaxCutSettingsDialogProps> = ({
         engine: optEngine,
         optimizationSeed: optSeed,
         wastagePlacement,
+        preferNormalStripCuts,
         diagramLabelling,
         layoutGrouping: { ...layoutGrouping },
       }));
@@ -1633,6 +1637,9 @@ export const MaxCutSettingsDialog: React.FC<MaxCutSettingsDialogProps> = ({
                     />
                     <span>Group Wastage at Bottom (Consolidate reusable offcut)</span>
                   </label>
+                  {optMode === 'normal' && wastagePlacement === 'maximize' && (
+                    <NormalStripOption checked={preferNormalStripCuts} onChange={setPreferNormalStripCuts} />
+                  )}
                 </div>
               </div>
             )}

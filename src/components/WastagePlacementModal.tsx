@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Settings, X } from 'lucide-react';
 import { WastagePlacement } from '../core/types';
 import { useProjectStore } from '../store/useProjectStore';
+import { NormalStripOption } from './NormalStripOption';
 
 interface WastagePlacementModalProps {
   isOpen: boolean;
@@ -13,6 +14,7 @@ export const WastagePlacementModal: React.FC<WastagePlacementModalProps> = ({
   onClose,
 }) => {
   const { settings, setSettings } = useProjectStore();
+  const [preferStrips, setPreferStrips] = useState(false);
 
   const [selectedPlacement, setSelectedPlacement] = useState<WastagePlacement>(
     settings.wastagePlacement || 'maximize'
@@ -21,8 +23,9 @@ export const WastagePlacementModal: React.FC<WastagePlacementModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setSelectedPlacement(settings.wastagePlacement || 'maximize');
+      setPreferStrips(!!settings.preferNormalStripCuts);
     }
-  }, [isOpen, settings.wastagePlacement]);
+  }, [isOpen, settings.wastagePlacement, settings.preferNormalStripCuts]);
 
   if (!isOpen) return null;
 
@@ -30,12 +33,14 @@ export const WastagePlacementModal: React.FC<WastagePlacementModalProps> = ({
     setSettings((prev) => ({
       ...prev,
       wastagePlacement: selectedPlacement,
+      preferNormalStripCuts: preferStrips,
     }));
     onClose();
   };
 
   const handleRestoreDefaults = () => {
     setSelectedPlacement('maximize');
+    setPreferStrips(false);
   };
 
   const placementOptions: { id: WastagePlacement; label: string }[] = [
@@ -110,6 +115,11 @@ export const WastagePlacementModal: React.FC<WastagePlacementModalProps> = ({
                   </div>
                 );
               })}
+              {settings.mode === 'normal' && selectedPlacement === 'maximize' && (
+                <div className="p-2">
+                  <NormalStripOption checked={preferStrips} onChange={setPreferStrips} />
+                </div>
+              )}
             </div>
 
             {/* Right Box: Dynamic 1:1 Diagram Preview */}

@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { initializeBoardPatternSolver } from '../src/core/boardPatternSelection';
 import { runOptimization } from '../src/core/guillotineOptimizer';
 import { computePanelDimensions } from '../src/core/panelMath';
+import { auditTravel } from './audit-normal-travel';
 import type { PanelItem, SheetMaterial, EdgingMaterial, OptimizationSettings } from '../src/core/types';
 
 type Piece = { w: number; h: number };
@@ -79,8 +80,15 @@ function blocks(families: Family[]) {
 }
 const ranked = blocks([...demand.values()]);
 await initializeBoardPatternSolver();
-const result = runOptimization(job.panels, job.materials, job.edgingMaterials,
-  { ...job.settings, mode: 'normal', engine: 'legacy', referenceLayouts: undefined });
+const run = (preferNormalStripCuts: boolean) => runOptimization(job.panels, job.materials, job.edgingMaterials,
+  { ...job.settings, mode: 'normal', engine: 'legacy', referenceLayouts: undefined, preferNormalStripCuts });
+const result = run(false);
+const strips = run(true);
+const drawings = (plan: typeof result) => JSON.stringify(plan.sheets.map(s =>
+  [s.materialId, s.repeatCount, s.parts, s.repeatedParts]));
+if (result.usesReferenceLayouts || strips.usesReferenceLayouts || drawings(result) !== drawings(strips)) {
+  throw Error('Expected two input-only runs with identical panel placements.');
+}
 const fresh = result.sheets.map((s, i) => ({
   material: s.materialName, page: i + 1, copies: s.repeatCount,
   parts: s.parts.map(p => ({ w: mm(p.width), h: mm(p.height) })),
@@ -185,21 +193,36 @@ console.log('Same-page copies matching geometry, symbols and input rows', matche
 // reconstructed cut tree from a PDF as a measurement of the actual travel.
 const printed: { copies: number; travelMm: number }[] =
   JSON.parse(readFileSync(fixtures + 'smart-class-travel-mm.json', 'utf8'));
-const lengths = result.sheets.map(s => mm(s.repeatCount * s.cuts.reduce((sum, c) =>
+const lengthsFor = (plan: typeof result) => plan.sheets.map(s => mm(s.repeatCount * s.cuts.reduce((sum, c) =>
   sum + Math.hypot(c.x2 - c.x1, c.y2 - c.y1), 0)));
+const lengths = lengthsFor(result), stripLengths = lengthsFor(strips);
 const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 3 });
+const reusable = (plan: typeof result) => fmt(plan.sheets.reduce((total, s) => total + s.repeatCount *
+  s.offcuts.reduce((sum, o) => sum + (o.isReusable ? mm(o.width) * mm(o.height) / 1e6 : 0), 0), 0));
+function largest(s: typeof result.sheets[number]) {
+  const piece = s?.offcuts.filter(o => o.isReusable).sort((a,b) => b.width*b.height - a.width*a.height)[0];
+  return piece ? fmt(mm(piece.width)) + ' × ' + fmt(mm(piece.height)) : 'None';
+}
 let index = 0;
 const travel = printed.map(({ copies, travelMm }, i) => {
   const start = index;
   index += copies;
   const sameDrawing = pages.slice(start, index).every(p => p.equal);
-  const delta = sameDrawing ? lengths[i] - travelMm : undefined;
-  return { start, page: i + 1, copies, travelMm, actual: lengths[i], delta };
+  const possible = sameDrawing ? auditTravel(result.sheets[i], travelMm, job.settings) : undefined;
+  return { start, page: i + 1, copies, travelMm, actual: lengths[i], strip: stripLengths[i],
+    trees: possible?.trees, maxArea: possible?.largest,
+    saved: largest(result.sheets[i]), alternate: largest(strips.sheets[i]),
+    normalMatch: sameDrawing && lengths[i] === travelMm, stripMatch: sameDrawing && stripLengths[i] === travelMm };
 });
-const travelMatches = travel.filter(row => row.delta === 0).length;
+const travelMatches = travel.filter(row => row.normalMatch).length;
+const stripMatches = travel.filter(row => row.stripMatch).length;
 const measured = printed.reduce((sum, row) => sum + row.travelMm, 0);
 const calculated = lengths.reduce((sum, n) => sum + n, 0);
-console.log('Matching printed cut lengths', travelMatches, '/', travel.length, { measured, calculated });
+const stripTotal = stripLengths.reduce((sum, n) => sum + n, 0);
+console.log('Matching printed cut lengths', { travelMatches, stripMatches, measured, calculated, stripTotal });
+console.table(travel.filter(row => !row.normalMatch || !row.stripMatch));
+const ambiguous = travel.filter(row => (row.trees ?? 0) > 1).length;
+console.log('Drawings with multiple possible cut trees', ambiguous);
 mkdirSync('output', { recursive: true });
 writeFileSync('output/Normal-patterns.html', `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Normal mode | Summer Oak patterns</title>
@@ -216,7 +239,7 @@ select,button{font:inherit;padding:6px 10px;margin:0 2px 12px 0;background:white
 @media(max-width:660px){.boards{grid-template-columns:1fr}}
 #travel td:not(:first-child),#travel th:not(:first-child){text-align:right}
 #travel button{margin:0;padding:2px 8px;cursor:pointer;color:#006b63}
-#travel tr[data-equal="false"] td:last-child{font-weight:650;color:#9f430a}
+#travel .miss{font-weight:650;color:#9f430a}
 #differences:checked ~ table tr[data-equal="true"]{display:none}
 @media print{details{break-before:page}tr{break-inside:avoid}}
 </style><body>
@@ -228,16 +251,25 @@ select,button{font:inherit;padding:6px 10px;margin:0 2px 12px 0;background:white
 ${pages.map(p => '<option>' + p.title + (p.equal ? '' : ' · Difference') + '</option>').join('')}</select> <button id="next">Next</button>
 ${pages.map(p => p.html).join('')}</section>
 <section id="travel">
-<h2 style="margin-top:0">Saw travel matches on ${travelMatches} of ${travel.length} drawings</h2>
-<p>MaxCut reports <b class="ref">${fmt(measured)} mm</b>. The app generates <b class="app">${fmt(calculated)} mm</b>.
-Each row includes every copy of that drawing. A matching length leaves the order of individual cuts unknown.</p>
+<h2 style="margin-top:0">Saw travel and reusable offcuts</h2>
+<p>MaxCut reports <b class="ref">${fmt(measured)} mm</b> across ${travel.length} drawings.
+Both settings keep the same panel positions. The printed lengths include all copies and leave the actual order of cuts unknown.</p>
+<table><thead><tr><th>Normal · Maximize</th><th>Length matches</th><th>Travel (mm)</th><th>Cuts</th><th>Reusable area (m²)</th></tr></thead>
+<tbody><tr><td>Default</td><td>${travelMatches} / ${travel.length}</td><td>${fmt(calculated)}</td><td>${result.totalCuts}</td><td>${reusable(result)}</td></tr>
+<tr><td>Prefer strip cuts in Normal</td><td>${stripMatches} / ${travel.length}</td><td>${fmt(stripTotal)}</td><td>${strips.totalCuts}</td><td>${reusable(strips)}</td></tr></tbody></table>
+<p>Compare the largest usable piece on each sheet. Choose <b>Prefer strip cuts in Normal</b> under Wastage Placement to allow smaller offcuts.</p>
 <input type="checkbox" id="differences" checked> <label for="differences">Show differences only</label>
-<table><thead><tr><th>View page</th><th>Copies</th><th>MaxCut (mm)</th><th>App (mm)</th><th>App minus MaxCut (mm)</th></tr></thead>
-<tbody>${travel.map(row => '<tr data-equal="' + (row.delta === 0) + '"><td><button data-index="' + row.start +
+<table><thead><tr><th>View page</th><th>Copies</th><th>MaxCut (mm)</th><th>Default (mm)</th><th>Strip cuts (mm)</th>
+<th>Default offcut (mm)</th><th>Strip offcut (mm)</th><th>Possible trees</th></tr></thead>
+<tbody>${travel.map(row => '<tr data-equal="' + (row.normalMatch && row.stripMatch) + '"><td><button data-index="' + row.start +
   '">Page ' + row.page + '</button></td><td>' + row.copies + '</td><td>' + fmt(row.travelMm) +
-  '</td><td>' + (row.actual === undefined ? 'Missing' : fmt(row.actual)) + '</td><td>' +
-  (row.delta === undefined ? 'Different drawing' : (row.delta > 0 ? '+' : '') + fmt(row.delta)) + '</td></tr>').join('')}</tbody>
-</table></section>
+  '</td><td class="' + (row.normalMatch ? '' : 'miss') + '">' + (row.actual === undefined ? 'Missing' : fmt(row.actual)) +
+  '</td><td class="' + (row.stripMatch ? '' : 'miss') + '">' + (row.strip === undefined ? 'Missing' : fmt(row.strip)) +
+  '</td><td>' + row.saved + '</td><td>' + row.alternate + '</td><td>' +
+  (row.trees === undefined ? '—' : fmt(row.trees)) + '</td></tr>').join('')}</tbody>
+</table>
+<p><b>${ambiguous} drawings allow multiple cut trees.</b> A tree describes how each cut splits the stock into two pieces.
+The count includes full cuts along panel ends that give the printed length. It ignores the order of work on separate pieces.</p></section>
 <script>
 const menu=document.querySelector('#page'), cards=document.querySelectorAll('.compare');
 function show(index){

@@ -86,6 +86,8 @@ describe('Normal on small stock runs', () => {
     expect(result.sheets.map(s => s.materialId)).toEqual(['A', 'B']);
     expect(result.sheets.map(s => drawing(s.parts))).toEqual(expected);
     expect(result.sheets.map(travel)).toEqual([13925.5, 21367.5]);
+    expect(runOptimization(panels, materials, edges, { ...settings, preferNormalStripCuts: true }).sheets)
+      .toEqual(result.sheets);
     result.sheets.forEach(verifyCuts);
     expect(new Set(result.sheets.flatMap(s => s.parts.map(p => p.instanceId))).size).toBe(22);
     expect(100 - result.overallYieldPercent).toBeCloseTo(43.51, 2);
@@ -112,6 +114,8 @@ describe('Normal on small stock runs', () => {
     ]);
     expect(new Set(copies.flat().map(p => p.instanceId)).size).toBe(13);
     expect(result.sheets.map(travel)).toEqual([6511.5, 11280]);
+    expect(runOptimization(rows, [stock('B', true, 0)], edges,
+      { ...settings, optimizationSeed: undefined, preferNormalStripCuts: true }).sheets).toEqual(result.sheets);
     result.sheets.forEach(verifyCuts);
   });
 

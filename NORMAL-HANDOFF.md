@@ -23,7 +23,8 @@ The 375-panel Smart Class job uses Normal, Maximize, legacy engine and seed 2072
 | Also matching reconstructed input row IDs | 64 of 64 |
 | Complete grouped drawings including repeat counts | 42 of 42 |
 | Matching grouped drawings on the same page | 42 of 42 |
-| Same printed saw travel across all copies of a drawing | 24 of 42 |
+| Same printed saw travel with larger offcuts protected by default | 40 of 42 |
+| Same printed saw travel with Prefer strip cuts in Normal enabled | 42 of 42 |
 
 One physical sheet counts once, even if its drawing repeats. Compared with ff7e27a, matching geometry increased from 43 to 64 sheets, input IDs from 35 to 64, complete drawings from 23 to 42 and correct page positions from 16 to 42. All 43 Summer Oak MDF sheets now match. The other three materials kept their 21 matches.
 
@@ -42,11 +43,21 @@ For small jobs where the stock search could save a sheet, the solver retries up 
 
 ## Saw travel
 
-The original Smart Class PDF prints 1,030,078 mm for the job. Its 42 printed lengths include repeat counts and sum to that total. The test reads them from `fixtures/smart-class-travel-mm.json` after optimization. The app now generates 825 cuts, 1,026,154.5 mm of travel and 17.163 m² of reusable area. At 8026198 it generated 840 cuts, 1,071,615 mm and 16.794 m². Exact length matches rose from 9 to 24 drawings, covering 38 of 64 physical sheets. The sum of absolute differences across all pages fell from 42,533 to 3,927.5 mm.
+The original Smart Class PDF prints 1,030,078 mm for the job. Its 42 printed lengths include repeat counts and sum to that total. The test reads them from `fixtures/smart-class-travel-mm.json` after optimization. Under **Wastage Placement**, select **Maximize**, enable **Prefer strip cuts in Normal**, and save to reproduce the printed lengths. The option is off by default. It changes how a finished drawing is cut. The panels, their positions and their labels stay the same.
 
-For completed multi-sheet pattern searches the engine compares guillotine splits for each drawing of up to 24 pieces. It preserves the largest usable remnant in each region and estimates setup effort as half a sheet width per cut plus two kerfs per change of direction. These weights are empirical. The search keeps the current cuts on budget exhaustion or loss of the largest usable remnant. A matching travel total cannot prove cut order. The 867 cuts in the numbered project were inferred by `scripts/recover-reference-layout.py` from positions.
+| Setting | Drawings with matching travel | Total travel (mm) | App cuts | Reusable area (m²) |
+| --- | --- | --- | --- | --- |
+| Previous f26bff7 | 24 of 42 | 1,026,154.5 | 825 | 17.163 |
+| Default | 40 of 42 | 1,029,596 | 838 | 17.139 |
+| Prefer strip cuts in Normal | 42 of 42 | 1,030,078 | 843 | 17.080 |
 
-`src/core/__tests__/verifyCuts.ts` replays each post-trim cut on the available stock and checks that every panel ends up as a separate rectangle. The core suite checks Smart Class and both additional reports this way. A separate local stress run checked Smart Class plus 72 generated jobs with varied grain, kerf, trim and quantities, covering 310 sheets and 1,574 panels. The synthetic cases check feasibility only.
+The default protects the largest usable offcut on each drawing. Page 24 keeps a 206 × 205 mm rectangle. Strip cuts leave no reusable piece there. On page 38 the largest piece measures 164.5 × 661.5 mm by default and 164.5 × 558 mm with strip cuts. Together these choices account for 482 mm of travel and 0.059 m² of reusable material.
+
+For completed multi-sheet pattern searches in Normal / Maximize, the engine compares guillotine splits on drawings with at most 24 pieces. The first pass values the largest reusable remnant, then travel plus half a sheet width per cut and two kerfs per change of direction. `src/core/normalCutOrder.ts` considers the first complete column, close-fitting end strips, stacks with different depths and the areas released by two possible end cuts. These priorities were calibrated on Smart Class. The engine keeps the original cuts on budget exhaustion. The checkbox permits strip cuts that would shrink the largest reusable remnant. Locked or manually edited sheets, sub-size stock, composite panels and Multistage bypass this pass.
+
+`scripts/audit-normal-travel.ts` runs only during report generation, after both plans have been generated. It counts feasible cut trees using the panel ends, kerf, stock boundary and measured travel. On 33 drawings multiple trees give the same length. The audit excludes arbitrary intermediate cuts and does not count alternative schedules of independent branches. A length match cannot establish the actual cut sequence. The 867 cuts in the numbered project were inferred by `scripts/recover-reference-layout.py` from positions.
+
+`src/core/__tests__/verifyCuts.ts` replays each post-trim cut and checks that every panel ends up as a separate rectangle. The core suite checks both settings on Smart Class, both additional reports and the seven earlier trials. A separate local stress run repeated 72 generated jobs with both settings, varying grain, kerf, trim and quantities. It replayed 492 physical sheets and 2,398 panels across both runs with identical placements. These synthetic cases check feasibility only.
 
 ## How the final batch works
 
@@ -111,7 +122,7 @@ For all seven duplicate input families in the reference, filling one position ac
 ## Next investigation
 
 1. Check new independent Normal jobs against fresh MaxCut reports, keeping their expected layouts out of the solver. Vary dimensions, quantities, edging, seed and input order independently. Preserve the 64-sheet match and the seven small trials.
-2. The 18 remaining travel differences are on pages 15, 18, 19, 20, 21, 23, 24, 25, 26, 29, 30, 31, 32, 33, 35, 36, 38 and 42. Start with pages 35 and 20. Open the saw travel table in `output/Normal-patterns.html` and click a page to inspect the matching geometry. Check cut order against direct observations if available.
+2. Check the sequence of individual cuts against direct observations if available. Pages 24 and 38 are useful because the two settings predict different offcuts. Record predicted arrangements and travel for unseen jobs before looking at the original reports. Keep calibration and unseen results separate.
 3. Watch the time spent on the two-sheet searches and the batch fallback rate. Revalidate the full job after any changes to candidate ordering, floating-point comparisons or solver dependencies.
 
 ## Reproduce the work

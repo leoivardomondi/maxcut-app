@@ -189,9 +189,10 @@ describe('375-panel production benchmark', () => {
         return { ...template, id: String(i), length: (l === 196 ? l + extra : l) / 25.4, quantity };
       });
       if (trial === 'reverse') panels.reverse();
-      const actual = runOptimization(panels, [stock], job.edgingMaterials, {
+      const settings = {
         ...job.settings, optimizationSeed: trial === 'seed' ? 2072093338 : 2072093337,
-      });
+      };
+      const actual = runOptimization(panels, [stock], job.edgingMaterials, settings);
       expect(actual.usesReferenceLayouts).toBe(false);
       expect(actual.unplacedParts).toEqual([]);
       expect(actual.totalPhysicalSheets).toBe(layouts.length);
@@ -200,6 +201,8 @@ describe('375-panel production benchmark', () => {
         sum + Math.hypot(c.x2 - c.x1, c.y2 - c.y1), 0)))).toEqual(cuts);
       expect(actual.sheets.map(s => s.parts.map(p => [p.x, p.y, p.width, p.height].map(mm)).sort()))
         .toEqual(layouts.map(parts => [...parts].sort()));
+      const alternate = runOptimization(panels, [stock], job.edgingMaterials, { ...settings, preferNormalStripCuts: true });
+      expect(alternate.sheets).toEqual(actual.sheets);
     });
 
     it('generates full grid and nested strip placements before comparing with the reference', () => {
@@ -247,20 +250,38 @@ describe('375-panel production benchmark', () => {
       }
     });
 
-    it('compares saw travel with the printed group totals, including all repeats', () => {
+    it('matches all printed group lengths with strip cuts and protects larger offcuts by default', () => {
+      const strips = runOptimization(job.panels, job.materials, job.edgingMaterials,
+        { ...job.settings, preferNormalStripCuts: true });
+      expect(strips.usesReferenceLayouts).toBe(false);
+      expect(strips.unplacedParts).toEqual([]);
       const printed = JSON.parse(readFileSync(new URL('./fixtures/smart-class-travel-mm.json', import.meta.url), 'utf8')) as
         { copies: number; travelMm: number }[];
       expect(printed.reduce((total, row) => total + row.travelMm, 0)).toBe(1030078);
       expect(result.sheets.map(s => s.repeatCount)).toEqual(printed.map(row => row.copies));
-      const errors = result.sheets.map((sheet, i) => {
+      expect(strips.sheets).toHaveLength(printed.length);
+      const travel = (sheet: typeof result.sheets[number]) => {
         const length = sheet.cuts.reduce((sum, c) => sum + Math.hypot(c.x2 - c.x1, c.y2 - c.y1), 0);
-        return Math.abs(printed[i].travelMm - length * 25.4 * sheet.repeatCount);
-      });
-      // Count exact matches separately so errors on different pages cannot cancel.
-      expect(errors.filter(error => error < tolerance).length).toBeGreaterThanOrEqual(24);
-      expect(errors.reduce((sum, error) => sum + error, 0)).toBeLessThanOrEqual(3927.5 + tolerance);
-      result.sheets.forEach(verifyCuts);
-    });
+        return length * 25.4 * sheet.repeatCount;
+      };
+      const largest = (s: typeof result.sheets[number]) =>
+        Math.max(0, ...s.offcuts.filter(o => o.isReusable).map(o => o.width * o.height));
+      const protectedPages: number[] = [];
+      for (const [i, strip] of strips.sheets.entries()) {
+        const saved = result.sheets[i];
+        expect(strip.parts).toEqual(saved.parts);
+        expect(strip.repeatedParts).toEqual(saved.repeatedParts);
+        expect(strip.repeatCount).toBe(saved.repeatCount);
+        expect(travel(strip), 'Strip cuts on page ' + (i + 1)).toBeCloseTo(printed[i].travelMm, 5);
+        if (Math.abs(travel(saved) - printed[i].travelMm) > tolerance) {
+          expect(largest(saved)).toBeGreaterThan(largest(strip) + tolerance);
+          protectedPages.push(i + 1);
+        }
+        verifyCuts(saved);
+        verifyCuts(strip);
+      }
+      expect(protectedPages).toEqual([24, 38]);
+    }, 90000);
 
     it('compacts a broken narrow strip and retains the opening at its end', () => {
       // A previous intermediate layout had this gap. Keep checking the

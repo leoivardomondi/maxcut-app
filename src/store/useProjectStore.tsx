@@ -1530,6 +1530,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       minReusableOffcutWidth: projectSettings.minReusableOffcutWidth,
       engine: projectSettings.engine,
       wastagePlacement: projectSettings.wastagePlacement,
+      preferNormalStripCuts: projectSettings.preferNormalStripCuts,
       layoutGrouping: projectSettings.layoutGrouping,
       lockedSheetIds: projectSettings.lockedSheetIds,
       manualPlacementOverrides: projectSettings.manualPlacementOverrides,

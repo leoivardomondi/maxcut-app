@@ -648,6 +648,8 @@ export interface OptimizationSettings {
   reportLabelling?: PanelLabellingType;
   panelIdDisplay?: PanelIdDisplay;
   wastagePlacement?: WastagePlacement;
+  /** Prefer strip order even when it shortens the largest reusable offcut in Normal / Maximize. */
+  preferNormalStripCuts?: boolean;
   layoutGrouping?: LayoutGroupingOptions;
   fontSettings?: FontSettings;
   textSettings?: TextSettings;

@@ -2,6 +2,7 @@ import { calculateEdgingTotals, computePanelDimensions } from './panelMath';
 import { consolidateRuns } from './normalRuns';
 import { orderRuns } from './normalReport';
 import { alignedRuns, endStrips, repeatRow } from './normalStrips';
+import { stripSplit } from './normalCutOrder';
 import { layoutEdges } from './layoutEdging';
 import { completeGrid, completeMixedGrid, denseGrids, horizontalBands, NormalVariants, optimizeBatch,
   improveRepeatedRow, orderNormalLayouts, refinePatterns, repeatFilledRow, repeatLongPairs, repeatUniformGrid } from './normalPatterns';
@@ -888,6 +889,7 @@ function rebuildGuillotineCuts(sheet: OptimizedSheet, parts: PlacedPart[], setti
   type Plan = { cost: number; remnant: number; split?: Split };
   const plans = typeof preferred === 'string' ? new Map<string, Plan>() : undefined;
   const maximize = preferred === 'maximize';
+  let followStrips = maximize;
   function solve(rect: CutRegion, inside: PlacedPart[]): Plan {
     if (!inside.length) return { cost: 0, remnant: maximize && reusable(rect) ? rect.width * rect.height : 0 };
     if (complete(rect, inside)) return { cost: 0, remnant: 0 };
@@ -924,7 +926,10 @@ function rebuildGuillotineCuts(sheet: OptimizedSheet, parts: PlacedPart[], setti
     if (typeof preferred === 'string') {
       const { split } = solve(rect, inside);
       if (!split) return false;
-      splits = [split];
+      splits = [followStrips
+        ? stripSplit(usable, rect, inside, optionsFor(rect, inside), split, kerf,
+          settings.minReusableOffcutWidth ?? settings.minReusableOffcutDimension)
+        : split];
     } else splits = optionsFor(rect, inside).sort((a, b) => {
       const rank = (split: { axis: 'x' | 'y'; at: number }) => {
         const index = preferred.findIndex(cut => cut.axis === split.axis && Math.abs(cut.at - split.at) <= EPS);
@@ -961,6 +966,22 @@ function rebuildGuillotineCuts(sheet: OptimizedSheet, parts: PlacedPart[], setti
     width: sheet.sheetLength - sheet.trimLeft - sheet.trimRight,
     height: sheet.sheetWidth - sheet.trimTop - sheet.trimBottom,
   };
+  if (maximize) {
+    // The two orders share the same subproblems. Only emit a second tree
+    // when strip order would sacrifice a protected remnant or fails to fit.
+    const plan = solve(usable, parts);
+    if (!plan.split && !complete(usable, parts)) return;
+    const minimum = Math.max(plan.remnant, largestReusableArea(sheet.offcuts));
+    const trims = cuts.length, budget = remainingAttempts;
+    if (divide(usable, parts) &&
+      (settings.preferNormalStripCuts || largestReusableArea(offcuts) + EPS >= minimum)) return { cuts, offcuts };
+    followStrips = false;
+    cuts.length = trims;
+    offcuts.length = 0;
+    remainingAttempts = budget;
+    if (divide(usable, parts) && largestReusableArea(offcuts) + EPS >= minimum) return { cuts, offcuts };
+    return;
+  }
   return divide(usable, parts) ? { cuts, offcuts } : undefined;
 }
 
@@ -2796,7 +2817,7 @@ function optimizeForMaterial(
       for (const sheet of grouped) {
         if (sheet.parts.length > 24) continue;
         const plan = rebuildGuillotineCuts(sheet, sheet.parts, settings, 'maximize');
-        if (!plan || largestReusableArea(plan.offcuts) + EPS < largestReusableArea(sheet.offcuts)) continue;
+        if (!plan) continue;
         sheet.cuts = plan.cuts;
         sheet.offcuts = plan.offcuts;
       }
