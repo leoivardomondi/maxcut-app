@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { runOptimization } from '../guillotineOptimizer';
-import { denseGrids, optimizeBatch } from '../normalPatterns';
+import { completeMixedGrid, denseGrids, optimizeBatch } from '../normalPatterns';
 import { initializeBoardPatternSolver, selectBalancedPatterns, selectStripItems } from '../boardPatternSelection';
 import { computePanelDimensions } from '../panelMath';
 import { edgingPattern, jobEdgingPatternMap, sheetEdgingIds } from '../layoutEdging';
@@ -73,6 +73,32 @@ describe('375-panel production benchmark', () => {
       const after = optimizeBatch(plan, [], (s, parts) => sheet(s.id, parts));
       expect(after.filter(s => s.signature === plan[0].signature)).toHaveLength(2);
       expect(after[1]).toBe(plan[1]);
+      const ids = (boards: typeof result.sheets) => boards.flatMap(s => s.parts.map(p => p.instanceId)).sort();
+      expect(ids(after)).toEqual(ids(plan));
+    });
+
+    it('clears a whole donor row to repeat a mixed grid and relocates the spare panel', () => {
+      const sheet = (id: string, signature: string, rectangles: number[][]) => ({
+        ...result.sheets[0], id, signature, sheetLength: 10, sheetWidth: 5, totalSheetAreaSqIn: 50,
+        trimLeft: 0, trimRight: 0, trimTop: 0, trimBottom: 0, kerf: 0.1, offcuts: [], cuts: [],
+        usedAreaSqIn: rectangles.reduce((a, [, , w, h]) => a + w * h, 0),
+        parts: rectangles.map(([x, y, width, height], i) => ({ ...result.sheets[0].parts[0],
+          instanceId: id + i, x, y, width, height, rotated: false, cutLength: width, cutWidth: height })),
+      });
+      const pair = [[0, 0, 4.6, 2.2], [4.7, 0, 4.6, 2.2]];
+      const donor = [[0, 0, 4.6, 2.4], [4.7, 0, 4.6, 2.4], [0, 2.5, 9.4, 2.4]];
+      const plan = [
+        sheet('grid', 'grid', [...pair, [0, 2.3, 4.6, 2.4], [4.7, 2.3, 4.6, 2.2]]),
+        sheet('base', 'base', [...pair, [0, 2.3, 9.2, 2.1]]),
+        sheet('one', 'donor', donor), sheet('two', 'donor', donor),
+        sheet('other', 'other', [[0, 0, 4.6, 2.2], [4.7, 0, 5, 2.4], [0, 2.5, 9.5, 2.4]]),
+      ];
+      expect(completeMixedGrid(plan, [], () => undefined, 'repeat')).toBe(plan);
+      const after = completeMixedGrid(plan, [], (s, parts) => ({ ...s, parts }), 'repeat');
+      expect(after[1].parts).toHaveLength(4);
+      expect(after[2]).toBe(plan[2]);
+      expect(after[3].parts.some(p => p.instanceId === 'base2')).toBe(true);
+      expect(after[4].parts.some(p => p.instanceId.startsWith('two'))).toBe(true);
       const ids = (boards: typeof result.sheets) => boards.flatMap(s => s.parts.map(p => p.instanceId)).sort();
       expect(ids(after)).toEqual(ids(plan));
     });
@@ -156,10 +182,11 @@ describe('375-panel production benchmark', () => {
           available.splice(i, 1);
           return true;
         }).length);
-        expect(matches.reduce((sum, n) => sum + n, 0)).toBeGreaterThanOrEqual(identify ? 33 : 38);
+        expect(matches.reduce((sum, n) => sum + n, 0)).toBeGreaterThanOrEqual(identify ? 35 : 39);
         expect(matches[39]).toBe(4);
         if (identify) expect(matches[36]).toBe(3);
         if (!identify) {
+          expect(matches[19]).toBe(2);
           expect(matches.slice(0, 12)).toEqual(original.slice(0, 12).map(s => s.copies));
           for (const page of [16, 17, 19, 20, 23, 31, 33, 34, 37, 40]) {
             expect(matches[page - 1]).toBeGreaterThanOrEqual([33, 37, 40].includes(page) ? 3 : 1);

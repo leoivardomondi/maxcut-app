@@ -2610,6 +2610,10 @@ function optimizeForMaterial(
             chosen = reuseLayoutOffcuts(compacted, processedRequests, material, settings, maxStages);
           }
           chosen = optimizeBatch(chosen, grids, rebuild);
+          const repeated = completeMixedGrid(chosen, grids, rebuild, 'repeat');
+          if (repeated !== chosen) {
+            chosen = reuseLayoutOffcuts(repeated, processedRequests, material, settings, maxStages);
+          }
         }
       }
       const regrouped = chosen.map(sheet => compactStripUpward(sheet, settings));

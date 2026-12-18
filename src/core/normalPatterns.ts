@@ -504,31 +504,35 @@ function refill(donors: Board[], removed: Set<string>, displaced: Part[], rebuil
   return search([...displaced].sort(byArea), true);
 }
 
-// Draw each missing size from a single source. Preserve complete grids
-// and repeated sheets while filling one incomplete pair of columns.
-export function completeMixedGrid(sheets: Board[], grids: Board[], rebuild: Rebuild) {
+// First complete a three-panel grid from single sheets. After batch
+// selection, try duplicating an existing grid from a two-panel row.
+// A new repeat can offset the loss of one repeated donor drawing.
+export function completeMixedGrid(sheets: Board[], grids: Board[], rebuild: Rebuild, mode: 'complete' | 'repeat' = 'complete') {
+  const repeat = mode === 'repeat';
   const counts = new Map<string, number>();
   for (const s of sheets) counts.set(s.signature, (counts.get(s.signature) ?? 0) + 1);
-  const singles = sheets.filter(s => counts.get(s.signature) === 1);
-  if (singles.length < 3) return sheets;
-  const stock = singles[0];
+  const candidates = repeat ? [...new Map(sheets.map(s => [s.signature, s])).values()]
+    : sheets.filter(s => counts.get(s.signature) === 1);
+  if (candidates.length < 3) return sheets;
+  const stock = candidates[0];
   const large = (p: Part) => p.height >= stock.sheetWidth * 0.4 && p.width >= stock.sheetLength / 3;
-  const donors = singles.filter(s => !s.parts.some(p => large(p) &&
-    s.parts.filter(q => q.width === p.width && large(q)).length >= 4));
+  const donors = candidates.filter(s =>
+    !(repeat && s.parts.length === 2 && s.parts.every(p => large(p) && p.width >= stock.sheetLength * 0.85)) &&
+    !s.parts.some(p => large(p) && s.parts.filter(q => q.width === p.width && large(q)).length >= 4));
   const budget = { nodes: 5000 };
   const last = (boards: Board[]) => boards.reduce((a, b) => a.usedAreaSqIn < b.usedAreaSqIn ? a : b);
   const lastSpace = reusable(last(sheets));
   let best = sheets, bestFits = Infinity, bestSpace = -Infinity, bestCost = Infinity;
-  for (const grid of grids) {
+  for (const grid of repeat ? candidates : grids) {
     const main = grid.parts.filter(p => large(p) && p.width === grid.parts[0].width);
     if (main.length !== 4 || main.every(p => p.height === main[0].height)) continue;
     const side = grid.parts.filter(p => p.x > Math.max(...main.map(q => q.x)) + main[0].width - EPS);
     // When possible use a repeated two-piece strip beside the columns.
-    if (side.length === 4 && families(side).every(g => g.length === 2) &&
+    if (!repeat && side.length === 4 && families(side).every(g => g.length === 2) &&
       (size(side[0]) !== size(side[2]) || size(side[1]) !== size(side[3]))) continue;
     for (const base of donors) {
       if (base.usedAreaSqIn >= grid.usedAreaSqIn - EPS ||
-        base.parts.filter(p => p.width === main[0].width && large(p)).length !== main.length - 1) continue;
+        base.parts.filter(p => p.width === main[0].width && large(p)).length !== (repeat ? 2 : 3)) continue;
       const excess = [...base.parts];
       const missing = grid.parts.filter(p => {
         const i = excess.findIndex(q => size(q) === size(p));
@@ -536,12 +540,16 @@ export function completeMixedGrid(sheets: Board[], grids: Board[], rebuild: Rebu
         excess.splice(i, 1);
         return false;
       });
-      if (missing.length > grid.parts.length / 2 || !excess.length || excess.length > 6) continue;
+      if ((!repeat && missing.length > grid.parts.length / 2) || !excess.length || excess.length > (repeat ? 2 : 6)) continue;
       const needs = families(missing);
       const supply = needs.map(group => donors.flatMap(sheet => {
         if (sheet === base) return [];
         const same = sheet.parts.filter(p => size(p) === size(group[0]));
         if (same.length < group.length) return [];
+        // Free the full row for a displaced long rip. The spare piece
+        // joins the refill queue alongside the other displaced parts.
+        if (repeat && large(group[0]) && same.length === 2 && group.length === 1 &&
+          Math.abs(same[0].y - same[1].y) < EPS) return [{ sheet, parts: same }];
         return same.slice(0, same.length - group.length + 1).map((_, i) => ({
           sheet, parts: same.slice(i, i + group.length),
         }));
@@ -552,11 +560,13 @@ export function completeMixedGrid(sheets: Board[], grids: Board[], rebuild: Rebu
         if (i < supply.length) {
           for (const option of supply[i]) {
             const next = sources.includes(option.sheet) ? sources : [...sources, option.sheet];
+            if (repeat && next.length > 3) continue;
             const plan = choose(i + 1, next, [...picked, ...option.parts]);
             if (plan || budget.nodes < 0) return plan;
           }
           return;
         }
+        if (repeat && [base, ...sources].filter(s => counts.get(s.signature)! > 1).length > 1) return;
         const full = takePattern(grid.parts, [...base.parts, ...picked]);
         if (!full) return;
         const packed = rebuild(base, full.placed);
