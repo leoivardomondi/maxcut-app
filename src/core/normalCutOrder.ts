@@ -11,6 +11,7 @@ const equal = (a: number, b: number) => Math.abs(a - b) <= EPS;
 // X separates columns along the length, Y separates parallel rips.
 export function stripSplit<T extends Split>(
   stock: Region, rect: Region, parts: PlacedPart[], options: T[], best: T, kerf: number, narrow: number,
+  drawing: PlacedPart[],
 ): T {
   if (options.length <= 1) return best;
   const { x, y, width, height } = rect;
@@ -31,15 +32,16 @@ export function stripSplit<T extends Split>(
   if (n === 1 && first.height > first.width && endX && dx < kerf - EPS) return endX;
 
   if (row && endX && endY) {
-    // Separate families in a nearly full mixed strip. For a short row
-    // across the end of a column, cut the individual blanks first.
+    // Separate families in a nearly full mixed strip.
     if (column && !sameWidth && dy < kerf - EPS && dx <= 2 * kerf + EPS) {
       const leading = column.ordered[0].width;
       const boundary = options.find(s => s.axis === 'x' && s.count > 0 && s.count < n &&
         s.ordered.every((p, i) => equal(p.width, leading) === (i < s.count)));
       if (boundary) return boundary;
     }
-    if (column && sameWidth && first.height <= narrow && dx <= narrow && width < stock.width - EPS) return column;
+    // Split a narrow pair individually. Longer runs can share the rip.
+    if (column && n === 2 && sameWidth && first.height <= narrow && dx <= narrow &&
+      width < stock.width - EPS) return column;
     // Compare the area released by either outer cut. For thin strips
     // use the nominal gap even when the blade absorbs all of it.
     if (best.count === n) {
@@ -68,6 +70,13 @@ export function stripSplit<T extends Split>(
   }
   if (stack && sameWidth && endX && endY && (x > stock.x + EPS || y > stock.y + EPS)) {
     if (dx <= kerf + EPS && sameHeight) return endX;
+    // A uniform end stack following a regular run can be squared in
+    // one pass. Keep the planner's shared crosscut in that case.
+    if (sameHeight && best.axis === 'x' && best.count === n && equal(y, stock.y)) {
+      const leading = drawing.filter(p => p.x < x - EPS && equal(p.y, y));
+      if (leading.length && leading.every(p => equal(p.width, leading[0].width) &&
+        equal(p.height, leading[0].height))) return endX;
+    }
     const thin = first.height < narrow;
     // Split different depths independently. Long thin rips and thin
     // pieces with a large end gap also favor separate crosscuts.

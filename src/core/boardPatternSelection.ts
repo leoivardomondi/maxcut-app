@@ -58,7 +58,10 @@ export function selectBalancedPatterns<T>(patterns: BatchPattern<T>[], demand: R
     ...[...terms].map(([type, row], i) => ' demand' + i + ': ' + row.join(' + ') + ' = ' + demand.get(type)),
     ...constraints, 'Bounds', ...bounds, 'Generals', ...names, 'End',
   ].join('\n');
-  const result = highs.solve(model, { time_limit: 5, output_flag: false });
+  // A short wall clock cutoff can discard the entire batch on a busy
+  // machine. Bound branch-and-bound work and allow time for slower CPUs.
+  // Keep a time ceiling as presolve and the root relaxation can be costly.
+  const result = highs.solve(model, { mip_max_nodes: 4096, time_limit: 20, output_flag: false });
   if (result.Status !== 'Optimal') return;
   const remaining = new Map(demand);
   const selected: number[] = [];

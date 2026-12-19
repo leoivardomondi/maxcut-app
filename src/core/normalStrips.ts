@@ -5,6 +5,51 @@ const equal = (a: number, b: number) => Math.abs(a - b) <= EPS;
 const top = (p: Part, s: Sheet) => equal(p.y, s.trimTop);
 const left = (p: Part, s: Sheet) => equal(p.x, s.trimLeft);
 
+// A repeated stack can finish with a single row of shorter blanks.
+// That row gets the first symbol when it fits inside the first column.
+// A row spanning several columns belongs to the whole grid instead.
+export function firstColumnRow(sheet: Sheet) {
+  const { parts, kerf } = sheet;
+  const head = parts.find(p => left(p, sheet) && top(p, sheet));
+  if (!head) return;
+  const column = parts.filter(p => p.x < head.x + head.width - EPS);
+  const stack = column.filter(p => left(p, sheet) && equal(p.width, head.width) && equal(p.height, head.height));
+  if (stack.length < 2) return;
+  const y = head.y + stack.length * (head.height + kerf);
+  const row = column.filter(p => equal(p.y, y));
+  if (row.length < 2 || row.length + stack.length !== column.length || row[0].height >= head.height) return;
+  if (row.every(p => equal(p.width, row[0].width) && equal(p.height, row[0].height) &&
+    p.x + p.width <= head.x + head.width + EPS)) return row[0];
+}
+
+// Try every complete rectangular grid of the larger family with a single
+// stack alongside. A partially filled row can otherwise break that stack
+// into several shorter runs even when all the pieces fit in the same band.
+export function* gridWithEndStack(sheet: Sheet) {
+  const { parts, kerf, trimLeft, trimTop } = sheet;
+  if (parts.length < 6) return;
+  const largest = parts.reduce((a, b) => a.width * a.height >= b.width * b.height ? a : b);
+  const same = (a: Part, b: Part) => a.width === b.width && a.height === b.height;
+  const grid = parts.filter(p => same(p, largest));
+  const tail = parts.filter(p => !same(p, largest));
+  if (grid.length < 4 || tail.length < 2 || !tail.every(p => same(p, tail[0]))) return;
+  const step = largest.width + kerf;
+  const rise = largest.height + kerf;
+  const depth = tail[0].height + kerf;
+  for (let cols = 2; cols <= grid.length / 2; cols++) {
+    if (grid.length % cols) continue;
+    const rows = grid.length / cols;
+    const end = trimLeft + cols * step;
+    if (end + tail[0].width > sheet.sheetLength - sheet.trimRight + EPS ||
+      trimTop + rows * rise - kerf > sheet.sheetWidth - sheet.trimBottom + EPS ||
+      tail.length * depth > rows * rise + EPS) continue;
+    yield [
+      ...grid.map((p, i) => ({ ...p, x: trimLeft + (i % cols) * step, y: trimTop + Math.floor(i / cols) * rise })),
+      ...tail.map((p, i) => ({ ...p, x: end, y: trimTop + i * depth })),
+    ];
+  }
+}
+
 // A uniform stack reads from top to bottom. In a stepped column the
 // shorter panels finish first and get the earlier symbols.
 function byColumn(parts: Part[]) {

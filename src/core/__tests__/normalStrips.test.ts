@@ -3,6 +3,7 @@ import { verifyCuts } from './verifyCuts';
 import { initializeBoardPatternSolver } from '../boardPatternSelection';
 import { runOptimization } from '../guillotineOptimizer';
 import { layoutEdges } from '../layoutEdging';
+import { gridWithEndStack } from '../normalStrips';
 import type { OptimizationSettings, OptimizedSheet, PanelItem, PlacedPart, SheetMaterial } from '../types';
 
 const mm = (v: number) => Math.round(v * 25400) / 1000;
@@ -136,5 +137,93 @@ describe('Normal on small stock runs', () => {
     expect(strips({ length: 901 / 25.4 }).map(p => mm(p.x))).toEqual([607.5, 1512]);
     expect(strips({ quantity: 3 }).map(p => p.rotated)).toEqual([true, true, true]);
     expect(strips({ edging: { length1: 'A' } }).map(p => p.edging.length1)).toEqual(['A', 'A']);
+  });
+});
+
+// Live comparisons in MaxCut Community Edition 2.9.6.8, Normal / Maximize.
+// We recorded dimensions, symbols, edging and cut totals from the drawings.
+// Positions follow from the displayed arrangement, 4 mm trims and 3.5 mm kerf.
+// Compare positions independently of the order in which parts were emitted.
+const fit: Row[] = [['B', 1100, 540, 2], ['B', 720, 450, 2], ['B', 480, 180, 4], ['B', 400, 90, 3]];
+const leading = [[4, 4, 1100, 540, 2], [4, 547.5, 1100, 540, 2],
+  [4, 1091, 400, 90, 1], [407.5, 1091, 400, 90, 1]];
+const fitted = [...leading, [1107.5, 4, 720, 450, 3], [1107.5, 457.5, 720, 450, 3],
+  [1107.5, 911, 480, 180, 4], [1107.5, 1094.5, 400, 90, 1],
+  ...[4, 187.5, 371].map(y => [1831, y, 480, 180, 4])];
+type Trial = {
+  name: string; rows: Row[]; layouts: number[][][]; cuts: number[]; waste: number; seed?: number; edged?: boolean;
+};
+const base: Trial = { name: 'single sheet', rows: fit, layouts: [fitted], cuts: [18115], waste: 23.09 };
+const trials: Trial[] = [
+  base,
+  { ...base, name: 'reversed input', rows: [...fit].reverse() },
+  { ...base, name: 'alternate seed', seed: 1456705 },
+  { ...base, name: 'one long edge', edged: true, rows: fit.map(([id, l, w, n]) => [id, l, w, n, '1000']) },
+  {
+    name: 'mixed grid and end stack',
+    rows: [['B', 1970, 550, 2], ['B', 780, 380, 4], ['B', 410, 300, 4], ['B', 600, 120, 6], ['B', 330, 90, 2]],
+    layouts: [
+      [[4, 4, 1970, 550, 2], [4, 557.5, 1970, 550, 2], [4, 1111, 330, 90, 1], [337.5, 1111, 330, 90, 1],
+        ...[4, 307.5, 611, 914.5].map(y => [1977.5, y, 410, 300, 3])],
+      [...[4, 787.5].flatMap(x => [4, 387.5].map(y => [x, y, 780, 380, 1])),
+        ...[4, 127.5, 251, 374.5, 498, 621.5].map(y => [1571, y, 600, 120, 2])],
+    ],
+    cuts: [16166.5, 17186.5], waste: 27.17,
+  },
+  {
+    name: 'repeated runs',
+    rows: [['B', 2300, 380, 3], ['B', 1060, 500, 4], ['B', 700, 125, 4]],
+    layouts: [
+      [4, 387.5, 771].map(y => [4, y, 2300, 380, 1]),
+      [...[4, 1067.5].flatMap(x => [4, 507.5].map(y => [x, y, 1060, 500, 1])),
+        ...[4, 707.5, 1411].map(x => [x, 1011, 700, 125, 2])],
+      [[4, 4, 700, 125, 1]],
+    ],
+    cuts: [15416, 16261.5, 9861], waste: 42.98,
+  },
+  {
+    name: 'one additional large panel',
+    rows: [['B', 1100, 540, 3], ...fit.slice(1)],
+    layouts: [
+      [...leading, [1107.5, 4, 1100, 540, 2], [1107.5, 547.5, 720, 450, 3], [1107.5, 1001, 480, 180, 4],
+        ...[547.5, 731, 914.5].map(y => [1831, y, 480, 180, 4]), [1831, 1098, 400, 90, 1]],
+      [[4, 4, 720, 450, 1]],
+    ],
+    cuts: [18626.5, 9236], waste: 51.57,
+  },
+];
+
+describe('Normal on grained stock in MaxCut 2.9.6.8', () => {
+  beforeAll(async () => { await initializeBoardPatternSolver(); });
+
+  it('allows an exact grid fit and rejects a 1 mm shortfall after both kerfs and trims', () => {
+    // Synthetic boundary check. The grid needs 2 × 780 + 600 + 2 × 3.5 mm.
+    const rows = inputs([['B', 780, 380, 4], ['B', 600, 120, 6]]);
+    const [sheet] = runOptimization(rows, [materials[1]], edges, settings).sheets;
+    const candidates = (length: number) => [...gridWithEndStack({ ...sheet, sheetLength: length / 25.4 })];
+    const [fit] = candidates(2175);
+    expect(fit.map(p => p.instanceId).sort()).toEqual(sheet.parts.map(p => p.instanceId).sort());
+    expect(mm(Math.max(...fit.map(p => p.x + p.width)))).toBe(2171);
+    expect(candidates(2174)).toEqual([]);
+  });
+
+  it.each(trials)('reproduces $name with both cut preferences', ({ rows, seed, layouts, cuts, waste, edged }) => {
+    const demand = inputs(rows);
+    const count = demand.reduce((n, p) => n + p.quantity, 0);
+    for (const preferNormalStripCuts of [false, true]) {
+      const result = runOptimization(demand, [materials[1]], edges, {
+        ...settings, optimizationSeed: seed ?? 1456704, preferNormalStripCuts,
+      });
+      expect(result.usesReferenceLayouts).toBe(false);
+      expect(result.unplacedParts).toEqual([]);
+      expect(result.totalPhysicalSheets).toBe(layouts.length);
+      expect(result.sheets.map(s => s.repeatCount)).toEqual(layouts.map(() => 1));
+      expect(result.sheets.map(s => drawing(s.parts).sort())).toEqual(
+        layouts.map(parts => parts.map(p => [...p, 0, edged ? '1000' : '0000']).sort()));
+      expect(result.sheets.map(travel)).toEqual(cuts);
+      expect(100 - result.overallYieldPercent).toBeCloseTo(waste, 2);
+      expect(new Set(result.sheets.flatMap(s => s.parts.map(p => p.instanceId))).size).toBe(count);
+      result.sheets.forEach(verifyCuts);
+    }
   });
 });

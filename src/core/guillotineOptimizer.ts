@@ -1,7 +1,7 @@
 import { calculateEdgingTotals, computePanelDimensions } from './panelMath';
 import { consolidateRuns } from './normalRuns';
 import { orderRuns } from './normalReport';
-import { alignedRuns, endStrips, repeatRow } from './normalStrips';
+import { alignedRuns, endStrips, firstColumnRow, gridWithEndStack, repeatRow } from './normalStrips';
 import { stripSplit } from './normalCutOrder';
 import { layoutEdges } from './layoutEdging';
 import { completeGrid, completeMixedGrid, denseGrids, horizontalBands, NormalVariants, optimizeBatch,
@@ -199,8 +199,9 @@ function cuttingSizeKey(part: Pick<PlacedPart, 'cutLength' | 'cutWidth'>): strin
   return `${part.cutLength.toFixed(6)}x${part.cutWidth.toFixed(6)}`;
 }
 
-function numberLayoutParts(parts: PlacedPart[]): PlacedPart[] {
+function numberLayoutParts(parts: PlacedPart[], first?: PlacedPart): PlacedPart[] {
   const symbols = new Map<string, number>();
+  if (first) symbols.set(cuttingSizeKey(first), 1);
   return parts.map(part => {
     const key = cuttingSizeKey(part);
     if (!symbols.has(key)) symbols.set(key, symbols.size + 1);
@@ -928,7 +929,7 @@ function rebuildGuillotineCuts(sheet: OptimizedSheet, parts: PlacedPart[], setti
       if (!split) return false;
       splits = [followStrips
         ? stripSplit(usable, rect, inside, optionsFor(rect, inside), split, kerf,
-          settings.minReusableOffcutWidth ?? settings.minReusableOffcutDimension)
+          settings.minReusableOffcutWidth ?? settings.minReusableOffcutDimension, parts)
         : split];
     } else splits = optionsFor(rect, inside).sort((a, b) => {
       const rank = (split: { axis: 'x' | 'y'; at: number }) => {
@@ -2729,10 +2730,10 @@ function optimizeForMaterial(
         consolidated = batch !== chosen;
         chosen = batch;
       }
+      const travel = (s: Pick<OptimizedSheet, 'cuts'>) => s.cuts.reduce((sum, c) =>
+        sum + Math.hypot(c.x2 - c.x1, c.y2 - c.y1), 0);
       if (!material.subSizes?.length && chosen.length === 1 && chosen[0].parts.length <= 24) {
         const sheet = chosen[0];
-        const travel = (s: OptimizedSheet) => s.cuts.reduce((sum, c) =>
-          sum + Math.hypot(c.x2 - c.x1, c.y2 - c.y1), 0);
         const allowed = new Map(processedRequests.map(r => [r.instanceId, r.orientations]));
         const canTurn = (p: PlacedPart) => allowed.get(p.instanceId)?.some(o => o.rotated !== p.rotated) ?? false;
         for (const parts of endStrips(sheet, canTurn)) {
@@ -2760,6 +2761,27 @@ function optimizeForMaterial(
           if (repeated.every(s => s !== undefined) &&
             new Set(repeated.map(s => s.signature)).size <= new Set(chosen.map(s => s.signature)).size) chosen = repeated;
         }
+      }
+      if (material.hasGrain && !material.subSizes?.length) {
+        // Score placements with the remnant guard on, independently of the
+        // user's final saw order. Small jobs skip the batch planner below.
+        const guarded = { ...settings, preferNormalStripCuts: false };
+        chosen = chosen.map(sheet => {
+          if (sheet.parts.length > 24 || !sheet.parts.some(p =>
+            p.width !== sheet.parts[0].width || p.height !== sheet.parts[0].height)) return sheet;
+          let best = sheet;
+          if (!usePatternSearch || chosen.length === 1) {
+            const plan = rebuildGuillotineCuts(sheet, sheet.parts, guarded, 'maximize');
+            if (plan && travel(plan) < travel(sheet) - EPS) best = { ...sheet, ...plan };
+          }
+          for (const parts of gridWithEndStack(sheet)) {
+            const candidate = rebuildColumnLayout(sheet, parts, guarded, 'maximize',
+              largestReusableArea(best.offcuts));
+            if (candidate && candidate.cuts.length <= best.cuts.length &&
+              travel(candidate) < travel(best) - EPS) best = candidate;
+          }
+          return best;
+        });
       }
     }
   }
@@ -2795,21 +2817,25 @@ function optimizeForMaterial(
 
   // Group identical sheet layouts into single entries with `repeatCount`
   const grouped: OptimizedSheet[] = [];
+  const automaticNormal = mode === 'normal' && wastagePlacement === 'maximize' && !lockedSet.size &&
+    !Object.keys(overrides).length && !processedRequests.some(r => r.compositeParts);
   for (const sheet of chosen) {
+    const first = automaticNormal && material.hasGrain && !material.subSizes?.length
+      ? firstColumnRow(sheet) : undefined;
+    const numbered = numberLayoutParts(sheet.parts, first);
     const hasOverride = sheet.parts.some((p) => Boolean(overrides[p.instanceId]));
     const existing = !hasOverride && !sheet.locked
       ? grouped.find((g) => g.signature === sheet.signature && !g.locked)
       : undefined;
     if (existing) {
       existing.repeatCount += 1;
-      (existing.repeatedParts ??= []).push(numberLayoutParts(sheet.parts));
+      (existing.repeatedParts ??= []).push(numbered);
     } else {
-      grouped.push({ ...sheet, parts: numberLayoutParts(sheet.parts) });
+      grouped.push({ ...sheet, parts: numbered });
     }
   }
 
-  if (mode === 'normal' && wastagePlacement === 'maximize' && !lockedSet.size &&
-    !Object.keys(overrides).length && !processedRequests.some(r => r.compositeParts)) {
+  if (automaticNormal) {
     if (consolidated) orderRuns(grouped);
     else if (material.hasGrain && !material.subSizes?.length) orderNormalLayouts(grouped);
     assignIdenticalRows(grouped, requests);

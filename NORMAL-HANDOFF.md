@@ -1,6 +1,6 @@
 # MaxCut Normal optimizer handoff
 
-Checkpoint updated December 18, 2026. This is a working summary of the discussion and experiments. The original chat and local MaxCut files are separate.
+Checkpoint updated December 19, 2026. This is a working summary of the discussion and experiments. The original chat and local MaxCut files are separate.
 
 ## Resume in VS Code
 
@@ -14,7 +14,7 @@ Match the original MaxCut arrangement for every method, starting with Normal. Th
 
 ## Verified checkpoint
 
-The 375-panel Smart Class job uses Normal, Maximize, legacy engine and seed 2072093337. Both plans place all panels on 64 physical sheets with 42 unique layouts and 14.89% waste. The core suite passed all 127 tests and the production build succeeded. Vite reported bundle size and HiGHS browser compatibility warnings.
+The 375-panel Smart Class job uses Normal, Maximize, legacy engine and seed 2072093337. Both plans place all panels on 64 physical sheets with 42 unique layouts and 14.89% waste. The core suite passed all 135 tests and the production build succeeded. Vite reported bundle size and HiGHS browser compatibility warnings.
 
 | Comparison | Matches |
 | --- | --- |
@@ -57,7 +57,7 @@ For completed multi-sheet pattern searches in Normal / Maximize, the engine comp
 
 `scripts/audit-normal-travel.ts` runs only during report generation, after both plans have been generated. It counts feasible cut trees using the panel ends, kerf, stock boundary and measured travel. On 33 drawings multiple trees give the same length. The audit excludes arbitrary intermediate cuts and does not count alternative schedules of independent branches. A length match cannot establish the actual cut sequence. The 867 cuts in the numbered project were inferred by `scripts/recover-reference-layout.py` from positions.
 
-`src/core/__tests__/verifyCuts.ts` replays each post-trim cut and checks that every panel ends up as a separate rectangle. The core suite checks both settings on Smart Class, both additional reports and the seven earlier trials. A separate local stress run repeated 72 generated jobs with both settings, varying grain, kerf, trim and quantities. It replayed 492 physical sheets and 2,398 panels across both runs with identical placements. These synthetic cases check feasibility only.
+`src/core/__tests__/verifyCuts.ts` replays each post-trim cut and checks that every panel ends up as a separate rectangle. The core suite checks both settings on Smart Class, both additional reports and fourteen live trials. A separate local stress run repeated 72 generated jobs with both settings, varying grain, kerf, trim and quantities. It replayed 3,779 cuts on 492 physical sheets and 2,398 panels across both runs with identical placements. These synthetic cases check feasibility only.
 
 ## How the final batch works
 
@@ -119,9 +119,33 @@ The grid leaves 597 mm. Three 196 mm pieces and two kerfs require 595 mm. At 197
 
 For all seven duplicate input families in the reference, filling one position across repeated copies before advancing follows input order. Reading whole sheets in sequence explains five families. This is empirical evidence from reconstructed rows. MaxCut's internal scoring is still unknown.
 
+## Seven further live comparisons
+
+On December 18 we saved predictions from `2cd8b11` with Prefer strip cuts enabled before opening seven new input-only jobs in MaxCut Community Edition 2.9.6.8. The original used Normal, Maximize, grained 2440 × 1220 mm stock, 4 mm trims and 3.5 mm kerf. The displayed seed was 1456704 except for L, which used 1456705. We read the dimensions, panel numbers, edge marks, waste and travel from the screen. Positions were inferred from the visible alignment, sizes, trims and kerf.
+
+| Trial | Panels per sheet | Original prediction (mm) | MaxCut (mm) | Initial difference |
+| --- | --- | --- | --- | --- |
+| H, base | 11 | 18713 | 18115 | First two symbols swapped, extra travel |
+| I, mixed sizes | 8 + 10 | 16301.5 + 18038.5 | 16166.5 + 17186.5 | First sheet symbols, second sheet placement, both lengths |
+| J, repeated runs | 3 + 7 + 1 | 15416 + 16566.5 + 9861 | 15416 + 16261.5 + 9861 | Middle length only |
+| K, reversed rows | 11 | 18713 | 18115 | Same as H |
+| L, seed +1 | 11 | 18713 | 18115 | Same as H |
+| M, one long edge | 11 | 18713 | 18115 | Same as H, 6760 mm edging |
+| N, third large panel | 11 + 1 | 18626.5 + 9236 | 18626.5 + 9236 | First sheet symbols only |
+
+The blind comparison matched 10 of 11 physical arrangements, 4 of 11 arrangements with symbols and 4 of 11 cut lengths. Three sheets matched all three checks together. Four of the seven jobs deliberately shared the same geometry. After calibration, all 11 drawings match under both preferences in `src/core/__tests__/normalStrips.test.ts`. These seven jobs now belong to the regression suite. Only a new job can test how well the revised rules predict an unseen layout.
+
+The short row enclosed within the first column receives the first symbol ahead of a stack of identical large panels. On I, a 2 × 2 grid followed by six equal strips saves 852 mm of travel on the second sheet while retaining the largest reusable offcut. The solver tries complete grids on a sheet with two sizes, keeps orientations fixed and requires shorter travel without adding cuts or reducing that offcut. Small mixed grained layouts can also use the final cut planner when it shortens travel. Uniform end stacks following a regular run can share a crosscut. Matching total length does not establish the exact order of saw passes.
+
+## Timing and repeatability
+
+A slow run had the correct 64-sheet count but the first wrong drawing on page 13. Forcing the balanced pattern solve to time out reproduced the page 13 discrepancy and the repeat sequence. This left only 16 of 42 drawings with matching geometry and repeats on their original pages. Finishing the same solve restored all 42. The slow run itself did not log the solver status.
+
+`selectBalancedPatterns` now limits the integer search to 4,096 nodes with a 20-second ceiling in place of the previous 5-second cutoff. A limit can still trigger the fallback to the existing plan. Only an optimal result that passes the inventory and preferred-pattern checks can replace it. The complete suite and a separate report run during the production build both reproduced the full match. A different computer can still encounter a limit, so compare the drawings as well as the sheet count after syncing.
+
 ## Next investigation
 
-1. Check new independent Normal jobs against fresh MaxCut reports, keeping their expected layouts out of the solver. Vary dimensions, quantities, edging, seed and input order independently. Preserve the 64-sheet match and the seven small trials.
+1. Test unseen Normal jobs with three or more repeated rows, a short row that crosses the first column boundary and a grid that just misses fitting after kerf. Save predictions first. Preserve Smart Class, both small reports and the fourteen live trials.
 2. Check the sequence of individual cuts against direct observations if available. Pages 24 and 38 are useful because the two settings predict different offcuts. Record predicted arrangements and travel for unseen jobs before looking at the original reports. Keep calibration and unseen results separate.
 3. Watch the time spent on the two-sheet searches and the batch fallback rate. Revalidate the full job after any changes to candidate ordering, floating-point comparisons or solver dependencies.
 
