@@ -61,7 +61,7 @@ export function selectBalancedPatterns<T>(patterns: BatchPattern<T>[], demand: R
   // A short wall clock cutoff can discard the entire batch on a busy
   // machine. Bound branch-and-bound work and allow time for slower CPUs.
   // Keep a time ceiling as presolve and the root relaxation can be costly.
-  const result = highs.solve(model, { mip_max_nodes: 4096, time_limit: 20, output_flag: false });
+  const result = highs.solve(model, { mip_max_nodes: 512, time_limit: 20, output_flag: false });
   if (result.Status !== 'Optimal') return;
   const remaining = new Map(demand);
   const selected: number[] = [];
@@ -91,12 +91,20 @@ export function boardPatternKey(counts: ReadonlyMap<string, number>): string {
   return out;
 }
 
+let stripDecisionsScratch = new Uint32Array(0);
+
 export function selectStripItems<T extends { size: number }>(
   items: readonly T[], scores: Float64Array, valueOf: (item: T) => number,
 ): T[] {
   const capacity = scores.length - 1;
   const wordsPerItem = Math.ceil(scores.length / 32);
-  const decisions = new Uint32Array(items.length * wordsPerItem);
+  const needed = items.length * wordsPerItem;
+  if (stripDecisionsScratch.length < needed) {
+    stripDecisionsScratch = new Uint32Array(needed);
+  } else {
+    stripDecisionsScratch.fill(0, 0, needed);
+  }
+  const decisions = stripDecisionsScratch;
   scores.fill(-1);
   scores[0] = 0;
   let maxReach = 0;

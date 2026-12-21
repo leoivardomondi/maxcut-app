@@ -7,7 +7,7 @@ import { layoutEdges } from './layoutEdging';
 import { completeGrid, completeMixedGrid, denseGrids, horizontalBands, NormalVariants, optimizeBatch,
   improveRepeatedRow, orderNormalLayouts, refinePatterns, repeatFilledRow, repeatLongPairs, repeatUniformGrid } from './normalPatterns';
 import { normalizeSheetTurns } from './optimizationMethod';
-import { boardPatternKey, boardPatternPrices, hasBoardPatternSolver, MIN_PATTERN_SEARCH_PARTS, repeatBoardPatterns, selectBoardPatterns, selectStripItems, type BoardPattern } from './boardPatternSelection';
+import { boardPatternPrices, hasBoardPatternSolver, MIN_PATTERN_SEARCH_PARTS, repeatBoardPatterns, selectBoardPatterns, selectStripItems, type BoardPattern } from './boardPatternSelection';
 import {
   CutLine,
   EdgingMaterial,
@@ -2226,21 +2226,59 @@ function optimizeForMaterial(
       requestsByType.set(type, requests);
     }
   }
-  const countTypes = (parts: PlacedPart[]) => {
-    const counts = new Map<string, number>();
-    for (const part of parts) {
-      const type = patternTypes.get(part.instanceId)!;
-      counts.set(type, (counts.get(type) ?? 0) + 1);
+  const sortedTypeNames = [...requestsByType.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const typeToSortedIdx = new Map<string, number>();
+  for (let i = 0; i < sortedTypeNames.length; i++) typeToSortedIdx.set(sortedTypeNames[i], i);
+  const patternTypeIdx = new Map<string, number>();
+  for (const [id, type] of patternTypes) patternTypeIdx.set(id, typeToSortedIdx.get(type)!);
+  const keyCountScratch = new Int32Array(sortedTypeNames.length);
+  const keyUsedIdx: number[] = [];
+  const trackVariants = wastagePlacement === 'maximize' && material.hasGrain && !material.subSizes?.length;
+
+  const inventoryKey = (parts: PlacedPart[]) => {
+    keyUsedIdx.length = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const idx = patternTypeIdx.get(parts[i].instanceId)!;
+      if (keyCountScratch[idx] === 0) keyUsedIdx.push(idx);
+      keyCountScratch[idx]++;
     }
-    return counts;
+    if (keyUsedIdx.length > 1) keyUsedIdx.sort((a, b) => a - b);
+    let out = '';
+    for (let i = 0; i < keyUsedIdx.length; i++) {
+      const idx = keyUsedIdx[i];
+      if (i > 0) out += ',';
+      out += sortedTypeNames[idx] + ':' + keyCountScratch[idx];
+      keyCountScratch[idx] = 0;
+    }
+    return out;
   };
-  const inventoryKey = (parts: PlacedPart[]) => boardPatternKey(countTypes(parts));
   const rememberPattern = (board: OptimizedSheet) => {
-    const counts = countTypes(board.parts);
-    const key = boardPatternKey(counts);
-    if (wastagePlacement === 'maximize' && material.hasGrain && !material.subSizes?.length) variants.add(key, board);
+    const parts = board.parts;
+    keyUsedIdx.length = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const idx = patternTypeIdx.get(parts[i].instanceId)!;
+      if (keyCountScratch[idx] === 0) keyUsedIdx.push(idx);
+      keyCountScratch[idx]++;
+    }
+    if (keyUsedIdx.length > 1) keyUsedIdx.sort((a, b) => a - b);
+    let key = '';
+    for (let i = 0; i < keyUsedIdx.length; i++) {
+      const idx = keyUsedIdx[i];
+      if (i > 0) key += ',';
+      key += sortedTypeNames[idx] + ':' + keyCountScratch[idx];
+    }
+    if (trackVariants) variants.add(key, board);
     const existing = boardPatterns.get(key);
-    if (existing) return existing;
+    if (existing) {
+      for (let i = 0; i < keyUsedIdx.length; i++) keyCountScratch[keyUsedIdx[i]] = 0;
+      return existing;
+    }
+    const counts = new Map<string, number>();
+    for (let i = 0; i < keyUsedIdx.length; i++) {
+      const idx = keyUsedIdx[i];
+      counts.set(sortedTypeNames[idx], keyCountScratch[idx]);
+      keyCountScratch[idx] = 0;
+    }
     const pattern = { counts, board };
     boardPatterns.set(key, pattern);
     return pattern;
@@ -2426,14 +2464,34 @@ function optimizeForMaterial(
     const rng = mulberry32(seed ^ 0x6f63a5);
     const splits = ['max_area', 'shorter_leftover', 'min_area', 'longer_leftover'] as const;
     const demand = new Map([...requestsByType].map(([type, requests]) => [type, requests.length]));
+    const stockAreaForGen = material.length * material.width;
+    const typeGenInfo = [...requestsByType.entries()].map(([type, requests]) => {
+      const sample = requests[0];
+      const { w, h } = sample.orientations[0];
+      return {
+        type,
+        requests,
+        shape0: w * h,
+        shape1: w * Math.sqrt(h),
+        shape2: h * Math.sqrt(w),
+        areaRatio: (sample.cutLength * sample.cutWidth) / stockAreaForGen,
+        score: 0,
+      };
+    });
+    const typeGenOrder = [...typeGenInfo];
     for (let pass = 0; pass < (material.hasGrain ? 240 : 60); pass++) {
-      const priority = new Map([...requestsByType.keys()].map(type => [type, 0.25 + 1.5 * rng()]));
-      const ordered = processedRequests.map(request => {
-        const { w, h } = request.orientations[0];
-        const weight = priority.get(patternTypes.get(request.instanceId)!)!;
-        const shape = pass % 3 === 0 ? w * h : pass % 3 === 1 ? w * Math.sqrt(h) : h * Math.sqrt(w);
-        return { request, score: weight * shape };
-      }).sort((a, b) => b.score - a.score).map(entry => entry.request);
+      const shapeMod = pass % 3;
+      for (let ti = 0; ti < typeGenInfo.length; ti++) {
+        const entry = typeGenInfo[ti];
+        const weight = 0.25 + 1.5 * rng();
+        entry.score = weight * (shapeMod === 0 ? entry.shape0 : shapeMod === 1 ? entry.shape1 : entry.shape2);
+      }
+      typeGenOrder.sort((a, b) => b.score - a.score);
+      const ordered: PartRequest[] = [];
+      for (let ti = 0; ti < typeGenOrder.length; ti++) {
+        const reqs = typeGenOrder[ti].requests;
+        for (let ri = 0; ri < reqs.length; ri++) ordered.push(reqs[ri]);
+      }
       const candidate = packMaterialSingleStrategy(ordered, material, candidateModes[pass % candidateModes.length],
         minReusableOffcutDim, wastagePlacement, maxStages, layoutGrouping, undefined, splits[pass % splits.length], 'ordered', Infinity, undefined, true);
       rememberPatterns(candidate);
@@ -2455,6 +2513,7 @@ function optimizeForMaterial(
             const room = maxWidth - anchor.orientations[0].h - material.kerf;
             if (room <= EPS) continue;
             const remainder = processedRequests.filter(r => r !== anchor);
+            const remainderSorted = [...remainder].sort(sorters[0]);
             const widths = [...new Set(remainder.map(r => r.orientations[0].h)
               .filter(width => width <= room + EPS && width >= room * 0.55))];
             const eligibleByWidth = widths.map(width => {
@@ -2493,7 +2552,7 @@ function optimizeForMaterial(
                 if (!strip.length) continue;
                 strip.sort((a, b) => b.orientations[0].h - a.orientations[0].h);
                 const selected = new Set(strip);
-                const order = [anchor, ...strip, ...remainder.filter(r => !selected.has(r)).sort(sorters[0])];
+                const order = [anchor, ...strip, ...remainderSorted.filter(r => !selected.has(r))];
                 rememberPatterns(packMaterialSingleStrategy(order, material, 'length_first', minReusableOffcutDim,
                   wastagePlacement, maxStages, layoutGrouping, undefined, 'max_area', 'ordered', 1, undefined, true));
               }
@@ -2502,21 +2561,36 @@ function optimizeForMaterial(
         }
         for (let pass = 0; pass < 68; pass++) {
           const blend = (pass % 5) / 5;
-          const priority = new Map([...prices].map(([type, price]) => [type, price * (0.65 + rng() * 0.7)]));
-          const ordered = processedRequests.map(request => {
-            const type = patternTypes.get(request.instanceId)!;
-            const area = request.cutLength * request.cutWidth / stockArea;
-            return { request, value: (1 - blend) * priority.get(type)! + blend * area };
-          }).sort((a, b) => b.value - a.value).map(entry => entry.request);
+          const oneMinusBlend = 1 - blend;
+          for (let ti = 0; ti < typeGenInfo.length; ti++) {
+            const entry = typeGenInfo[ti];
+            const prio = (prices.get(entry.type) ?? 0) * (0.65 + rng() * 0.7);
+            entry.score = oneMinusBlend * prio + blend * entry.areaRatio;
+          }
+          typeGenOrder.sort((a, b) => b.score - a.score);
+          const ordered: PartRequest[] = [];
+          for (let ti = 0; ti < typeGenOrder.length; ti++) {
+            const reqs = typeGenOrder[ti].requests;
+            for (let ri = 0; ri < reqs.length; ri++) ordered.push(reqs[ri]);
+          }
           for (const subMode of candidateModes) {
-            const randomLimit = new Map([...demand].map(([type, quantity]) => [type,
-              1 + Math.floor(rng() * Math.min(10, quantity))]));
-            const sample = pass % 3 === 0 ? ordered.filter(request => {
-              const type = patternTypes.get(request.instanceId)!;
-              const left = randomLimit.get(type)!;
-              randomLimit.set(type, left - 1);
-              return left > 0;
-            }) : ordered;
+            const sample = pass % 3 === 0 ? (() => {
+              const limits = new Map<string, number>();
+              for (const [type, quantity] of demand) {
+                limits.set(type, 1 + Math.floor(rng() * Math.min(10, quantity)));
+              }
+              const out: PartRequest[] = [];
+              for (let ti = 0; ti < typeGenOrder.length; ti++) {
+                const entry = typeGenOrder[ti];
+                const lim = Math.min(limits.get(entry.type)!, entry.requests.length);
+                for (let ri = 0; ri < lim; ri++) out.push(entry.requests[ri]);
+              }
+              return out;
+            })() : (() => {
+              // Preserve exact RNG sequence when pass % 3 !== 0
+              for (let ti = 0; ti < demand.size; ti++) rng();
+              return ordered;
+            })();
             const boards = packMaterialSingleStrategy(sample, material, subMode, minReusableOffcutDim,
               wastagePlacement, maxStages, layoutGrouping, undefined, splits[pass % splits.length], 'ordered',
               pass % 3 === 0 ? 2 : 5, undefined, true);

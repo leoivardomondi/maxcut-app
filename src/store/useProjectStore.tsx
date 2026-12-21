@@ -1577,13 +1577,42 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const isOptimizing = !openingProject && optimizationRequested && hasPanelsToOptimize && !currentPlan;
   const isOptimizationStale = !openingProject && !isOptimizing && hasPanelsToOptimize && !currentPlan;
 
+  // Keep a single warm optimization Web Worker across runs so the 4 MB HiGHS WASM
+  // solver is compiled once at startup rather than reloaded on every Optimize click.
+  const warmWorkerRef = useRef<Worker | null>(null);
+  const optJobIdRef = useRef(0);
+
+  const getOrCreateOptimizationWorker = useCallback((): Worker | null => {
+    if (warmWorkerRef.current) return warmWorkerRef.current;
+    try {
+      const w = new Worker(new URL('../core/boardOptimization.worker.ts', import.meta.url), { type: 'module' });
+      warmWorkerRef.current = w;
+      return w;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const w = getOrCreateOptimizationWorker();
+      w?.postMessage({ kind: 'warmup' });
+    }, 400);
+    return () => {
+      window.clearTimeout(timer);
+      warmWorkerRef.current?.terminate();
+      warmWorkerRef.current = null;
+    };
+  }, [getOrCreateOptimizationWorker]);
+
   useLayoutEffect(() => {
     if (!isOptimizing) return;
     setActiveTab('input');
-    let worker: Worker | undefined;
     let cancelled = false;
+    let finished = false;
+    const jobId = ++optJobIdRef.current;
     const complete = (result: OptimizationResult) => {
-      worker?.terminate();
+      finished = true;
       if (!cancelled) {
         setCompletedPlan({ inputs: packingInputs, result });
         setOptimizationRequested(false);
@@ -1592,26 +1621,45 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
     };
     const fallback = async () => {
-      worker?.terminate();
       if (cancelled) return;
       const [panels, , , settings] = packingInputs.args;
       await prepareBoardOptimization(panels, settings);
       if (!cancelled) complete(runOptimization(...packingInputs.args));
     };
     let fallbackTimer: number | undefined;
-    try {
-      worker = new Worker(new URL('../core/boardOptimization.worker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = ({ data }: MessageEvent<OptimizationResult | null>) => {
-        if (data) complete(data);
+    const worker = getOrCreateOptimizationWorker();
+    if (worker) {
+      worker.onmessage = ({ data }: MessageEvent<{ id: number; result: OptimizationResult | null } | OptimizationResult | null>) => {
+        if (cancelled) return;
+        const result = data && typeof data === 'object' && 'id' in data
+          ? (data.id === jobId ? data.result : undefined)
+          : data;
+        if (result === undefined) return;
+        if (result) complete(result);
         else fallback();
       };
-      worker.onerror = fallback;
-      worker.postMessage(packingInputs.args);
-    } catch {
+      worker.onerror = () => {
+        if (warmWorkerRef.current === worker) {
+          worker.terminate();
+          warmWorkerRef.current = null;
+        }
+        fallback();
+      };
+      worker.postMessage({ kind: 'run', id: jobId, args: packingInputs.args });
+    } else {
       fallbackTimer = window.setTimeout(fallback, 0);
     }
-    return () => { cancelled = true; window.clearTimeout(fallbackTimer); worker?.terminate(); };
-  }, [isOptimizing, packingInputs, setActiveTab]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(fallbackTimer);
+      // Only terminate the warm worker if an optimization was aborted mid-flight;
+      // otherwise keep it alive with HiGHS WASM already initialized in memory.
+      if (!finished && worker && warmWorkerRef.current === worker) {
+        worker.terminate();
+        warmWorkerRef.current = null;
+      }
+    };
+  }, [isOptimizing, packingInputs, setActiveTab, getOrCreateOptimizationWorker]);
 
   const optimizationResult = useMemo(() => {
     const res = currentPlan ?? (completedPlan?.inputs.projectRevision === projectRevision ? completedPlan.result : undefined) ?? emptyResult;
