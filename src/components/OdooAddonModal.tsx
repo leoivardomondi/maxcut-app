@@ -296,7 +296,7 @@ export const OdooAddonModal: React.FC<OdooAddonModalProps> = ({
               pricePerMeter: priceM,
               costPerFoot: costM * 0.3048,
               pricePerFoot: priceM * 0.3048,
-              wastagePercent: 10,
+              wastagePercent: 0,
               sellMethod: 'linear' as const,
               taxApply1: true,
               color: '#f6f195',

@@ -382,14 +382,15 @@ export function importEdgingFromCsv(
     const rollStr = getCol(cols, ['roll length', 'roll length (mm)', 'length'], 4) || '15000 mm';
     const costStr = getCol(cols, ['cost', 'cost/m'], 5) || '0';
     const priceStr = getCol(cols, ['price', 'price/m'], 6) || costStr;
-    const wasteStr = getCol(cols, ['wastage %', 'wastage'], 7) || '10';
+    const wasteStr = getCol(cols, ['wastage %', 'wastage'], 7) || '0';
 
     const thickness = parseDimensionToInches(thicknessStr) || 1 / 25.4;
     const width = parseDimensionToInches(widthStr) || 22 / 25.4;
     const rollLength = parseDimensionToInches(rollStr) || 15000 / 25.4;
     const costM = parseFloat(costStr.replace(/[^0-9.-]/g, '')) || 0;
     const priceM = parseFloat(priceStr.replace(/[^0-9.-]/g, '')) || costM;
-    const waste = parseFloat(wasteStr.replace(/[^0-9.-]/g, '')) || 10;
+    const parsedWaste = parseFloat(wasteStr.replace(/[^0-9.-]/g, ''));
+    const waste = Number.isFinite(parsedWaste) ? Math.max(0, parsedWaste) : 0;
 
     results.push({
       id: `edge-imp-${Date.now()}-${results.length}`,

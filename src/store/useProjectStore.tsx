@@ -91,7 +91,7 @@ const makeEdging = (
   costPerRoll: 0,
   pricePerRoll: 900,
   sellMethod: 'linear',
-  wastagePercent: 10,
+  wastagePercent: 0,
   machiningCostPerMeter: 0,
   machiningPricePerMeter: 0,
   taxApply1: true,

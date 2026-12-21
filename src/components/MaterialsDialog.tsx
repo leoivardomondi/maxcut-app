@@ -217,7 +217,7 @@ export const MaterialsDialog: React.FC<MaterialsDialogProps> = ({
   const [editPricePerUnit, setEditPricePerUnit] = useState('0');
   const [editCostPerFull, setEditCostPerFull] = useState('0');
   const [editPricePerFull, setEditPricePerFull] = useState('0');
-  const [editWastagePercent, setEditWastagePercent] = useState(10);
+  const [editWastagePercent, setEditWastagePercent] = useState(0);
   const [editSellMethod, setEditSellMethod] = useState<'full' | 'unit'>('full');
 
   useEffect(() => {
