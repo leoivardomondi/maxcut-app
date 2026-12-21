@@ -243,6 +243,79 @@ describe('Odoo quotation templates', () => {
     });
   });
 
+  it('posts a PDF-only job summary with empty text body', async () => {
+    const pdfBase64 = buildJobSummaryPdfBase64({
+      jobName: 'S00029',
+      totalPanels: 10,
+      totalSheets: 2,
+      uniqueLayouts: 2,
+      overallWastePercent: 10,
+      jobCutLengthLabel: '5000 mm',
+      sheets: [],
+      edging: [],
+    });
+    request.mockReset()
+      .mockResolvedValueOnce(response([{ ...sale, locked: false }]))
+      .mockResolvedValueOnce(response(502))
+      .mockResolvedValueOnce(response(110));
+
+    const res = await postOdooJobSummary(cfg, linked, [], {
+      filename: 'Job Summary - S00029.pdf',
+      base64: pdfBase64,
+    });
+    expect(res).toMatchObject({ id: 29, summaryMessageId: 110, summaryAttachmentIds: [502], summaryUpdated: false });
+    expect(JSON.parse(request.mock.calls[2][3] || '{}')).toMatchObject({
+      ids: [29],
+      body: '',
+      attachment_ids: [502],
+      subtype_xmlid: 'mail.mt_note',
+    });
+  });
+
+  it('edits the last Job Summary log and replaces its PDF attachment when resending with replaceLastLog', async () => {
+    const pdfBase64 = buildJobSummaryPdfBase64({
+      jobName: 'S00029',
+      totalPanels: 12,
+      totalSheets: 3,
+      uniqueLayouts: 2,
+      overallWastePercent: 8,
+      jobCutLengthLabel: '6000 mm',
+      sheets: [],
+      edging: [],
+    });
+    request.mockReset()
+      .mockResolvedValueOnce(response([{ ...sale, locked: false }])) // sale.order search_read
+      .mockResolvedValueOnce(response(601)) // ir.attachment create (new PDF)
+      .mockResolvedValueOnce(response([{ id: 110, attachment_ids: [502] }])) // mail.message search_read
+      .mockResolvedValueOnce(response(true)) // mail.message write
+      .mockResolvedValueOnce(response(true)); // ir.attachment unlink old PDF
+
+    const res = await postOdooJobSummary(
+      cfg,
+      linked,
+      [],
+      [{ filename: 'Job Summary - S00029.pdf', base64: pdfBase64 }],
+      { replaceLastLog: true, lastSummaryMessageId: 110, lastSummaryAttachmentIds: [502] }
+    );
+
+    expect(res).toMatchObject({ id: 29, summaryMessageId: 110, summaryAttachmentIds: [601], summaryUpdated: true });
+    expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+      '/json/2/sale.order/search_read',
+      '/json/2/ir.attachment/create',
+      '/json/2/mail.message/search_read',
+      '/json/2/mail.message/write',
+      '/json/2/ir.attachment/unlink',
+    ]);
+    expect(JSON.parse(request.mock.calls[3][3] || '{}')).toMatchObject({
+      ids: [110],
+      vals: {
+        body: '',
+        attachment_ids: [[6, 0, [601]]],
+      },
+    });
+    expect(JSON.parse(request.mock.calls[4][3] || '{}')).toMatchObject({ ids: [502] });
+  });
+
   it('requires re-linking if the saved order number no longer matches', async () => {
     request.mockReset().mockResolvedValueOnce(response([{ ...sale, name: 'S00030', locked: false }]));
     await expect(postOdooJobSummary(cfg, linked, ['4 sheets'])).rejects.toThrow('could not be verified');

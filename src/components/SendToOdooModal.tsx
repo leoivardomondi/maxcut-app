@@ -779,26 +779,9 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
         ? `${rectangleCount} ${rectangleCount === 1 ? 'RECTANGLE' : 'RECTANGLES'}`
         : undefined;
 
-    const summaryLines = [
-      `Job Summary - ${jobLabel}`,
-      ...(partnerName ? [`Client Name : ${partnerName}`] : []),
-      ...(jobDetails.jobReference ? [`Job Reference : ${jobDetails.jobReference}`] : []),
-      `Optimized Sheets : ${optimizationResult.totalPhysicalSheets} · Total Panels : ${optimizationResult.totalPartsPlaced || costing.totalEnabledPanelCount} · Unique Layouts : ${sheets.length}`,
-      `Job Wastage : ${jobWastagePct.toFixed(2)} % · Job Cut Length : ${formatDimension(jobCutLenIn, unit, true)}`,
-      ...(costing.totalGrooveInches > 0
-        ? [`Total Grooving : ${formatDimension(costing.totalGrooveInches, unit, true)} (${costing.totalGrooveMeters.toFixed(2)} m)`]
-        : []),
-      ...(costing.totalHoleCount > 0 ? [`Total Holes : ${costing.totalHoleCount}`] : []),
-      ...Array.from(matGroups.values()).map((mg) => {
-        const wPct = mg.totalSqIn > 0 ? Math.max(0, 100 - (mg.usedSqIn / mg.totalSqIn) * 100) : 0;
-        return `${mg.name} : ${mg.sheetsCount} sheet(s) · ${mg.panels} panels · Wastage ${wPct.toFixed(2)}%`;
-      }),
-      ...edgingList.map((ed) => {
-        const meters = Number(((ed.withWastageFeet || ed.rawFeet || 0) * 0.3048).toFixed(2));
-        return `${ed.name} : ${formatDimension((ed.withWastageFeet || ed.rawFeet) * 12, unit, true)} (${meters} m)`;
-      }),
-      ...(rectangleCode ? [rectangleCode] : []),
-    ];
+    // Send Job Summary as PDF only (no text summary dump in Odoo chatter).
+    // Include the short RECTANGLE code only when >= 1 near-full single-panel board exists.
+    const summaryLines: string[] = rectangleCode ? [rectangleCode] : [];
 
     const pdfBase64 = buildJobSummaryPdfBase64({
       jobName: jobLabel,
@@ -953,26 +936,34 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
       });
       setOrders(previous => [so, ...previous]);
       applyOrderLink(so, '');
-      // Automatically send the authentic Reports-format Job Summary (text + PDF, plus Job Layout PDF if >= 1 RECTANGLE)
+      // Automatically upload the Job Summary PDF (plus Job Layout PDF if >= 1 RECTANGLE)
       let summaryNote = '';
       try {
         const autoPayload = buildReportsJobSummaryPayload(so.name, customer.name);
-        await postOdooJobSummary(
+        const posted = await postOdooJobSummary(
           cfg,
           { orderId: so.id, orderName: so.name },
           autoPayload.summaryLines,
           autoPayload.attachments,
-          autoPayload.mentionUserName
+          { mentionUserName: autoPayload.mentionUserName, replaceLastLog: true }
         );
         setJobDetails((prev) =>
           prev.odooLink?.orderId === so.id
-            ? { ...prev, odooLink: { ...prev.odooLink, lastSyncedAt: new Date().toISOString() } }
+            ? {
+                ...prev,
+                odooLink: {
+                  ...prev.odooLink,
+                  lastSyncedAt: new Date().toISOString(),
+                  lastSummaryMessageId: posted.summaryMessageId,
+                  lastSummaryAttachmentIds: posted.summaryAttachmentIds,
+                },
+              }
             : prev
         );
         const fileNames = autoPayload.attachments.map((a) => a.filename).join(' + ');
-        summaryNote = ` and sent ${fileNames}`;
+        summaryNote = ` and uploaded ${fileNames}`;
       } catch (summaryErr) {
-        summaryNote = ` (draft linked, but auto Job Summary failed: ${summaryErr instanceof Error ? summaryErr.message : String(summaryErr)})`;
+        summaryNote = ` (draft linked, but auto Job Summary PDF failed: ${summaryErr instanceof Error ? summaryErr.message : String(summaryErr)})`;
       }
       setStatus({ ok: true, text: `Created draft ${so.name} with ${chosen.length} MaxCut line(s)${summaryNote}.` });
     } catch (error) {
@@ -1010,7 +1001,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
       setOfflineQueue(next);
       setStatus({
         ok: true,
-        text: `No internet connection — saved Job Summary (text + ${pdfNames}) for ${linkedOrder.orderName}. It will be sent automatically once internet returns.`,
+        text: `No internet connection — saved Job Summary PDF (${pdfNames}) for ${linkedOrder.orderName}. It will be uploaded automatically once internet returns.`,
       });
     };
 
@@ -1023,11 +1014,30 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
     setBusy(true);
     setStatus(null);
     try {
-      const order = await postOdooJobSummary(cfg, linkedOrder, summary, attachments, mentionUserName);
+      const order = await postOdooJobSummary(cfg, linkedOrder, summary, attachments, {
+        mentionUserName,
+        replaceLastLog: true,
+        lastSummaryMessageId: linkedOrder.lastSummaryMessageId,
+        lastSummaryAttachmentIds: linkedOrder.lastSummaryAttachmentIds,
+      });
       setJobDetails(previous => previous.odooLink?.orderId === order.id
-        ? { ...previous, odooLink: { ...previous.odooLink, orderState: order.state, lastSyncedAt: new Date().toISOString() } }
+        ? {
+            ...previous,
+            odooLink: {
+              ...previous.odooLink,
+              orderState: order.state,
+              lastSyncedAt: new Date().toISOString(),
+              lastSummaryMessageId: order.summaryMessageId,
+              lastSummaryAttachmentIds: order.summaryAttachmentIds,
+            },
+          }
         : previous);
-      setStatus({ ok: true, text: `Posted the job summary (text + ${pdfNames}) to ${order.name}.` });
+      setStatus({
+        ok: true,
+        text: order.summaryUpdated
+          ? `Updated the last job summary PDF log on ${order.name} with ${pdfNames}.`
+          : `Uploaded ${pdfNames} to ${order.name}.`,
+      });
     } catch (error) {
       if (isLikelyOfflineError(error)) {
         queueSummary();
@@ -1497,7 +1507,7 @@ export const SendToOdooModal: React.FC<SendToOdooModalProps> = ({
         </section>
 
         {!ready && <p className="text-[#944300]">Complete the current optimisation before sending a summary or creating a quotation.</p>}
-        {linkedOrder ? <p className="px-2 py-1 text-[#555]">The summary is posted to the order chatter. Edit order lines in Odoo.</p> : (
+        {linkedOrder ? <p className="px-2 py-1 text-[#555]">The job summary is uploaded as PDF only (resending replaces the last PDF log). Edit confirmed sales order lines manually in Odoo.</p> : (
         <div className="mc-odoo-panel">
           <div className="mc-odoo-panel-heading flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-[12px]">

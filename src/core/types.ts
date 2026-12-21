@@ -478,6 +478,10 @@ export interface OdooJobLink {
   lastSyncedAt?: string;
   syncedLineIds?: number[];
   templateName?: string;
+  /** Last MaxCut Job Summary chatter mail.message ID on this order (edited in place on resend). */
+  lastSummaryMessageId?: number;
+  /** Attachment IDs from the last MaxCut Job Summary upload (replaced on resend). */
+  lastSummaryAttachmentIds?: number[];
 }
 
 export interface OdooAddonSettings {

@@ -268,6 +268,19 @@ export async function odooCreate(
   return Array.isArray(res) ? res[0] : res;
 }
 
+export async function odooWrite(
+  cfg: OdooAddonSettings,
+  model: string,
+  ids: number[],
+  vals: Record<string, unknown>
+): Promise<boolean> {
+  if (ids.length === 0) return true;
+  if (cfg.apiMode === 'jsonrpc') {
+    return callOdooJsonRpc<boolean>(cfg, model, 'write', [ids, vals]);
+  }
+  return callOdooJson2<boolean>(cfg, model, 'write', { ids, vals });
+}
+
 export async function odooUnlink(
   cfg: OdooAddonSettings,
   model: string,
@@ -876,26 +889,46 @@ async function resolveOdooMentionPartner(
   return null;
 }
 
+export interface PostOdooJobSummaryOptions {
+  mentionUserName?: string;
+  /** When true, edit the last MaxCut Job Summary chatter lognote and replace its PDF attachment(s). */
+  replaceLastLog?: boolean;
+  lastSummaryMessageId?: number;
+  lastSummaryAttachmentIds?: number[];
+}
+
+export interface PostOdooJobSummaryResult extends OdooSaleOrderRecord {
+  summaryMessageId?: number;
+  summaryAttachmentIds?: number[];
+  summaryUpdated?: boolean;
+}
+
 export async function postOdooJobSummary(
   cfg: OdooAddonSettings,
   link: { orderId: number; orderName: string },
   lines: readonly string[],
   attachments?: OdooPdfAttachment | readonly OdooPdfAttachment[],
-  mentionUserName?: string
-): Promise<OdooSaleOrderRecord> {
+  mentionOrOptions?: string | PostOdooJobSummaryOptions
+): Promise<PostOdooJobSummaryResult> {
   if (!Number.isInteger(link.orderId) || link.orderId < 1 || !link.orderName.trim()) throw new Error('Link an Odoo order first.');
-  if (!lines.some(line => line.trim())) throw new Error('The job summary is empty.');
+  const options: PostOdooJobSummaryOptions =
+    typeof mentionOrOptions === 'string'
+      ? { mentionUserName: mentionOrOptions }
+      : (mentionOrOptions ?? {});
+  const attachmentList: OdooPdfAttachment[] = !attachments
+    ? []
+    : Array.isArray(attachments)
+      ? [...attachments]
+      : [attachments as OdooPdfAttachment];
+  const hasLines = lines.some(line => line.trim());
+  const hasAttachments = attachmentList.some(att => Boolean(att?.base64?.trim()));
+  if (!hasLines && !hasAttachments) throw new Error('The job summary is empty.');
   const [order] = await odooSearchRead<OdooSaleOrderRecord>(cfg, 'sale.order',
     [['id', '=', link.orderId], ['name', '=', link.orderName]], ['id', 'name', 'partner_id', 'state', 'locked'], 1);
   if (!order || order.id !== link.orderId || order.name !== link.orderName) throw new Error('The linked order could not be verified. Search and link it again.');
   if (!['draft', 'sent', 'sale', 'done'].includes(order.state)) {
     throw new Error(`${order.name} is cancelled or inactive in Odoo and cannot receive a job summary.`);
   }
-  const attachmentList: OdooPdfAttachment[] = !attachments
-    ? []
-    : Array.isArray(attachments)
-      ? [...attachments]
-      : [attachments as OdooPdfAttachment];
   const attachmentIds: number[] = [];
   for (const att of attachmentList) {
     if (!att?.base64?.trim()) continue;
@@ -916,16 +949,88 @@ export async function postOdooJobSummary(
   const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   let mentionPrefix = '';
   const partnerIds: number[] = [];
-  if (mentionUserName?.trim()) {
-    const resolved = await resolveOdooMentionPartner(cfg, mentionUserName);
+  if (options.mentionUserName?.trim()) {
+    const resolved = await resolveOdooMentionPartner(cfg, options.mentionUserName);
     if (resolved) {
       partnerIds.push(resolved.partnerId);
       mentionPrefix = `<p><a href="#" class="o_mail_redirect" data-oe-model="res.partner" data-oe-id="${resolved.partnerId}">@${escapeHtml(resolved.name)}</a></p>`;
     } else {
-      mentionPrefix = `<p>@${escapeHtml(mentionUserName.trim())}</p>`;
+      mentionPrefix = `<p>@${escapeHtml(options.mentionUserName.trim())}</p>`;
     }
   }
-  const body = mentionPrefix + lines.map(line => `<p>${escapeHtml(line)}</p>`).join('');
+  const body = mentionPrefix + lines.filter(l => l.trim()).map(line => `<p>${escapeHtml(line)}</p>`).join('');
+
+  if (options.replaceLastLog) {
+    let existingMsg: { id: number; attachment_ids?: number[] } | undefined;
+    try {
+      if (options.lastSummaryMessageId && options.lastSummaryMessageId > 0) {
+        const [found] = await odooSearchRead<{ id: number; attachment_ids?: number[] }>(
+          cfg,
+          'mail.message',
+          [
+            ['id', '=', options.lastSummaryMessageId],
+            ['model', '=', 'sale.order'],
+            ['res_id', '=', order.id],
+          ],
+          ['id', 'attachment_ids'],
+          1
+        );
+        existingMsg = found;
+      }
+      if (!existingMsg) {
+        const [latest] = await odooSearchRead<{ id: number; attachment_ids?: number[] }>(
+          cfg,
+          'mail.message',
+          [
+            ['model', '=', 'sale.order'],
+            ['res_id', '=', order.id],
+            ['subject', '=', 'MaxCut Job Summary'],
+          ],
+          ['id', 'attachment_ids'],
+          1,
+          'id desc'
+        );
+        existingMsg = latest;
+      }
+    } catch {
+      existingMsg = undefined;
+    }
+
+    if (existingMsg && Number.isInteger(existingMsg.id) && existingMsg.id > 0) {
+      const oldAttachmentIds = Array.from(
+        new Set([
+          ...(Array.isArray(existingMsg.attachment_ids) ? existingMsg.attachment_ids : []),
+          ...(options.lastSummaryAttachmentIds ?? []),
+        ])
+      ).filter((aid) => Number.isInteger(aid) && aid > 0 && !attachmentIds.includes(aid));
+      try {
+        const writeVals: Record<string, unknown> = {
+          body,
+          attachment_ids: [[6, 0, attachmentIds]],
+          ...(partnerIds.length ? { partner_ids: partnerIds.map((pid) => [4, pid]) } : {}),
+        };
+        const updated = await odooWrite(cfg, 'mail.message', [existingMsg.id], writeVals);
+        if (updated) {
+          if (oldAttachmentIds.length > 0) {
+            try {
+              await odooUnlink(cfg, 'ir.attachment', oldAttachmentIds);
+            } catch {
+              // Best-effort cleanup of replaced attachments; the log already points to the new PDF(s).
+            }
+          }
+          return {
+            ...order,
+            summaryMessageId: existingMsg.id,
+            summaryAttachmentIds: attachmentIds,
+            summaryUpdated: true,
+          };
+        }
+      } catch {
+        // Fall through to creating a new chatter message if editing the previous log is restricted.
+      }
+    }
+  }
+
   const values = {
     subject: 'MaxCut Job Summary', body, body_is_html: true, message_type: 'comment', subtype_xmlid: 'mail.mt_note',
     ...(attachmentIds.length ? { attachment_ids: attachmentIds } : {}),
@@ -937,7 +1042,12 @@ export async function postOdooJobSummary(
     : await callOdooJson2<number | number[]>(cfg, 'sale.order', 'message_post', { ids: [order.id], ...values });
   const id = Array.isArray(result) ? result[0] : result;
   if (!Number.isInteger(id) || id <= 0) throw new Error('Odoo did not confirm the note. Check the order chatter before sending again.');
-  return order;
+  return {
+    ...order,
+    summaryMessageId: id,
+    summaryAttachmentIds: attachmentIds,
+    summaryUpdated: false,
+  };
 }
 
 export async function fetchOdooQuotationTemplates(cfg: OdooAddonSettings): Promise<OdooQuotationTemplate[]> {

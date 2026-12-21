@@ -148,7 +148,7 @@ export async function flushOdooOfflineQueue(
           clientOrderRef: item.clientOrderRef,
           lines: item.lines,
         });
-        if (item.autoSummaryLines?.length) {
+        if (item.autoSummaryLines?.length || item.autoSummaryAttachments?.length || item.autoSummaryAttachment) {
           try {
             const safeOrderName = so.name.replace(/[^\w.-]+/g, '_');
             const rawAtts = item.autoSummaryAttachments?.length
@@ -165,9 +165,9 @@ export async function flushOdooOfflineQueue(
             await postOdooJobSummary(
               cfg,
               { orderId: so.id, orderName: so.name },
-              item.autoSummaryLines,
+              item.autoSummaryLines ?? [],
               renamedAtts,
-              item.autoSummaryMention
+              { mentionUserName: item.autoSummaryMention, replaceLastLog: true }
             );
           } catch {
             // Keep the created quotation even if chatter summary needs a manual retry.
@@ -177,7 +177,10 @@ export async function flushOdooOfflineQueue(
         completedCount++;
       } else if (item.kind === 'send_job_summary') {
         const atts = item.attachments?.length ? item.attachments : item.attachment;
-        await postOdooJobSummary(cfg, item.link, item.summaryLines, atts, item.mentionUserName);
+        await postOdooJobSummary(cfg, item.link, item.summaryLines, atts, {
+          mentionUserName: item.mentionUserName,
+          replaceLastLog: true,
+        });
         completedCount++;
       } else if (item.kind === 'create_board_product') {
         const res = await ensureOdooBoardProduct(cfg, item.material);
