@@ -118,12 +118,12 @@ interface A421LabelOffsets {
   rows: [number, number, number, number, number, number, number];
 }
 
-const A4_21_OFFSETS_KEY = 'maxcut_a4_21_label_offsets_v1';
+const A4_21_OFFSETS_KEY = 'maxcut_a4_21_label_offsets_v2';
 const DEFAULT_A4_21_OFFSETS: A421LabelOffsets = {
-  // Calibrated for A4 21-up sticker sheet: Col 1 left, Col 2 centered, Col 3 right;
-  // Row 1 up, Row 4 centered, Row 7 down.
+  // Calibrated from scanned A4 21-up print: Cols 1-3 centered; Rows 1-3 centered;
+  // Rows 4-7 shifted down so each sits dead-center inside its physical sticker.
   cols: [-1.8, 0, 1.8],
-  rows: [-3.5, -2.3, -1.1, 0, 1.1, 2.3, 3.5],
+  rows: [-3.5, -2.3, -1.1, 1.5, 3.0, 4.5, 6.2],
 };
 const ZERO_A4_21_OFFSETS: A421LabelOffsets = {
   cols: [0, 0, 0],
