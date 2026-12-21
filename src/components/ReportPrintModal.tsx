@@ -113,6 +113,57 @@ function indexToLetters(idx: number): string {
   return out;
 }
 
+interface A421LabelOffsets {
+  cols: [number, number, number];
+  rows: [number, number, number, number, number, number, number];
+}
+
+const A4_21_OFFSETS_KEY = 'maxcut_a4_21_label_offsets_v1';
+const DEFAULT_A4_21_OFFSETS: A421LabelOffsets = {
+  // Calibrated for A4 21-up sticker sheet: Col 1 left, Col 2 centered, Col 3 right;
+  // Row 1 up, Row 4 centered, Row 7 down.
+  cols: [-1.8, 0, 1.8],
+  rows: [-3.5, -2.3, -1.1, 0, 1.1, 2.3, 3.5],
+};
+const ZERO_A4_21_OFFSETS: A421LabelOffsets = {
+  cols: [0, 0, 0],
+  rows: [0, 0, 0, 0, 0, 0, 0],
+};
+
+function loadA421LabelOffsets(): A421LabelOffsets {
+  try {
+    const raw = localStorage.getItem(A4_21_OFFSETS_KEY);
+    if (!raw) return DEFAULT_A4_21_OFFSETS;
+    const parsed = JSON.parse(raw) as Partial<A421LabelOffsets>;
+    if (
+      Array.isArray(parsed?.cols) &&
+      parsed.cols.length === 3 &&
+      Array.isArray(parsed?.rows) &&
+      parsed.rows.length === 7
+    ) {
+      return {
+        cols: [
+          Number(parsed.cols[0]) || 0,
+          Number(parsed.cols[1]) || 0,
+          Number(parsed.cols[2]) || 0,
+        ],
+        rows: [
+          Number(parsed.rows[0]) || 0,
+          Number(parsed.rows[1]) || 0,
+          Number(parsed.rows[2]) || 0,
+          Number(parsed.rows[3]) || 0,
+          Number(parsed.rows[4]) || 0,
+          Number(parsed.rows[5]) || 0,
+          Number(parsed.rows[6]) || 0,
+        ],
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_A4_21_OFFSETS;
+}
+
 export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
   mode,
   initialTab = 'single',
@@ -140,7 +191,21 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
   const [selectedReport, setSelectedReport] = useState<string>('Job Layout');
   const [batchCopies, setBatchCopies] = useState<Record<string, number>>({});
   const [includeOffcutLabels, setIncludeOffcutLabels] = useState(false);
+  const [labelOffsetsOpen, setLabelOffsetsOpen] = useState(false);
+  const [a421Offsets, setA421Offsets] = useState<A421LabelOffsets>(() => loadA421LabelOffsets());
   const [showCostOnReports, setShowCostOnReports] = useState(true);
+
+  const updateA421Offsets = (updater: (prev: A421LabelOffsets) => A421LabelOffsets) => {
+    setA421Offsets((prev) => {
+      const next = updater(prev);
+      try {
+        localStorage.setItem(A4_21_OFFSETS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const [previewHtml, setPreviewHtml] = useState<string>('');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [reportOutput, setReportOutput] = useState<{ text: string; error?: boolean }>();
@@ -1981,29 +2046,39 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
       const isExactA421 = tpl.variant === 'a4_21_visual';
       const insetX = isExactA421 ? '6.7mm' : '3.8mm';
       const insetY = isExactA421 ? '6.0mm' : '3.8mm';
-      const outerFontPt = isExactA421 ? '8pt' : '6.3pt';
+      const outerFontPt = isExactA421 ? '7.2pt' : '6.3pt';
       const innerFontPt = isExactA421 ? '7pt' : '6.1pt';
       const innerPad = isExactA421 ? '1.1mm 1.85mm' : '1.2mm 1.5mm';
-      const outerSideOffset = isExactA421 ? '2.3mm' : '0mm';
+      const outerSideOffset = isExactA421 ? '2.4mm' : '0mm';
       const outerSideW = isExactA421 ? '3.8mm' : '3.2mm';
-      const outerVertOffset = isExactA421 ? '1.35mm' : '0mm';
-      const outerVertH = isExactA421 ? '4.0mm' : '3.2mm';
+      const outerVertOffset = isExactA421 ? '1.6mm' : '0mm';
+      const outerSideInsetY = isExactA421 ? '2.5mm' : '0mm';
+      const outerVertH = isExactA421 ? '3.8mm' : '3.2mm';
       const fontFamily = isExactA421
         ? "'Arial Unicode MS',Arial,sans-serif"
         : 'Arial,sans-serif';
       const borderWidth = isExactA421 ? '1.5pt' : '1.5px';
+      const cellIndexOnPage = partIdx % (tpl.cols * tpl.rows);
+      const cellRow = Math.floor(cellIndexOnPage / tpl.cols);
+      const cellCol = cellIndexOnPage % tpl.cols;
+      const cellDxMm = isExactA421 ? (a421Offsets.cols[cellCol] ?? 0) : 0;
+      const cellDyMm = isExactA421 ? (a421Offsets.rows[cellRow] ?? 0) : 0;
+      const cellTransformStyle =
+        cellDxMm !== 0 || cellDyMm !== 0
+          ? `transform:translate(${cellDxMm}mm, ${cellDyMm}mm);`
+          : '';
       return `
-        <div style="width:${tpl.widthMm}mm;height:${tpl.heightMm}mm;box-sizing:border-box;position:relative;background:#fff;page-break-inside:avoid;font-family:${fontFamily};color:#000;overflow:hidden;">
+        <div style="width:${tpl.widthMm}mm;height:${tpl.heightMm}mm;box-sizing:border-box;position:relative;background:#fff;page-break-inside:avoid;font-family:${fontFamily};color:#000;overflow:hidden;${cellTransformStyle}">
           <div style="position:absolute;top:${outerVertOffset};left:${insetX};right:${insetX};height:${outerVertH};display:flex;align-items:flex-end;justify-content:center;font-size:${outerFontPt};line-height:1;overflow:hidden;">
             <span style="display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(topTxt)}</span>
           </div>
           <div style="position:absolute;bottom:${outerVertOffset};left:${insetX};right:${insetX};height:${outerVertH};display:flex;align-items:flex-end;justify-content:center;font-size:${outerFontPt};line-height:1;overflow:hidden;transform:rotate(180deg);">
             <span style="display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(botTxt)}</span>
           </div>
-          <div style="position:absolute;left:${outerSideOffset};top:${outerVertOffset};bottom:${outerVertOffset};width:${outerSideW};display:flex;align-items:center;justify-content:center;overflow:hidden;">
+          <div style="position:absolute;left:${outerSideOffset};top:${outerSideInsetY};bottom:${outerSideInsetY};width:${outerSideW};display:flex;align-items:center;justify-content:center;overflow:hidden;">
             <span style="writing-mode:vertical-rl;transform:rotate(180deg);max-height:100%;font-size:${outerFontPt};line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(leftTxt)}</span>
           </div>
-          <div style="position:absolute;right:${outerSideOffset};top:${outerVertOffset};bottom:${outerVertOffset};width:${outerSideW};display:flex;align-items:center;justify-content:center;overflow:hidden;">
+          <div style="position:absolute;right:${outerSideOffset};top:${outerSideInsetY};bottom:${outerSideInsetY};width:${outerSideW};display:flex;align-items:center;justify-content:center;overflow:hidden;">
             <span style="writing-mode:vertical-rl;max-height:100%;font-size:${outerFontPt};line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(rightTxt)}</span>
           </div>
           <div style="position:absolute;top:${insetY};bottom:${insetY};left:${insetX};right:${insetX};box-sizing:border-box;padding:${innerPad};${rec.edgL1 ? `border-top:${borderWidth} solid #000;` : ''}${rec.edgL2 ? `border-bottom:${borderWidth} solid #000;` : ''}${rec.edgW1 ? `border-left:${borderWidth} solid #000;` : ''}${rec.edgW2 ? `border-right:${borderWidth} solid #000;` : ''}display:flex;flex-direction:column;justify-content:space-between;font-size:${innerFontPt};line-height:1.25;overflow:hidden;">
@@ -2544,6 +2619,77 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
           </div>
         </div>
 
+        {/* Independent Per-Column & Per-Row A4 21-Up Label Alignment Controls */}
+        {mode === 'labels' && labelOffsetsOpen && (
+          <div className="shrink-0 border-t border-[#c2c2c2] bg-[#f8f8f8] px-4 py-2.5 text-[14px] text-[#222] space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-[#111]">
+                A4 21-Label Alignment Offsets (mm) — Independent Columns &amp; Rows
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => updateA421Offsets(() => DEFAULT_A4_21_OFFSETS)}
+                  className="h-[28px] px-2.5 rounded-[2px] border border-[#9c9c9c] bg-white hover:bg-[#e5f1fb] text-[13px] cursor-pointer"
+                >
+                  Calibrated Default
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateA421Offsets(() => ZERO_A4_21_OFFSETS)}
+                  className="h-[28px] px-2.5 rounded-[2px] border border-[#9c9c9c] bg-white hover:bg-[#e5f1fb] text-[13px] cursor-pointer"
+                >
+                  Zero All
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="w-[130px] font-medium text-[#444]">Columns X (−L/+R):</span>
+              {a421Offsets.cols.map((val, cIdx) => (
+                <label key={`col-${cIdx}`} className="flex items-center gap-1.5">
+                  <span className="text-[13px] text-[#333]">Col {cIdx + 1}</span>
+                  <input
+                    type="number"
+                    step={0.5}
+                    value={val}
+                    onChange={(e) => {
+                      const num = parseFloat(e.target.value);
+                      updateA421Offsets((prev) => {
+                        const cols: [number, number, number] = [...prev.cols] as [number, number, number];
+                        cols[cIdx] = Number.isFinite(num) ? num : 0;
+                        return { ...prev, cols };
+                      });
+                    }}
+                    className="h-[28px] w-[66px] rounded-[2px] border border-[#9a9a9a] bg-white px-1.5 text-right text-[14px]"
+                  />
+                </label>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="w-[130px] font-medium text-[#444]">Rows Y (−U/+D):</span>
+              {a421Offsets.rows.map((val, rIdx) => (
+                <label key={`row-${rIdx}`} className="flex items-center gap-1">
+                  <span className="text-[13px] text-[#333]">R{rIdx + 1}</span>
+                  <input
+                    type="number"
+                    step={0.5}
+                    value={val}
+                    onChange={(e) => {
+                      const num = parseFloat(e.target.value);
+                      updateA421Offsets((prev) => {
+                        const rows = [...prev.rows] as A421LabelOffsets['rows'];
+                        rows[rIdx] = Number.isFinite(num) ? num : 0;
+                        return { ...prev, rows };
+                      });
+                    }}
+                    className="h-[28px] w-[58px] rounded-[2px] border border-[#9a9a9a] bg-white px-1.5 text-right text-[14px]"
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Footer */}
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#c2c2c2] bg-[#ededed] px-3 py-2.5">
           <div className="flex items-center gap-2">
@@ -2577,6 +2723,16 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
             >
               {reports || desktop ? 'Settings' : 'Company Logo & Print Settings...'}
             </button>
+            {mode === 'labels' && (
+              <button
+                type="button"
+                onClick={() => setLabelOffsetsOpen((v) => !v)}
+                aria-pressed={labelOffsetsOpen}
+                className={`${actionButton} ${labelOffsetsOpen ? 'border-[#32685b] bg-[#e5f1fb]' : ''}`}
+              >
+                Align Grid
+              </button>
+            )}
           </div>
 
           <div data-report-output-buttons className="flex flex-wrap items-center gap-2">
