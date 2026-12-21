@@ -118,12 +118,11 @@ interface A421LabelOffsets {
   rows: [number, number, number, number, number, number, number];
 }
 
-const A4_21_OFFSETS_KEY = 'maxcut_a4_21_label_offsets_v3';
+const A4_21_OFFSETS_KEY = 'maxcut_a4_21_label_offsets_v4';
 const DEFAULT_A4_21_OFFSETS: A421LabelOffsets = {
   // Calibrated from scanned A4 21-up prints:
-  // Col 1 moved +2.0 mm right; Cols 2-3 unchanged.
-  // Rows 1-3 moved down (+1.8, +1.2, +1.1 mm); Rows 4-7 unchanged.
-  cols: [0.2, 0, 1.8],
+  // Col 1 (+0.2), Col 2 (+1.0), Col 3 (+1.8) mm; Rows 1-7 independently centered.
+  cols: [0.2, 1.0, 1.8],
   rows: [-1.7, -1.1, 0, 1.5, 3.0, 4.5, 6.2],
 };
 const ZERO_A4_21_OFFSETS: A421LabelOffsets = {
