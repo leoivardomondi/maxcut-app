@@ -217,10 +217,6 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
     savePdf: boolean;
   } | null>(null);
   const mcbrsInputRef = useRef<HTMLInputElement | null>(null);
-  const reportListRef = useRef<HTMLDivElement | null>(null);
-  const [reportDisplayScale, setReportDisplayScale] = useState(() =>
-    isDesktopHost() ? window.devicePixelRatio || 1 : 1);
-  const [reportListPadding, setReportListPadding] = useState(0);
 
   useEffect(() => {
     if (!mode) return;
@@ -230,27 +226,6 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
       prefetchOdooPrintGuard(odooCfg, linkedOrder);
     }
   }, [mode, settings.odooAddon, jobDetails.odooLink]);
-
-  useEffect(() => {
-    if (!mode || !isDesktopHost()) return;
-    const readScale = () => setReportDisplayScale(window.devicePixelRatio || 1);
-    const resolution = window.matchMedia(`(resolution: ${reportDisplayScale}dppx)`);
-    resolution.addEventListener('change', readScale);
-    window.addEventListener('resize', readScale);
-    readScale();
-    return () => {
-      resolution.removeEventListener('change', readScale);
-      window.removeEventListener('resize', readScale);
-    };
-  }, [mode, reportDisplayScale]);
-
-  useEffect(() => {
-    const list = reportListRef.current;
-    if (!list || !mode || activeTab !== 'single') return;
-    const observer = new ResizeObserver(() => setReportListPadding(list.clientHeight % 30));
-    observer.observe(list);
-    return () => observer.disconnect();
-  }, [mode, activeTab]);
 
   useEffect(() => {
     if (mode) {
@@ -2391,16 +2366,16 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
   const totalBatchCopies = Object.values(batchCopies).reduce((s, n) => s + (n || 0), 0);
   const reports = mode === 'reports';
   const desktop = isDesktopHost();
-  const buttonBase = 'inline-flex min-h-[36px] items-center justify-center gap-2 rounded-[2px] border border-[#969696] bg-linear-to-b from-[#f9f9f9] to-[#dddddd] px-3.5 text-[17px]! text-[#202020] shadow-[inset_0_1px_0_#fff] enabled:cursor-pointer enabled:hover:border-[#627974] enabled:hover:from-[#f6faf9] enabled:hover:to-[#e0ede9] enabled:active:from-[#d9e5e1] enabled:active:to-[#edf4f2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#32685b] disabled:opacity-50';
-  const actionButton = `${buttonBase} min-w-[112px]`;
-  const tabButton = 'min-h-[40px] w-full min-w-0 cursor-pointer rounded-t-[2px] border border-b-0 px-3 text-[18px]! focus-visible:outline-2 focus-visible:outline-[#32685b]';
-  const activeTabStyle = 'border-[#8b8b8b] bg-[#f4f4f4] font-medium text-[#202020]';
-  const inactiveTabStyle = 'border-[#adadad] bg-linear-to-b from-[#ededed] to-[#d8d8d8] text-[#333333] hover:from-[#f8f8f8] hover:to-[#e8e8e8]';
+  const buttonBase = 'inline-flex h-[24px] items-center justify-center gap-1.5 rounded-[2px] border border-[#adadad] bg-linear-to-b from-[#f9f9f9] to-[#e1e1e1] px-2.5 text-[12px]! text-[#111] shadow-[inset_0_1px_0_#fff] enabled:cursor-pointer enabled:hover:border-[#0078d7] enabled:hover:from-[#eef6fd] enabled:hover:to-[#d8eaf9] enabled:active:from-[#cde4f7] enabled:active:to-[#e5f1fb] focus-visible:outline-1 focus-visible:outline-[#0078d7] disabled:opacity-50';
+  const actionButton = `${buttonBase} min-w-[74px]`;
+  const tabButton = 'h-[24px] w-full min-w-0 cursor-pointer rounded-t-[2px] border border-b-0 px-3 text-[12px]! focus-visible:outline-1 focus-visible:outline-[#0078d7]';
+  const activeTabStyle = 'border-[#a8a8a8] bg-[#f4f4f4] font-normal text-[#111] relative -mb-px z-10';
+  const inactiveTabStyle = 'border-[#c0c0c0] bg-linear-to-b from-[#ededed] to-[#dfdfdf] text-[#333] hover:from-[#f6f6f6] hover:to-[#eaeaea]';
 
   return (
     <>
     {outputNotice}
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/20 p-4 select-none text-[#202020]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 select-none text-[#202020]">
       <input
         ref={mcbrsInputRef}
         type="file"
@@ -2415,40 +2390,33 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
         aria-labelledby="report-print-title"
         data-print-picker={mode}
         data-report-picker={reports || undefined}
-        style={{
-          zoom: 1 / reportDisplayScale,
-          maxWidth: `calc(${100 * reportDisplayScale}vw - ${32 * reportDisplayScale}px)`,
-          maxHeight: `calc(${100 * reportDisplayScale}dvh - ${32 * reportDisplayScale}px)`,
-        }}
-        className="flex h-[716px] w-[956px] flex-col overflow-hidden rounded-[4px] border border-[#858585] bg-[#f4f4f4] text-[17px] text-[#202020] shadow-2xl"
+        className="flex h-[465px] max-h-[90vh] w-[620px] max-w-[94vw] flex-col overflow-hidden rounded-[6px] border border-[#a8a8a8] bg-[#f0f0f0] text-[12px] text-[#202020] shadow-[0_12px_36px_rgba(0,0,0,0.28),0_0_1px_rgba(0,0,0,0.28)]"
       >
         {/* Title Bar */}
-        <div className="flex min-h-[40px] shrink-0 items-center justify-between border-b border-[#bcbcbc] bg-linear-to-b from-[#f7f7f7] to-[#e9e9e9] px-3">
-          <div className="flex min-w-0 items-center gap-2.5 font-medium">
+        <div className="flex h-[30px] shrink-0 items-center justify-between bg-white px-2.5">
+          <div className="flex min-w-0 items-center gap-2 font-normal">
             {reports ? (
-              <img src="/icons/maxcut/sml_report.png" alt="" className="size-5 shrink-0 object-contain" />
+              <img src="/icons/maxcut/sml_report.png" alt="" className="size-4 shrink-0 object-contain" />
             ) : (
-              <MaxCutLogo className="size-5 shrink-0" />
+              <MaxCutLogo className="size-4 shrink-0" />
             )}
-            <span id="report-print-title" className="truncate text-[18px]">
-              {mode === 'labels'
-                ? 'Print Labels & Barcodes'
-                : 'Select a Report to Print'}
+            <span id="report-print-title" className="truncate text-[12px] text-[#111]">
+              Select a Report to Print
             </span>
           </div>
           <button
             type="button"
             aria-label="Close print dialog"
             onClick={onClose}
-            className="flex size-[36px] shrink-0 cursor-pointer items-center justify-center rounded-[2px] text-[#424242] hover:bg-[#e1e1e1] hover:text-black focus-visible:outline-2 focus-visible:outline-[#32685b]"
+            className="flex h-[24px] w-[28px] shrink-0 cursor-pointer items-center justify-center rounded-[2px] text-[#424242] hover:bg-[#e81123] hover:text-white focus-visible:outline-1 focus-visible:outline-[#0078d7]"
           >
-            <X className="size-[20px]" />
+            <X className="size-[14px]" />
           </button>
         </div>
 
         {/* Mode Tabs: Single vs Batch */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 border-b border-[#a8a8a8] bg-[#e9e9e9] px-3 pt-1.5">
-          <div className="grid w-full max-w-[390px] grid-cols-2 gap-0.5">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-b border-[#b8b8b8] bg-white px-2 pt-0.5">
+          <div className="grid w-full max-w-[260px] grid-cols-2 gap-0.5">
             <button
               type="button"
               onClick={() => setActiveTab('single')}
@@ -2471,85 +2439,92 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 py-1 text-[16px] empty:hidden">
-            {mode === 'labels' ? (
-              <>
-                <label className="flex cursor-pointer items-center gap-2">
-                  <input
-                    type="checkbox"
-                    className="size-[18px] shrink-0 accent-[#32685b]"
-                    checked={includeOffcutLabels}
-                    onChange={(e) => setIncludeOffcutLabels(e.target.checked)}
-                  />
-                  <span>Include Reusable Offcut Labels</span>
-                </label>
-                {!desktop && <button
-                  type="button"
-                  onClick={() => {
-                    const recs = buildLabelRecords().map((r, i) => ({
-                      '#': i + 1,
-                      JobCode: jobCode,
-                      Panel: r.title,
-                      Group: r.group,
-                      Material: r.material,
-                      CutSize: r.cutSize,
-                      FinishedSize: r.finishedSize,
-                      EdgL1: r.edgL1,
-                      EdgL2: r.edgL2,
-                      EdgW1: r.edgW1,
-                      EdgW2: r.edgW2,
-                      Notes: r.notes,
-                    }));
-                    exportLabelsToXlsx(recs, jobCode);
-                  }}
-                  className={buttonBase}
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-[#15803d]" /> Export Labels (.xlsx)
-                </button>}
-              </>
+          <div className="flex flex-wrap items-center gap-2 py-0.5 text-[11px] empty:hidden">
+            {mode === 'labels' && !desktop ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const recs = buildLabelRecords().map((r, i) => ({
+                    '#': i + 1,
+                    JobCode: jobCode,
+                    Panel: r.title,
+                    Group: r.group,
+                    Material: r.material,
+                    CutSize: r.cutSize,
+                    FinishedSize: r.finishedSize,
+                    EdgL1: r.edgL1,
+                    EdgL2: r.edgL2,
+                    EdgW1: r.edgW1,
+                    EdgW2: r.edgW2,
+                    Notes: r.notes,
+                  }));
+                  exportLabelsToXlsx(recs, jobCode);
+                }}
+                className={buttonBase}
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-[#15803d]" /> Export Labels (.xlsx)
+              </button>
             ) : null}
           </div>
         </div>
 
-        <div className="shrink-0 border-b border-[#c2c2c2] bg-linear-to-b from-[#e9e9e9] to-[#dadada] px-5 py-3">
-          <h2 className="text-[clamp(24px,4vw,32px)] font-medium leading-tight text-[#202020]">
-            {activeTab === 'single' ? 'Single' : 'Batch'} {reports ? 'Report' : 'Label'} Print
+        <div className="flex shrink-0 items-center justify-between border-b border-[#bdbdbd] bg-linear-to-b from-[#e6e6e6] to-[#cfcfcf] px-4 py-2">
+          <h2 className="text-[20px] font-normal leading-tight text-[#111]">
+            {activeTab === 'single' ? 'Single' : 'Batch'} {reports ? 'Report' : 'Labels'} Print
           </h2>
+          <span
+            title={reports ? 'Select a report template and click Print or Save PDF.' : 'Select a label template and click Print or Save PDF.'}
+            className="flex size-[20px] shrink-0 items-center justify-center rounded-full bg-linear-to-b from-[#4da3dc] to-[#1a5d96] text-[12px] font-bold text-white shadow-inner"
+          >
+            ?
+          </span>
         </div>
 
         {/* Template List */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#f4f4f4] px-4 pb-3 pt-3">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#f4f4f4] px-3 pb-2.5 pt-2">
           {activeTab === 'single' && (
-            <div className="mb-3 flex min-h-7 shrink-0 flex-wrap items-center justify-between gap-2 text-[17px]">
-              <p>{reports ? 'Select the report you want to print' : 'Select a label template'}</p>
-              {reports && <label className="flex cursor-pointer items-center gap-2 text-[16px] text-[#424242]">
-                <input
-                  type="checkbox"
-                  className="size-[18px] shrink-0 accent-[#32685b]"
-                  checked={showCostOnReports}
-                  onChange={(event) => setShowCostOnReports(event.target.checked)}
-                />
-                Include cost &amp; profit
-              </label>}
+            <div className="mb-1.5 flex shrink-0 flex-wrap items-center justify-between gap-2 text-[12px]">
+              <p className="text-[#222]">{reports ? 'Select the report you want to print' : 'Select the label you want to print'}</p>
+              {reports ? (
+                <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] text-[#333]">
+                  <input
+                    type="checkbox"
+                    className="size-[13px] shrink-0 accent-[#0078d7]"
+                    checked={showCostOnReports}
+                    onChange={(event) => setShowCostOnReports(event.target.checked)}
+                  />
+                  Include cost &amp; profit
+                </label>
+              ) : (
+                <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] text-[#333]">
+                  <input
+                    type="checkbox"
+                    className="size-[13px] shrink-0 accent-[#0078d7]"
+                    checked={includeOffcutLabels}
+                    onChange={(e) => setIncludeOffcutLabels(e.target.checked)}
+                  />
+                  Include Reusable Offcut Labels
+                </label>
+              )}
             </div>
           )}
           {activeTab === 'batch' && (
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[16px]">
-              <span className="text-[#424242]">Set the number of copies for each item.</span>
-              <div className="flex flex-wrap items-center gap-1.5">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+              <span className="text-[#333]">Set the number of copies for each item.</span>
+              <div className="flex flex-wrap items-center gap-1">
                 <button
                   type="button"
                   onClick={handleSaveBatchSeries}
                   className={buttonBase}
                 >
-                  <Save className="size-4" /> Save .mcbrs
+                  <Save className="size-3.5" /> Save .mcbrs
                 </button>
                 <button
                   type="button"
                   onClick={() => mcbrsInputRef.current?.click()}
                   className={buttonBase}
                 >
-                  <FolderOpen className="size-4" /> Load .mcbrs
+                  <FolderOpen className="size-3.5" /> Load .mcbrs
                 </button>
                 <button
                   type="button"
@@ -2563,11 +2538,9 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
           )}
 
           <div
-            ref={reportListRef}
             data-print-list
             data-report-list={reports || undefined}
-            style={activeTab === 'single' ? { paddingBottom: reportListPadding } : undefined}
-            className={`min-h-0 flex-1 overflow-y-auto rounded-[2px] border border-[#a0a0a0] bg-white ${activeTab === 'single' ? 'snap-y snap-mandatory' : ''}`}
+            className="min-h-0 flex-1 overflow-y-auto rounded-[1px] border border-[#a0a0a0] bg-white py-0.5"
           >
             {activeList.map((name) => {
               const isSelected = currentSelected === name;
@@ -2587,16 +2560,16 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
                       setPreviewOpen(true);
                     }
                   }}
-                  className={`flex cursor-pointer items-center justify-between border-l-[3px] pl-2.5 pr-3 text-[18px] leading-tight ${activeTab === 'single' ? 'h-[30px] snap-start' : 'min-h-[40px] py-1'} ${
+                  className={`flex cursor-pointer items-center justify-between px-2 text-[12px] leading-tight ${activeTab === 'single' ? 'h-[21px]' : 'min-h-[26px] py-0.5'} ${
                     isSelected && activeTab === 'single'
-                      ? 'border-[#32685b] bg-[#dcebe6] font-medium text-[#1d3a33]'
-                      : 'border-transparent hover:bg-[#eeeeee]'
+                      ? 'bg-[#cde6f7] border-y border-[#70c0e7] text-[#111]'
+                      : 'border-y border-transparent hover:bg-[#eef6fc]'
                   }`}
                 >
                   <span className="truncate">{name}</span>
                   {activeTab === 'batch' && (
                     <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                      <span className="text-[16px] text-[#424242]">Copies</span>
+                      <span className="text-[11px] text-[#424242]">Copies</span>
                       <input
                         type="number"
                         aria-label={`Copies of ${name}`}
@@ -2609,7 +2582,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
                             [name]: Math.max(0, Math.min(99, parseInt(e.target.value, 10) || 0)),
                           }))
                         }
-                        className="h-[32px] w-[64px] rounded-[2px] border border-[#a0a0a0] bg-white px-2 text-right text-[16px]!"
+                        className="h-[20px] w-[46px] rounded-[1px] border border-[#a0a0a0] bg-white px-1.5 text-right text-[11.5px]!"
                       />
                     </div>
                   )}
@@ -2621,33 +2594,33 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
 
         {/* Independent Per-Column & Per-Row A4 21-Up Label Alignment Controls */}
         {mode === 'labels' && labelOffsetsOpen && (
-          <div className="shrink-0 border-t border-[#c2c2c2] bg-[#f8f8f8] px-4 py-2.5 text-[14px] text-[#222] space-y-2">
+          <div className="shrink-0 border-t border-[#c2c2c2] bg-[#f8f8f8] px-3 py-2 text-[11px] text-[#222] space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold text-[#111]">
                 A4 21-Label Alignment Offsets (mm) — Independent Columns &amp; Rows
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => updateA421Offsets(() => DEFAULT_A4_21_OFFSETS)}
-                  className="h-[28px] px-2.5 rounded-[2px] border border-[#9c9c9c] bg-white hover:bg-[#e5f1fb] text-[13px] cursor-pointer"
+                  className="h-[22px] px-2 rounded-[2px] border border-[#9c9c9c] bg-white hover:bg-[#e5f1fb] text-[11px] cursor-pointer"
                 >
                   Calibrated Default
                 </button>
                 <button
                   type="button"
                   onClick={() => updateA421Offsets(() => ZERO_A4_21_OFFSETS)}
-                  className="h-[28px] px-2.5 rounded-[2px] border border-[#9c9c9c] bg-white hover:bg-[#e5f1fb] text-[13px] cursor-pointer"
+                  className="h-[22px] px-2 rounded-[2px] border border-[#9c9c9c] bg-white hover:bg-[#e5f1fb] text-[11px] cursor-pointer"
                 >
                   Zero All
                 </button>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="w-[130px] font-medium text-[#444]">Columns X (−L/+R):</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="w-[100px] font-medium text-[#444]">Cols X (−L/+R):</span>
               {a421Offsets.cols.map((val, cIdx) => (
-                <label key={`col-${cIdx}`} className="flex items-center gap-1.5">
-                  <span className="text-[13px] text-[#333]">Col {cIdx + 1}</span>
+                <label key={`col-${cIdx}`} className="flex items-center gap-1">
+                  <span className="text-[11px] text-[#333]">Col {cIdx + 1}</span>
                   <input
                     type="number"
                     step={0.5}
@@ -2660,16 +2633,16 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
                         return { ...prev, cols };
                       });
                     }}
-                    className="h-[28px] w-[66px] rounded-[2px] border border-[#9a9a9a] bg-white px-1.5 text-right text-[14px]"
+                    className="h-[21px] w-[50px] rounded-[2px] border border-[#9a9a9a] bg-white px-1 text-right text-[11px]"
                   />
                 </label>
               ))}
             </div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="w-[130px] font-medium text-[#444]">Rows Y (−U/+D):</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="w-[100px] font-medium text-[#444]">Rows Y (−U/+D):</span>
               {a421Offsets.rows.map((val, rIdx) => (
-                <label key={`row-${rIdx}`} className="flex items-center gap-1">
-                  <span className="text-[13px] text-[#333]">R{rIdx + 1}</span>
+                <label key={`row-${rIdx}`} className="flex items-center gap-0.5">
+                  <span className="text-[10.5px] text-[#333]">R{rIdx + 1}</span>
                   <input
                     type="number"
                     step={0.5}
@@ -2682,7 +2655,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
                         return { ...prev, rows };
                       });
                     }}
-                    className="h-[28px] w-[58px] rounded-[2px] border border-[#9a9a9a] bg-white px-1.5 text-right text-[14px]"
+                    className="h-[21px] w-[44px] rounded-[2px] border border-[#9a9a9a] bg-white px-1 text-right text-[11px]"
                   />
                 </label>
               ))}
@@ -2691,14 +2664,14 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
         )}
 
         {/* Footer */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#c2c2c2] bg-[#ededed] px-3 py-2.5">
-          <div className="flex items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#d4d4d4] bg-[#f0f0f0] px-3 py-2">
+          <div className="flex items-center gap-1.5">
             {reports && !desktop && (
               <span
                 title="Keyboard Shortcuts: Double-click to preview, Esc to close"
-                className="h-[28px] px-2 border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] flex items-center justify-center rounded-[1px]"
+                className="h-[24px] px-1.5 border border-[#8e8f8f] bg-gradient-to-b from-[#f4f4f4] to-[#dcdcdc] flex items-center justify-center rounded-[1px]"
               >
-                <svg viewBox="0 0 18 12" className="w-[18px] h-[12px]">
+                <svg viewBox="0 0 18 12" className="w-[16px] h-[11px]">
                   <rect x="0.5" y="0.5" width="17" height="11" rx="1" fill="#3a3a3a" stroke="#1f1f1f" strokeWidth="1" />
                   <rect x="2" y="2" width="2" height="1.8" fill="#e8e8e8" />
                   <rect x="5" y="2" width="2" height="1.8" fill="#e8e8e8" />
@@ -2728,14 +2701,14 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
                 type="button"
                 onClick={() => setLabelOffsetsOpen((v) => !v)}
                 aria-pressed={labelOffsetsOpen}
-                className={`${actionButton} ${labelOffsetsOpen ? 'border-[#32685b] bg-[#e5f1fb]' : ''}`}
+                className={`${actionButton} ${labelOffsetsOpen ? 'border-[#0078d7] bg-[#e5f1fb]' : ''}`}
               >
                 Align Grid
               </button>
             )}
           </div>
 
-          <div data-report-output-buttons className="flex flex-wrap items-center gap-2">
+          <div data-report-output-buttons className="flex flex-wrap items-center gap-1.5">
             {desktop ? (
               <button type="button" onClick={() => void handlePrintNow(true)} disabled={outputBusy} className={actionButton}>
                 Save PDF
@@ -2754,9 +2727,8 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
               type="button"
               onClick={() => void handlePrintNow()}
               disabled={outputBusy}
-              className={`${actionButton} outline-1 outline-offset-[-3px] outline-[#6b7e76]`}
+              className={actionButton}
             >
-              <Printer className="size-[18px]" />
               Print
             </button>
             <button
