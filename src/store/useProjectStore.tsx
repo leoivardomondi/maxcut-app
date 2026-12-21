@@ -1491,11 +1491,36 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (p.edging.width2) usedEdgingIds.add(p.edging.width2);
     }
 
+    const groupByLabel = Boolean(projectSettings.layoutGrouping?.labeling);
+    const groupByGrooving = Boolean(projectSettings.layoutGrouping?.grooving);
+    const groupByHoles = Boolean(projectSettings.layoutGrouping?.holes);
+    const relevantPanels = effectivePanels
+      .filter((p) => p.enabled && p.quantity > 0)
+      .map((p) => ({
+        id: p.id,
+        ...(groupByLabel ? { name: p.name } : {}),
+        ...(groupByGrooving ? { grooving: p.grooving, groovesList: p.groovesList } : {}),
+        ...(groupByHoles ? { holes: p.holes, holesList: p.holesList } : {}),
+        length: p.length,
+        width: p.width,
+        quantity: p.quantity,
+        materialId: p.materialId,
+        grain: p.grain,
+        rotationMode: p.rotationMode,
+        grainMatchGroup: p.grainMatchGroup,
+        grainMatchPosition: p.grainMatchPosition,
+        edging: p.edging,
+        includeEdgingThicknessOverride: p.includeEdgingThicknessOverride,
+        longExpansion: p.longExpansion,
+        shortExpansion: p.shortExpansion,
+        groupId: p.groupId,
+      }));
+
     const relevantMaterials = materials
       .filter((m) => usedMaterialIds.has(m.id))
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       .map((m) => ({
         id: m.id,
-        name: m.name,
         length: m.length,
         width: m.width,
         thickness: m.thickness,
@@ -1507,18 +1532,14 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         trimRight: m.trimRight,
         subSizes: m.subSizes,
         subSizeMethod: m.subSizeMethod,
-        color: m.color,
       }));
 
     const relevantEdging = edgingMaterials
       .filter((e) => usedEdgingIds.has(e.id))
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       .map((e) => ({
         id: e.id,
-        name: e.name,
         thickness: e.thickness,
-        displayThickness: e.displayThickness,
-        width: e.width,
-        rollLength: e.rollLength,
       }));
 
     const relevantSettings = {
@@ -1540,7 +1561,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return JSON.stringify({
       projectRevision,
       optimizationRevision,
-      effectivePanels,
+      relevantPanels,
       relevantMaterials,
       relevantEdging,
       relevantSettings,
@@ -1662,7 +1683,82 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [isOptimizing, packingInputs, setActiveTab, getOrCreateOptimizationWorker]);
 
   const optimizationResult = useMemo(() => {
-    const res = currentPlan ?? (completedPlan?.inputs.projectRevision === projectRevision ? completedPlan.result : undefined) ?? emptyResult;
+    const base = currentPlan ?? (completedPlan?.inputs.projectRevision === projectRevision ? completedPlan.result : undefined) ?? emptyResult;
+
+    // Live-sync display-only panel & material metadata (name, notes, holes, grooving,
+    // material name) onto the existing sheets so editing those fields updates layouts,
+    // labels, cutting lists, and summaries immediately without forcing re-optimization.
+    let res = base;
+    if (base.sheets.length > 0) {
+      const panelById = new Map(effectivePanels.map((p) => [p.id, p]));
+      const matById = new Map(materials.map((m) => [m.id, m]));
+      const syncPart = (part: typeof base.sheets[number]['parts'][number]) => {
+        const live = panelById.get(part.panelId);
+        if (!live) return part;
+        if (
+          part.name === live.name &&
+          part.notes === live.notes &&
+          part.holes === live.holes &&
+          part.holesList === live.holesList &&
+          part.grooving === live.grooving &&
+          part.groovesList === live.groovesList &&
+          part.groupTag === live.groupTag
+        ) {
+          return part;
+        }
+        return {
+          ...part,
+          name: live.name,
+          notes: live.notes,
+          holes: live.holes,
+          holesList: live.holesList,
+          grooving: live.grooving,
+          groovesList: live.groovesList,
+          groupTag: live.groupTag,
+        };
+      };
+      let sheetsChanged = false;
+      const syncedSheets = base.sheets.map((sheet) => {
+        const liveMat = matById.get(sheet.materialId);
+        const nextMatName = liveMat?.name ?? sheet.materialName;
+        let partsChanged = nextMatName !== sheet.materialName;
+        const nextParts = sheet.parts.map((part) => {
+          const updated = syncPart(part);
+          if (updated !== part) partsChanged = true;
+          return updated;
+        });
+        let nextRepeated = sheet.repeatedParts;
+        if (sheet.repeatedParts) {
+          let repChanged = false;
+          const mappedRep = sheet.repeatedParts.map((rep) => {
+            let groupChanged = false;
+            const mapped = rep.map((part) => {
+              const updated = syncPart(part);
+              if (updated !== part) groupChanged = true;
+              return updated;
+            });
+            if (groupChanged) repChanged = true;
+            return groupChanged ? mapped : rep;
+          });
+          if (repChanged) {
+            nextRepeated = mappedRep;
+            partsChanged = true;
+          }
+        }
+        if (!partsChanged) return sheet;
+        sheetsChanged = true;
+        return {
+          ...sheet,
+          materialName: nextMatName,
+          parts: nextParts,
+          ...(nextRepeated ? { repeatedParts: nextRepeated } : {}),
+        };
+      });
+      if (sheetsChanged) {
+        res = { ...base, sheets: syncedSheets };
+      }
+    }
+
     const activeEdgingItems = edgingItems.filter((item) => {
       if (item.enabled === false) return false;
       if (item.groupId) {
@@ -1704,7 +1800,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
       };
     }
     return res;
-  }, [currentPlan, emptyResult, edgingMaterials, edgingItems, groups]);
+  }, [currentPlan, completedPlan, projectRevision, emptyResult, effectivePanels, materials, edgingMaterials, edgingItems, groups]);
 
   const reOptimize = useCallback(() => {
     const curCode = (jobDetails.jobCode || '').trim();
