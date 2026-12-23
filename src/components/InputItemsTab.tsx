@@ -209,6 +209,34 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
   const [dragOverColId, setDragOverColId] = useState<InputColumnId | null>(null);
   const [resizingColId, setResizingColId] = useState<InputColumnId | null>(null);
   const resizeStateRef = useRef<{ colId: InputColumnId; startX: number; startWidth: number } | null>(null);
+  const dragSelectRef = useRef<{
+    active: boolean;
+    anchorId: string;
+    baseSelected: string[];
+    additive: boolean;
+    moved: boolean;
+  } | null>(null);
+  const suppressNextClickRef = useRef(false);
+
+  useEffect(() => {
+    const endDragSelect = () => {
+      if (dragSelectRef.current?.active) {
+        if (dragSelectRef.current.moved) {
+          suppressNextClickRef.current = true;
+          window.setTimeout(() => {
+            suppressNextClickRef.current = false;
+          }, 0);
+        }
+        dragSelectRef.current = null;
+      }
+    };
+    window.addEventListener('mouseup', endDragSelect);
+    window.addEventListener('blur', endDragSelect);
+    return () => {
+      window.removeEventListener('mouseup', endDragSelect);
+      window.removeEventListener('blur', endDragSelect);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -320,15 +348,61 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
         prev.includes(item.id) ? prev.filter((x) => x !== item.id) : [...prev, item.id]
       );
     } else if (item.kind === 'panel' && e && e.shiftKey && selectedPanelId) {
-      const i1 = panels.findIndex((p) => p.id === selectedPanelId);
-      const i2 = panels.findIndex((p) => p.id === item.id);
+      const i1 = visiblePanelIds.indexOf(selectedPanelId);
+      const i2 = visiblePanelIds.indexOf(item.id);
       if (i1 >= 0 && i2 >= 0) {
         const [lo, hi] = i1 < i2 ? [i1, i2] : [i2, i1];
-        setSelectedIds(panels.slice(lo, hi + 1).map((p) => p.id));
+        setSelectedIds(visiblePanelIds.slice(lo, hi + 1));
+      } else {
+        const p1 = panels.findIndex((p) => p.id === selectedPanelId);
+        const p2 = panels.findIndex((p) => p.id === item.id);
+        if (p1 >= 0 && p2 >= 0) {
+          const [lo, hi] = p1 < p2 ? [p1, p2] : [p2, p1];
+          setSelectedIds(panels.slice(lo, hi + 1).map((p) => p.id));
+        }
       }
     } else {
       setSelectedIds(item.kind === 'panel' ? [item.id] : []);
     }
+  };
+
+  const handlePanelMouseDown = (panel: PanelItem, e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    if (e.shiftKey) return; // let onClick handle Shift+Click range selection
+    e.preventDefault(); // prevent native text selection while dragging
+    const additive = e.ctrlKey || e.metaKey;
+    dragSelectRef.current = {
+      active: true,
+      anchorId: panel.id,
+      baseSelected: additive ? [...selectedIds] : [],
+      additive,
+      moved: false,
+    };
+    setSelectedItem({ kind: 'panel', id: panel.id });
+    onSelectPanelId(panel.id);
+    if (additive) {
+      setSelectedIds((prev) =>
+        prev.includes(panel.id) ? prev.filter((x) => x !== panel.id) : [...prev, panel.id]
+      );
+    } else {
+      setSelectedIds([panel.id]);
+    }
+    suppressNextClickRef.current = true;
+  };
+
+  const handlePanelMouseEnter = (panel: PanelItem) => {
+    const st = dragSelectRef.current;
+    if (!st?.active) return;
+    if (panel.id !== st.anchorId) st.moved = true;
+    const i1 = visiblePanelIds.indexOf(st.anchorId);
+    const i2 = visiblePanelIds.indexOf(panel.id);
+    if (i1 < 0 || i2 < 0) return;
+    const [lo, hi] = i1 < i2 ? [i1, i2] : [i2, i1];
+    const range = visiblePanelIds.slice(lo, hi + 1);
+    const next = st.additive ? Array.from(new Set([...st.baseSelected, ...range])) : range;
+    setSelectedIds(next);
+    setSelectedItem({ kind: 'panel', id: panel.id });
+    onSelectPanelId(panel.id);
   };
 
   const insertLibraryCabinet = (tpl: LibraryCabinetTemplate, multQty: number) => {
@@ -654,7 +728,15 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
     return (
       <div
         key={panel.id}
-        onClick={(e) => selectRow({ kind: 'panel', id: panel.id }, e)}
+        onMouseDown={(e) => handlePanelMouseDown(panel, e)}
+        onMouseEnter={() => handlePanelMouseEnter(panel)}
+        onClick={(e) => {
+          if (suppressNextClickRef.current) {
+            suppressNextClickRef.current = false;
+            return;
+          }
+          selectRow({ kind: 'panel', id: panel.id }, e);
+        }}
         onDoubleClick={() => onOpenEditPanelModal(panel)}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -663,7 +745,7 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
           }
           setContextMenu({ x: e.clientX, y: e.clientY, item: { kind: 'panel', id: panel.id } });
         }}
-        className={`flex items-center text-[11.5px] h-[22px] cursor-pointer text-[#3f5089] ${
+        className={`flex items-center text-[11.5px] h-[22px] cursor-pointer select-none text-[#3f5089] ${
           effectiveDisabled ? 'line-through opacity-50' : ''
         } ${rowHighlightClass}`}
       >
@@ -937,6 +1019,15 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
   const rootEdging = edgingItems.filter((e) => !e.groupId);
   const rootHardware = hardware.filter((h) => !h.groupId);
   const rootLabour = labour.filter((l) => !l.groupId);
+
+  const visiblePanelIds: string[] = [];
+  const collectGroupPanels = (grp: GroupItem) => {
+    if (grp.collapsed) return;
+    for (const cg of groups.filter((g) => g.parentGroupId === grp.id)) collectGroupPanels(cg);
+    for (const p of sortPanels(panels.filter((x) => x.groupId === grp.id))) visiblePanelIds.push(p.id);
+  };
+  for (const g of rootGroups) collectGroupPanels(g);
+  for (const p of rootPanels) visiblePanelIds.push(p.id);
 
   return (
     <div className="flex-1 flex min-h-0 bg-[#ffffff] text-[#000] font-sans text-[12px] select-none px-[4px] pb-[4px] gap-[4px]">
