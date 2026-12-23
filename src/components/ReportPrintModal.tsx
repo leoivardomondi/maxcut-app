@@ -1738,6 +1738,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
       isOffcut: boolean;
     }[] = [];
 
+    const panelById = new Map(panels.map((pl) => [pl.id, pl]));
     const sheetsByMat = new Map<string, number>();
     const panelsByMat = new Map<string, number>();
     optimizationResult.sheets.forEach((s) => {
@@ -1761,9 +1762,13 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
           const lenStr = formatDimension(p.cutLength, unit, true);
           const widStr = formatDimension(p.cutWidth, unit, true);
 
+          const livePanel = panelById.get(p.panelId);
+          const liveTitle = (livePanel?.name ?? p.name ?? '').trim();
+          const liveNotes = (livePanel?.notes ?? p.notes ?? '').trim();
+
           records.push({
-            title: p.name || '',
-            group: p.groupTag || '',
+            title: liveTitle,
+            group: livePanel?.groupTag ?? p.groupTag ?? '',
             material: sheet.materialName,
             cutLengthStr: lenStr,
             cutWidthStr: widStr,
@@ -1774,8 +1779,8 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
             edgW1: p.edging.width1 ? edgingMap[p.edging.width1]?.name || 'E' : '',
             edgW2: p.edging.width2 ? edgingMap[p.edging.width2]?.name || 'E' : '',
             grain: p.grain,
-            notes: p.notes || `${jobCode}:${p.name}`,
-            rawNotes: p.notes || '',
+            notes: liveNotes || `${jobCode}:${liveTitle}`,
+            rawNotes: liveNotes,
             symbol: p.panelUniqueNumber ?? idx + 1,
             sheetIndex: sIdx,
             sheetTotalForMaterial: sTot,
@@ -1922,7 +1927,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
           <div style="width:60mm;height:40mm;box-sizing:border-box;padding:1.8mm 2mm;background:#fff;page-break-inside:avoid;font-family:Arial,sans-serif;color:#000;display:flex;flex-direction:column;justify-content:space-between;font-size:7.6pt;line-height:1.15;overflow:hidden;">
             <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Reference - ${esc(jobDetails.jobReference || jobCode)}</div>
             <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Client Name - ${esc(jobDetails.customerName || '')}</div>
-            <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Panel - ${esc(rec.title)}</div>
+            <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Panel - ${esc(titleWithNotes)}</div>
             <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(rec.material)}</div>
             <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">L : ${esc(rec.cutLengthStr)} (${esc(eL1)} - ${esc(eL2)})</div>
             <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">W : ${esc(rec.cutWidthStr)} (${esc(eW1)} - ${esc(eW2)})</div>
@@ -1979,7 +1984,7 @@ export const ReportPrintModal: React.FC<ReportPrintModalProps> = ({
       if (tpl.variant === 'a4_33') {
         return `
           <div style="width:70mm;height:25.4mm;box-sizing:border-box;padding:1.5mm 2.5mm;background:#fff;page-break-inside:avoid;font-family:Arial,sans-serif;color:#000;display:flex;align-items:center;justify-content:space-between;gap:2mm;overflow:hidden;">
-            <div style="flex:1;min-width:0;text-align:center;font-size:8pt;line-height:1.2;word-break:break-word;">${esc(rec.title)}</div>
+            <div style="flex:1;min-width:0;text-align:center;font-size:8pt;line-height:1.2;word-break:break-word;">${esc(titleWithNotes)}</div>
             <div style="width:18mm;flex-shrink:0;text-align:center;font-size:8pt;line-height:1.6;">
               <div>${esc(rec.cutLengthStr)}</div>
               <div>${esc(rec.cutWidthStr)}</div>
