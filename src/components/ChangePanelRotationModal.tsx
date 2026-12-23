@@ -10,6 +10,7 @@ interface ChangePanelRotationModalProps {
   setPanels: React.Dispatch<React.SetStateAction<PanelItem[]>>;
   materials: SheetMaterial[];
   selectedPanelId?: string | null;
+  selectedIds?: string[];
 }
 
 export type PanelRotationChoice =
@@ -35,7 +36,12 @@ export const ChangePanelRotationModal: React.FC<ChangePanelRotationModalProps> =
   setPanels,
   materials,
   selectedPanelId,
+  selectedIds,
 }) => {
+  const selectedIdSet = useMemo(
+    () => new Set(selectedIds && selectedIds.length > 0 ? selectedIds : selectedPanelId ? [selectedPanelId] : []),
+    [selectedIds, selectedPanelId]
+  );
   const [scope, setScope] = useState<'all' | 'selected'>('all');
   const [filterByName, setFilterByName] = useState(true);
   const [filterByHasGrain, setFilterByHasGrain] = useState(true);
@@ -46,8 +52,11 @@ export const ChangePanelRotationModal: React.FC<ChangePanelRotationModalProps> =
   const [editedChoices, setEditedChoices] = useState<Record<string, PanelRotationChoice>>({});
 
   useEffect(() => {
-    if (isOpen) setEditedChoices({});
-  }, [isOpen]);
+    if (isOpen) {
+      setScope(selectedIdSet.size > 1 ? 'selected' : 'all');
+      setEditedChoices({});
+    }
+  }, [isOpen, selectedIdSet]);
 
   const materialMap = useMemo(() => {
     return new Map<string, SheetMaterial>(materials.map((m) => [m.id, m]));
@@ -55,11 +64,11 @@ export const ChangePanelRotationModal: React.FC<ChangePanelRotationModalProps> =
 
   const targetPanels = useMemo(() => {
     return scope === 'selected'
-      ? selectedPanelId
-        ? panels.filter((p) => p.id === selectedPanelId)
+      ? selectedIdSet.size > 0
+        ? panels.filter((p) => selectedIdSet.has(p.id))
         : []
       : panels;
-  }, [panels, scope, selectedPanelId]);
+  }, [panels, scope, selectedIdSet]);
 
   // Compute rows grouped according to Filter By checkboxes
   const rows: RotationRow[] = useMemo(() => {

@@ -65,7 +65,71 @@ interface InputItemsTabProps {
   onViewOccurrencesOnLayouts?: (panelId: string) => void;
 }
 
-type SortKey = 'none' | 'name' | 'length' | 'qty' | 'material';
+type SortKey = 'none' | 'name' | 'length' | 'qty' | 'material' | 'notes';
+type InputColumnId = 'name' | 'dimensions' | 'sizeOnSheet' | 'quantity' | 'material' | 'edging' | 'notes';
+
+const DEFAULT_COLUMN_ORDER: InputColumnId[] = [
+  'name',
+  'dimensions',
+  'sizeOnSheet',
+  'quantity',
+  'material',
+  'edging',
+  'notes',
+];
+
+const COLUMN_META: Record<
+  InputColumnId,
+  { label: string; defaultWidth: number; minWidth: number; sortKey?: SortKey }
+> = {
+  name: { label: 'Name', defaultWidth: 220, minWidth: 110, sortKey: 'name' },
+  dimensions: { label: 'Dimensions', defaultWidth: 155, minWidth: 95, sortKey: 'length' },
+  sizeOnSheet: { label: 'Size On Sheet', defaultWidth: 105, minWidth: 75 },
+  quantity: { label: 'Quantity', defaultWidth: 65, minWidth: 50, sortKey: 'qty' },
+  material: { label: 'Material', defaultWidth: 180, minWidth: 95, sortKey: 'material' },
+  edging: { label: 'Edging', defaultWidth: 300, minWidth: 110 },
+  notes: { label: 'Notes', defaultWidth: 180, minWidth: 80, sortKey: 'notes' },
+};
+
+const COL_ORDER_STORAGE_KEY = 'maxcut_input_columns_order_v1';
+const COL_WIDTHS_STORAGE_KEY = 'maxcut_input_columns_widths_v1';
+
+function loadColumnOrder(): InputColumnId[] {
+  try {
+    const raw = localStorage.getItem(COL_ORDER_STORAGE_KEY);
+    if (!raw) return DEFAULT_COLUMN_ORDER;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return DEFAULT_COLUMN_ORDER;
+    const valid = parsed.filter((id): id is InputColumnId =>
+      DEFAULT_COLUMN_ORDER.includes(id as InputColumnId)
+    );
+    const missing = DEFAULT_COLUMN_ORDER.filter((id) => !valid.includes(id));
+    return [...valid, ...missing];
+  } catch {
+    return DEFAULT_COLUMN_ORDER;
+  }
+}
+
+function loadColumnWidths(): Record<InputColumnId, number> {
+  const defaults = Object.fromEntries(
+    DEFAULT_COLUMN_ORDER.map((id) => [id, COLUMN_META[id].defaultWidth])
+  ) as Record<InputColumnId, number>;
+  try {
+    const raw = localStorage.getItem(COL_WIDTHS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return defaults;
+    for (const id of DEFAULT_COLUMN_ORDER) {
+      const n = Number(parsed[id]);
+      if (Number.isFinite(n) && n >= COLUMN_META[id].minWidth && n <= 1200) {
+        defaults[id] = Math.round(n);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return defaults;
+}
 
 export const InputItemsTab: React.FC<InputItemsTabProps> = ({
   selectedPanelId,
@@ -139,6 +203,73 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>('none');
   const [sortAsc, setSortAsc] = useState(true);
+  const [colOrder, setColOrder] = useState<InputColumnId[]>(loadColumnOrder);
+  const [colWidths, setColWidths] = useState<Record<InputColumnId, number>>(loadColumnWidths);
+  const [dragColId, setDragColId] = useState<InputColumnId | null>(null);
+  const [dragOverColId, setDragOverColId] = useState<InputColumnId | null>(null);
+  const [resizingColId, setResizingColId] = useState<InputColumnId | null>(null);
+  const resizeStateRef = useRef<{ colId: InputColumnId; startX: number; startWidth: number } | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(COL_ORDER_STORAGE_KEY, JSON.stringify(colOrder));
+    } catch {
+      // ignore storage errors
+    }
+  }, [colOrder]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(COL_WIDTHS_STORAGE_KEY, JSON.stringify(colWidths));
+    } catch {
+      // ignore storage errors
+    }
+  }, [colWidths]);
+
+  const startColumnResize = (colId: InputColumnId, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    resizeStateRef.current = { colId, startX: e.clientX, startWidth: colWidths[colId] };
+    setResizingColId(colId);
+    const onMove = (ev: MouseEvent) => {
+      const st = resizeStateRef.current;
+      if (!st) return;
+      const next = Math.max(
+        COLUMN_META[st.colId].minWidth,
+        Math.min(1200, Math.round(st.startWidth + (ev.clientX - st.startX)))
+      );
+      setColWidths((prev) => (prev[st.colId] === next ? prev : { ...prev, [st.colId]: next }));
+    };
+    const onUp = () => {
+      resizeStateRef.current = null;
+      setResizingColId(null);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const handleColumnDrop = (targetId: InputColumnId) => {
+    if (!dragColId || dragColId === targetId) {
+      setDragColId(null);
+      setDragOverColId(null);
+      return;
+    }
+    setColOrder((prev) => {
+      const next = prev.filter((id) => id !== dragColId);
+      const targetIdx = next.indexOf(targetId);
+      next.splice(targetIdx, 0, dragColId);
+      return next;
+    });
+    setDragColId(null);
+    setDragOverColId(null);
+  };
+
+  const totalTableWidth = useMemo(
+    () => colOrder.reduce((sum, id) => sum + colWidths[id], 0),
+    [colOrder, colWidths]
+  );
 
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -434,6 +565,8 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
         const ma = materials.find((m) => m.id === a.materialId)?.name || '';
         const mb = materials.find((m) => m.id === b.materialId)?.name || '';
         cmp = ma.localeCompare(mb);
+      } else if (sortKey === 'notes') {
+        cmp = (a.notes || '').localeCompare(b.notes || '');
       }
       return sortAsc ? cmp : -cmp;
     });
@@ -534,61 +667,93 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
           effectiveDisabled ? 'line-through opacity-50' : ''
         } ${rowHighlightClass}`}
       >
-        <div
-          className="w-[240px] shrink-0 px-2 flex items-center gap-1.5 truncate relative h-full"
-          style={{ paddingLeft: `${18 + indentLevel * 16}px` }}
-        >
-          {/* Keep the left tree-line + icon gutter crisp white like Original MaxCut */}
-          <span
-            className="pointer-events-none absolute left-0 top-0 bottom-0 bg-white"
-            style={{ width: `${36 + indentLevel * 16}px` }}
-          />
-          <span
-            className="pointer-events-none absolute top-0 bottom-0 border-l border-[#cccccc]"
-            style={{ left: `${9 + indentLevel * 16}px` }}
-          />
-          <span
-            className="pointer-events-none absolute top-1/2 w-[7px] border-t border-[#cccccc]"
-            style={{ left: `${9 + indentLevel * 16}px` }}
-          />
-          <img src="/icons/maxcut/panel.png" alt="" className="relative z-[1] w-[15px] h-[15px] object-contain shrink-0" />
-          <span className="truncate">{panel.name}</span>
-          {(grooveCount > 0 || holeCount > 0) && (
-            <span
-              className="text-[9px] px-1 rounded bg-[#ede9fe] text-[#5b21b6] shrink-0"
-              title={`${grooveCount} groove(s), ${holeCount} hole(s)`}
-            >
-              {grooveCount > 0 ? `G${grooveCount}` : ''}
-              {holeCount > 0 ? ` H${holeCount}` : ''}
-            </span>
-          )}
-        </div>
-        <div className="w-[165px] shrink-0 px-2 truncate">
-          {formatDimension(panel.length, unit, true)} x {formatDimension(panel.width, unit, true)}
-        </div>
-        <div className="w-[100px] shrink-0 px-1.5 text-center truncate">
-          {hasDifferentCutSize
-            ? `${formatDimension(dims.cutLength, unit, true)} x ${formatDimension(dims.cutWidth, unit, true)}`
-            : '-'}
-        </div>
-        <div className="w-[65px] shrink-0 px-2 truncate">
-          {panel.quantity}
-          {grpMult.multiplier > 1 && (
-            <span className="text-[10px] text-[#b45309] ml-0.5">({panel.quantity * grpMult.multiplier})</span>
-          )}
-        </div>
-        <div className="w-[185px] shrink-0 px-2 truncate" title={mat?.name || panel.materialId || ''}>
-          {mat?.name || panel.materialId || ''}
-        </div>
-        <div className="flex-1 min-w-[420px] px-2 flex items-center justify-between gap-2 whitespace-nowrap">
-          <span>{edgeFormatted}</span>
-          {panel.grainMatchGroup && (
-            <span className="text-[9.5px] px-1 bg-[#fef3c7] border border-[#f59e0b] text-[#92400e] rounded shrink-0">
-              GM:{panel.grainMatchGroup}
-              {panel.grainMatchPosition ? ` (${panel.grainMatchPosition})` : ''}
-            </span>
-          )}
-        </div>
+        {colOrder.map((colId) => {
+          const w = colWidths[colId];
+          if (colId === 'name') {
+            return (
+              <div
+                key={colId}
+                className="shrink-0 px-2 flex items-center gap-1.5 truncate relative h-full"
+                style={{ width: w, paddingLeft: `${18 + indentLevel * 16}px` }}
+              >
+                <span
+                  className="pointer-events-none absolute left-0 top-0 bottom-0 bg-white"
+                  style={{ width: `${36 + indentLevel * 16}px` }}
+                />
+                <span
+                  className="pointer-events-none absolute top-0 bottom-0 border-l border-[#cccccc]"
+                  style={{ left: `${9 + indentLevel * 16}px` }}
+                />
+                <span
+                  className="pointer-events-none absolute top-1/2 w-[7px] border-t border-[#cccccc]"
+                  style={{ left: `${9 + indentLevel * 16}px` }}
+                />
+                <img src="/icons/maxcut/panel.png" alt="" className="relative z-[1] w-[15px] h-[15px] object-contain shrink-0" />
+                <span className="truncate" title={panel.name}>{panel.name}</span>
+                {(grooveCount > 0 || holeCount > 0) && (
+                  <span
+                    className="text-[9px] px-1 rounded bg-[#ede9fe] text-[#5b21b6] shrink-0"
+                    title={`${grooveCount} groove(s), ${holeCount} hole(s)`}
+                  >
+                    {grooveCount > 0 ? `G${grooveCount}` : ''}
+                    {holeCount > 0 ? ` H${holeCount}` : ''}
+                  </span>
+                )}
+              </div>
+            );
+          }
+          if (colId === 'dimensions') {
+            return (
+              <div key={colId} style={{ width: w }} className="shrink-0 px-2 truncate">
+                {formatDimension(panel.length, unit, true)} x {formatDimension(panel.width, unit, true)}
+              </div>
+            );
+          }
+          if (colId === 'sizeOnSheet') {
+            return (
+              <div key={colId} style={{ width: w }} className="shrink-0 px-1.5 text-center truncate">
+                {hasDifferentCutSize
+                  ? `${formatDimension(dims.cutLength, unit, true)} x ${formatDimension(dims.cutWidth, unit, true)}`
+                  : '-'}
+              </div>
+            );
+          }
+          if (colId === 'quantity') {
+            return (
+              <div key={colId} style={{ width: w }} className="shrink-0 px-2 truncate">
+                {panel.quantity}
+                {grpMult.multiplier > 1 && (
+                  <span className="text-[10px] text-[#b45309] ml-0.5">({panel.quantity * grpMult.multiplier})</span>
+                )}
+              </div>
+            );
+          }
+          if (colId === 'material') {
+            return (
+              <div key={colId} style={{ width: w }} className="shrink-0 px-2 truncate" title={mat?.name || panel.materialId || ''}>
+                {mat?.name || panel.materialId || ''}
+              </div>
+            );
+          }
+          if (colId === 'edging') {
+            return (
+              <div key={colId} style={{ width: w }} className="shrink-0 px-2 flex items-center justify-between gap-2 overflow-hidden">
+                <span className="truncate" title={edgeFormatted}>{edgeFormatted}</span>
+                {panel.grainMatchGroup && (
+                  <span className="text-[9.5px] px-1 bg-[#fef3c7] border border-[#f59e0b] text-[#92400e] rounded shrink-0">
+                    GM:{panel.grainMatchGroup}
+                    {panel.grainMatchPosition ? ` (${panel.grainMatchPosition})` : ''}
+                  </span>
+                )}
+              </div>
+            );
+          }
+          return (
+            <div key={colId} style={{ width: w }} className="shrink-0 px-2 truncate text-[#444]" title={panel.notes || ''}>
+              {panel.notes || ''}
+            </div>
+          );
+        })}
       </div>
     );
   };
@@ -672,18 +837,23 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
           item.enabled === false ? 'line-through opacity-50' : ''
         } ${isSel ? 'bg-[#b1d6f0] text-[#283566]' : 'bg-white hover:bg-[#e8f2fc]'}`}
       >
-        <div
-          className="w-[210px] shrink-0 px-2 flex items-center gap-1.5 truncate"
-          style={{ paddingLeft: `${8 + indentLevel * 16}px` }}
-        >
-          <img src="/icons/maxcut/edging.png" alt="" className="w-[15px] h-[15px] object-contain shrink-0" />
-          <span className="truncate">{item.name}</span>
-        </div>
-        <div className="w-[155px] shrink-0 px-2 truncate">{formatDimension(item.length, unit, true)}</div>
-        <div className="w-[115px] shrink-0 px-1.5 truncate">-</div>
-        <div className="w-[55px] shrink-0 px-1.5 truncate">{item.quantity}</div>
-        <div className="w-[175px] shrink-0 px-2 truncate">{mat?.name || 'Edging'}</div>
-        <div className="flex-1 px-2 truncate">{item.machiningCharge || mat?.name || '-'}</div>
+        {colOrder.map((colId) => {
+          const w = colWidths[colId];
+          if (colId === 'name') {
+            return (
+              <div key={colId} className="shrink-0 px-2 flex items-center gap-1.5 truncate" style={{ width: w, paddingLeft: `${8 + indentLevel * 16}px` }}>
+                <img src="/icons/maxcut/edging.png" alt="" className="w-[15px] h-[15px] object-contain shrink-0" />
+                <span className="truncate">{item.name}</span>
+              </div>
+            );
+          }
+          if (colId === 'dimensions') return <div key={colId} style={{ width: w }} className="shrink-0 px-2 truncate">{formatDimension(item.length, unit, true)}</div>;
+          if (colId === 'sizeOnSheet') return <div key={colId} style={{ width: w }} className="shrink-0 px-1.5 text-center truncate">-</div>;
+          if (colId === 'quantity') return <div key={colId} style={{ width: w }} className="shrink-0 px-2 truncate">{item.quantity}</div>;
+          if (colId === 'material') return <div key={colId} style={{ width: w }} className="shrink-0 px-2 truncate">{mat?.name || 'Edging'}</div>;
+          if (colId === 'edging') return <div key={colId} style={{ width: w }} className="shrink-0 px-2 truncate">{item.machiningCharge || mat?.name || '-'}</div>;
+          return <div key={colId} style={{ width: w }} className="shrink-0 px-2 truncate text-[#444]" title={item.notes || ''}>{item.notes || ''}</div>;
+        })}
       </div>
     );
   };
@@ -704,18 +874,23 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
           hw.enabled === false ? 'line-through opacity-50' : ''
         } ${isSel ? 'bg-[#b1d6f0] text-[#283566]' : 'bg-white hover:bg-[#e8f2fc]'}`}
       >
-        <div
-          className="w-[210px] shrink-0 px-2 flex items-center gap-1.5 truncate"
-          style={{ paddingLeft: `${8 + indentLevel * 16}px` }}
-        >
-          <img src="/icons/maxcut/hardware.png" alt="" className="w-[15px] h-[15px] object-contain shrink-0" />
-          <span className="truncate">{hw.name}</span>
-        </div>
-        <div className="w-[155px] shrink-0 px-2 text-[#555] truncate">{hw.code || '-'}</div>
-        <div className="w-[115px] shrink-0 px-1.5">-</div>
-        <div className="w-[55px] shrink-0 px-1.5">{hw.quantity}</div>
-        <div className="w-[175px] shrink-0 px-2 truncate">Hardware ({hw.unitDescription || 'each'})</div>
-        <div className="flex-1 px-2 text-[#555] truncate">{hw.notes || '-'}</div>
+        {colOrder.map((colId) => {
+          const w = colWidths[colId];
+          if (colId === 'name') {
+            return (
+              <div key={colId} className="shrink-0 px-2 flex items-center gap-1.5 truncate" style={{ width: w, paddingLeft: `${8 + indentLevel * 16}px` }}>
+                <img src="/icons/maxcut/hardware.png" alt="" className="w-[15px] h-[15px] object-contain shrink-0" />
+                <span className="truncate">{hw.name}</span>
+              </div>
+            );
+          }
+          if (colId === 'dimensions') return <div key={colId} style={{ width: w }} className="shrink-0 px-2 text-[#555] truncate">{hw.code || '-'}</div>;
+          if (colId === 'sizeOnSheet') return <div key={colId} style={{ width: w }} className="shrink-0 px-1.5 text-center">-</div>;
+          if (colId === 'quantity') return <div key={colId} style={{ width: w }} className="shrink-0 px-2">{hw.quantity}</div>;
+          if (colId === 'material') return <div key={colId} style={{ width: w }} className="shrink-0 px-2 truncate">Hardware ({hw.unitDescription || 'each'})</div>;
+          if (colId === 'edging') return <div key={colId} style={{ width: w }} className="shrink-0 px-2 text-[#555] truncate">-</div>;
+          return <div key={colId} style={{ width: w }} className="shrink-0 px-2 text-[#555] truncate" title={hw.notes || ''}>{hw.notes || ''}</div>;
+        })}
       </div>
     );
   };
@@ -736,18 +911,23 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
           lab.enabled === false ? 'line-through opacity-50' : ''
         } ${isSel ? 'bg-[#b1d6f0] text-[#283566]' : 'bg-white hover:bg-[#e8f2fc]'}`}
       >
-        <div
-          className="w-[210px] shrink-0 px-2 flex items-center gap-1.5 truncate"
-          style={{ paddingLeft: `${8 + indentLevel * 16}px` }}
-        >
-          <img src="/icons/maxcut/labour.png" alt="" className="w-[15px] h-[15px] object-contain shrink-0" />
-          <span className="truncate">{lab.name}</span>
-        </div>
-        <div className="w-[155px] shrink-0 px-2 text-[#555] truncate">{lab.calcMode || 'per_hour'}</div>
-        <div className="w-[115px] shrink-0 px-1.5">-</div>
-        <div className="w-[55px] shrink-0 px-1.5">{lab.quantity}</div>
-        <div className="w-[175px] shrink-0 px-2 truncate">Labor ({lab.unitDescription || 'hours'})</div>
-        <div className="flex-1 px-2 text-[#555] truncate">{lab.notes || '-'}</div>
+        {colOrder.map((colId) => {
+          const w = colWidths[colId];
+          if (colId === 'name') {
+            return (
+              <div key={colId} className="shrink-0 px-2 flex items-center gap-1.5 truncate" style={{ width: w, paddingLeft: `${8 + indentLevel * 16}px` }}>
+                <img src="/icons/maxcut/labour.png" alt="" className="w-[15px] h-[15px] object-contain shrink-0" />
+                <span className="truncate">{lab.name}</span>
+              </div>
+            );
+          }
+          if (colId === 'dimensions') return <div key={colId} style={{ width: w }} className="shrink-0 px-2 text-[#555] truncate">{lab.calcMode || 'per_hour'}</div>;
+          if (colId === 'sizeOnSheet') return <div key={colId} style={{ width: w }} className="shrink-0 px-1.5 text-center">-</div>;
+          if (colId === 'quantity') return <div key={colId} style={{ width: w }} className="shrink-0 px-2">{lab.quantity}</div>;
+          if (colId === 'material') return <div key={colId} style={{ width: w }} className="shrink-0 px-2 truncate">Labor ({lab.unitDescription || 'hours'})</div>;
+          if (colId === 'edging') return <div key={colId} style={{ width: w }} className="shrink-0 px-2 text-[#555] truncate">-</div>;
+          return <div key={colId} style={{ width: w }} className="shrink-0 px-2 text-[#555] truncate" title={lab.notes || ''}>{lab.notes || ''}</div>;
+        })}
       </div>
     );
   };
@@ -929,47 +1109,78 @@ export const InputItemsTab: React.FC<InputItemsTabProps> = ({
 
         {/* Main Scrollable Grid (Sticky Headers + Rows with real Horizontal & Vertical Scrollbars) */}
         <div className="flex-1 min-h-0 relative overflow-auto bg-[#ffffff]">
-          <div className={isEmptyJob ? 'h-full flex flex-col' : 'min-w-[1180px] w-full'}>
-            {/* Exact 6 Column Headers matching Real MaxCut */}
+          <div
+            className={isEmptyJob ? 'h-full flex flex-col' : 'w-full'}
+            style={isEmptyJob ? undefined : { minWidth: totalTableWidth }}
+          >
+            {/* Resizable & Drag-to-Reorder Column Headers (including Notes) */}
             <div
-              className={`sticky top-0 z-10 flex items-center border-b border-[#f0f0f0] bg-[#ffffff] text-[11px] h-[22px] shrink-0 ${
+              className={`sticky top-0 z-10 flex items-center border-b border-[#e5e5e5] bg-[#ffffff] text-[11px] h-[22px] shrink-0 ${
                 isEmptyJob ? 'text-[#cccccc]' : 'text-[#222]'
               }`}
             >
-              <button
-                type="button"
-                onClick={() => toggleSort('name')}
-                className="w-[240px] shrink-0 px-2 h-full text-center font-normal border-r border-[#f2f2f2] whitespace-nowrap hover:bg-[#eaf4ff]"
-              >
-                Name {sortKey === 'name' ? (sortAsc ? '▲' : '▼') : ''}
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleSort('length')}
-                className="w-[165px] shrink-0 px-2 h-full text-center font-normal border-r border-[#f2f2f2] whitespace-nowrap hover:bg-[#eaf4ff]"
-              >
-                Dimensions {sortKey === 'length' ? (sortAsc ? '▲' : '▼') : ''}
-              </button>
-              <div className="w-[100px] shrink-0 px-2 h-full flex items-center justify-center font-normal border-r border-[#f2f2f2] whitespace-nowrap">
-                Size On Sheet
-              </div>
-              <button
-                type="button"
-                onClick={() => toggleSort('qty')}
-                className="w-[65px] shrink-0 px-1.5 h-full text-center font-normal border-r border-[#f2f2f2] whitespace-nowrap hover:bg-[#eaf4ff]"
-              >
-                Quantity {sortKey === 'qty' ? (sortAsc ? '▲' : '▼') : ''}
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleSort('material')}
-                className="w-[185px] shrink-0 px-2 h-full text-center font-normal border-r border-[#f2f2f2] whitespace-nowrap hover:bg-[#eaf4ff]"
-              >
-                Material {sortKey === 'material' ? (sortAsc ? '▲' : '▼') : ''}
-              </button>
-              <div className="flex-1 min-w-[420px] px-2 h-full flex items-center justify-center font-normal whitespace-nowrap">
-                Edging
-              </div>
+              {colOrder.map((colId) => {
+                const meta = COLUMN_META[colId];
+                const isDragging = dragColId === colId;
+                const isDragOver = dragOverColId === colId && dragColId !== colId;
+                return (
+                  <div
+                    key={colId}
+                    style={{ width: colWidths[colId] }}
+                    draggable={!resizingColId}
+                    onDragStart={(e) => {
+                      if (resizingColId) {
+                        e.preventDefault();
+                        return;
+                      }
+                      setDragColId(colId);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', colId);
+                    }}
+                    onDragOver={(e) => {
+                      if (!dragColId) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragOverColId !== colId) setDragOverColId(colId);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverColId === colId) setDragOverColId(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      handleColumnDrop(colId);
+                    }}
+                    onDragEnd={() => {
+                      setDragColId(null);
+                      setDragOverColId(null);
+                    }}
+                    onClick={() => {
+                      if (meta.sortKey) toggleSort(meta.sortKey);
+                    }}
+                    title="Click to sort · Drag header to move column · Drag right edge to resize"
+                    className={`relative shrink-0 h-full px-2 flex items-center justify-center font-normal border-r border-[#ececec] whitespace-nowrap select-none cursor-grab active:cursor-grabbing hover:bg-[#eaf4ff] ${
+                      isDragging ? 'opacity-45 bg-[#dceeff]' : ''
+                    } ${isDragOver ? 'border-l-2 border-l-[#0078d7] bg-[#e5f1fb]' : ''}`}
+                  >
+                    <span className="truncate">
+                      {meta.label}
+                      {meta.sortKey && sortKey === meta.sortKey ? (sortAsc ? ' ▲' : ' ▼') : ''}
+                    </span>
+                    <span
+                      role="separator"
+                      aria-orientation="vertical"
+                      title="Drag to resize column (double-click to reset)"
+                      onMouseDown={(e) => startColumnResize(colId, e)}
+                      onClick={(e) => e.stopPropagation()}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        setColWidths((prev) => ({ ...prev, [colId]: meta.defaultWidth }));
+                      }}
+                      className="absolute right-0 top-0 bottom-0 w-[6px] cursor-col-resize hover:bg-[#0078d7]/40 z-20"
+                    />
+                  </div>
+                );
+              })}
             </div>
 
             {isEmptyJob ? (

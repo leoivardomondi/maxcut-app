@@ -12,6 +12,7 @@ interface ChangeMaterialsModalProps {
   materials: SheetMaterial[];
   edgingMaterials: EdgingMaterial[];
   selectedPanelId?: string | null;
+  selectedIds?: string[];
 }
 
 interface MaterialRowItem {
@@ -29,7 +30,12 @@ export const ChangeMaterialsModal: React.FC<ChangeMaterialsModalProps> = ({
   materials,
   edgingMaterials,
   selectedPanelId,
+  selectedIds,
 }) => {
+  const selectedIdSet = useMemo(
+    () => new Set(selectedIds && selectedIds.length > 0 ? selectedIds : selectedPanelId ? [selectedPanelId] : []),
+    [selectedIds, selectedPanelId]
+  );
   // Scope: 'all' vs 'selected'
   const [scope, setScope] = useState<'all' | 'selected'>('all');
   const [filterByName, setFilterByName] = useState(true);
@@ -45,17 +51,18 @@ export const ChangeMaterialsModal: React.FC<ChangeMaterialsModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      setScope(selectedIdSet.size > 1 ? 'selected' : 'all');
       setReplacements({});
       setSelectorState(null);
     }
-  }, [isOpen]);
+  }, [isOpen, selectedIdSet]);
 
   // Collect unique Sheet and Edging materials currently used in panels, sorted by type (Sheet first, then Edging)
   const usedMaterialRows = useMemo<MaterialRowItem[]>(() => {
     const targetPanels =
       scope === 'selected'
-        ? selectedPanelId
-          ? panels.filter((p) => p.id === selectedPanelId)
+        ? selectedIdSet.size > 0
+          ? panels.filter((p) => selectedIdSet.has(p.id))
           : []
         : panels;
 
@@ -98,14 +105,14 @@ export const ChangeMaterialsModal: React.FC<ChangeMaterialsModalProps> = ({
     }
 
     return [...sheetRows, ...edgingRows];
-  }, [panels, materials, edgingMaterials, scope, selectedPanelId, replacements]);
+  }, [panels, materials, edgingMaterials, scope, selectedIdSet, replacements]);
 
   if (!isOpen) return null;
 
   const handleUpdate = () => {
     setPanels((prev) =>
       prev.map((p) => {
-        if (scope === 'selected' && p.id !== selectedPanelId) {
+        if (scope === 'selected' && !selectedIdSet.has(p.id)) {
           return p;
         }
 

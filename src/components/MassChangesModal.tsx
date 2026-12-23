@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { EdgingMaterial, GrainDirection, PanelItem, SheetMaterial, UnitSystem } from '../core/types';
 import { parseDimension } from '../core/units';
@@ -27,6 +27,8 @@ interface MassChangesModalProps {
   materials: SheetMaterial[];
   edgingMaterials: EdgingMaterial[];
   unit: UnitSystem;
+  selectedPanelId?: string | null;
+  selectedIds?: string[];
   initialSection?: MassChangeOption | null;
   onChangeMaterialsClick?: () => void;
   onChangePanelEdgingClick?: () => void;
@@ -43,6 +45,8 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
   materials,
   edgingMaterials,
   unit,
+  selectedPanelId,
+  selectedIds,
   initialSection,
   onChangeMaterialsClick,
   onChangePanelEdgingClick,
@@ -53,6 +57,14 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
   const [selectedOption, setSelectedOption] = useState<MassChangeOption>('Materials');
   const [activeSubView, setActiveSubView] = useState<MassChangeOption | null>(null);
 
+  const selectedIdSet = useMemo(() => {
+    const raw = selectedIds && selectedIds.length > 0 ? selectedIds : selectedPanelId ? [selectedPanelId] : [];
+    const panelIdSet = new Set(panels.map((p) => p.id));
+    return new Set(raw.filter((id) => panelIdSet.has(id)));
+  }, [selectedIds, selectedPanelId, panels]);
+
+  const [scope, setScope] = useState<'all' | 'selected'>('all');
+
   // Per-panel replacement maps (matching Real MaxCut)
   const [replacementNames, setReplacementNames] = useState<Record<string, string>>({});
   const [replacementNotes, setReplacementNotes] = useState<Record<string, string>>({});
@@ -62,6 +74,14 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
       setActiveSubView(null);
       return;
     }
+    setScope(selectedIdSet.size > 1 ? 'selected' : 'all');
+    setNameSetAll('');
+    setNameFind('');
+    setNameReplace('');
+    setNamePrefix('');
+    setNameSuffix('');
+    setNotesText('');
+    setNotesMode('replace');
     setReplacementNames(Object.fromEntries(panels.map((p) => [p.id, p.name])));
     setReplacementNotes(Object.fromEntries(panels.map((p) => [p.id, p.notes || ''])));
     if (initialSection) {
@@ -87,14 +107,20 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
     }
   }, [isOpen, initialSection]);
 
+  const targetPanels = useMemo(
+    () => (scope === 'selected' ? panels.filter((p) => selectedIdSet.has(p.id)) : panels),
+    [panels, scope, selectedIdSet]
+  );
+
   // Sub-view form states
   const [targetMaterialId, setTargetMaterialId] = useState<string>(materials[0]?.id || '');
+  const [nameSetAll, setNameSetAll] = useState<string>('');
   const [namePrefix, setNamePrefix] = useState<string>('');
   const [nameSuffix, setNameSuffix] = useState<string>('');
   const [nameFind, setNameFind] = useState<string>('');
   const [nameReplace, setNameReplace] = useState<string>('');
   const [notesText, setNotesText] = useState<string>('');
-  const [notesMode, setNotesMode] = useState<'replace' | 'append'>('replace');
+  const [notesMode, setNotesMode] = useState<'replace' | 'append' | 'clear'>('replace');
   const [targetEdgingId, setTargetEdgingId] = useState<string>(edgingMaterials[0]?.id || '');
   const [edgeSides, setEdgeSides] = useState<{ l1: boolean; l2: boolean; w1: boolean; w2: boolean }>({
     l1: true,
@@ -153,15 +179,21 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
 
   const handleApply = () => {
     if (!activeSubView) return;
+    const inScope = (p: PanelItem) => scope !== 'selected' || selectedIdSet.has(p.id);
 
     if (activeSubView === 'Materials') {
       if (targetMaterialId) {
-        setPanels((prev) => prev.map((p) => ({ ...p, materialId: targetMaterialId })));
+        setPanels((prev) => prev.map((p) => (inScope(p) ? { ...p, materialId: targetMaterialId } : p)));
       }
     } else if (activeSubView === 'Names') {
+      const hasSetAll = nameSetAll.trim().length > 0;
       const hasBulk = Boolean(nameFind || namePrefix || nameSuffix);
       setPanels((prev) =>
         prev.map((p) => {
+          if (!inScope(p)) return p;
+          if (hasSetAll) {
+            return { ...p, name: nameSetAll };
+          }
           const edited = replacementNames[p.id] ?? p.name;
           if (!hasBulk) return { ...p, name: edited };
           const base = nameFind ? edited.split(nameFind).join(nameReplace) : edited;
@@ -174,6 +206,10 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
     } else if (activeSubView === 'Notes') {
       setPanels((prev) =>
         prev.map((p) => {
+          if (!inScope(p)) return p;
+          if (notesMode === 'clear') {
+            return { ...p, notes: '' };
+          }
           const edited = replacementNotes[p.id] ?? (p.notes || '');
           if (!notesText) return { ...p, notes: edited };
           return {
@@ -190,6 +226,7 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
     } else if (activeSubView === 'Panel Edging') {
       setPanels((prev) =>
         prev.map((p) => {
+          if (!inScope(p)) return p;
           if (clearEdging) {
             return { ...p, edging: {} };
           }
@@ -202,36 +239,36 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
         })
       );
     } else if (activeSubView === 'Panel Rotation') {
-      setPanels((prev) => prev.map((p) => ({
+      setPanels((prev) => prev.map((p) => (inScope(p) ? {
         ...p,
         grain: rotationGrain,
         rotationMode: rotationGrain === 'none' ? 'always_allow'
           : rotationGrain === 'width' ? 'force_rotated' : 'never_rotate',
-      })));
+      } : p)));
     } else if (activeSubView === 'Quantities') {
       setPanels((prev) =>
-        prev.map((p) => ({
+        prev.map((p) => (inScope(p) ? {
           ...p,
           quantity:
             quantityMode === 'set'
               ? Math.max(1, quantityValue)
               : Math.max(1, Math.round(p.quantity * quantityValue)),
-        }))
+        } : p))
       );
     } else if (activeSubView === 'Panel Expansions') {
       const longIn = parseDimension(expansionLongStr, unit) ?? 0;
       const shortIn = parseDimension(expansionShortStr, unit) ?? 0;
       setPanels((prev) =>
-        prev.map((p) => ({
+        prev.map((p) => (inScope(p) ? {
           ...p,
           longExpansion: longIn,
           shortExpansion: shortIn,
-        }))
+        } : p))
       );
     } else if (activeSubView === 'Panel Grooving') {
       if (clearGrooving) {
         setPanels((prev) =>
-          prev.map((p) => ({ ...p, grooving: undefined, groovesList: [] }))
+          prev.map((p) => (inScope(p) ? { ...p, grooving: undefined, groovesList: [] } : p))
         );
       } else {
         const offsetIn = Math.max(0, parseDimension(grooveOffsetStr, unit) ?? 10 / 25.4);
@@ -239,7 +276,7 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
         const depthIn = Math.max(0.02, parseDimension(grooveDepthStr, unit) ?? 8 / 25.4);
         const dir = grooveEdge === 'length1' || grooveEdge === 'length2' ? 'length' : 'width';
         setPanels((prev) =>
-          prev.map((p) => ({
+          prev.map((p) => (inScope(p) ? {
             ...p,
             grooving: {
               enabled: true,
@@ -260,13 +297,13 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
                 autoLength: true,
               },
             ],
-          }))
+          } : p))
         );
       }
     } else if (activeSubView === 'Panel Holes') {
       if (clearHoles) {
         setPanels((prev) =>
-          prev.map((p) => ({ ...p, holes: undefined, holesList: [] }))
+          prev.map((p) => (inScope(p) ? { ...p, holes: undefined, holesList: [] } : p))
         );
       } else {
         const offsetIn = Math.max(0, parseDimension(holeOffsetStr, unit) ?? 22 / 25.4);
@@ -275,6 +312,7 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
         const depthIn = Math.max(0.05, parseDimension(holeDepthStr, unit) ?? 12 / 25.4);
         setPanels((prev) =>
           prev.map((p) => {
+            if (!inScope(p)) return p;
             const edgeSpan =
               holeEdge === 'length1' || holeEdge === 'length2' ? p.length : p.width;
             const secondX = Math.max(endDistIn, edgeSpan - endDistIn);
@@ -390,6 +428,32 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
               </div>
             ) : (
               <div className="p-4 min-h-[260px] bg-white text-[12px] space-y-3">
+                {activeSubView !== 'Names' && activeSubView !== 'Notes' && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#e5e5e5]">
+                    <span className="font-medium text-[#222]">Apply to:</span>
+                    <div className="flex items-center gap-4">
+                      <label className="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="massScopeOther"
+                          checked={scope === 'all'}
+                          onChange={() => setScope('all')}
+                        />
+                        <span>All Items ({panels.length})</span>
+                      </label>
+                      <label className={`flex items-center gap-1.5 ${selectedIdSet.size === 0 ? 'opacity-50' : 'cursor-pointer'}`}>
+                        <input
+                          type="radio"
+                          name="massScopeOther"
+                          disabled={selectedIdSet.size === 0}
+                          checked={scope === 'selected'}
+                          onChange={() => setScope('selected')}
+                        />
+                        <span>Selected Items ({selectedIdSet.size})</span>
+                      </label>
+                    </div>
+                  </div>
+                )}
                 {activeSubView === 'Materials' && (
                   <div className="space-y-3">
                     <p className="text-[#333]">
@@ -416,47 +480,46 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
 
                 {activeSubView === 'Names' && (
                   <div className="space-y-2.5">
-                    <p className="text-[#333] font-medium">
-                      Enter in your replacement names
-                    </p>
-                    <div className="max-h-[160px] overflow-y-auto border border-[#b8b8b8]">
-                      <table className="w-full border-collapse text-[11.5px]">
-                        <thead className="bg-[#f0f0f0] border-b border-[#ccc] sticky top-0">
-                          <tr>
-                            <th className="text-left px-2 py-1 font-normal">Name</th>
-                            <th className="text-left px-2 py-1 font-normal">New Name</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {panels.map((p) => (
-                            <tr key={p.id} className="border-b border-[#eee]">
-                              <td className="px-2 py-1 text-[#444] truncate max-w-[160px]" title={p.name}>
-                                {p.name}
-                              </td>
-                              <td className="px-2 py-1">
-                                <input
-                                  type="text"
-                                  value={replacementNames[p.id] ?? p.name}
-                                  onChange={(e) =>
-                                    setReplacementNames((prev) => ({
-                                      ...prev,
-                                      [p.id]: e.target.value,
-                                    }))
-                                  }
-                                  className="w-full h-[21px] px-1.5 border border-[#adadad] bg-white text-[11.5px]"
-                                />
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#e5e5e5]">
+                      <span className="font-medium text-[#222]">Apply to:</span>
+                      <div className="flex items-center gap-4">
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="radio"
+                            name="massScopeNames"
+                            checked={scope === 'all'}
+                            onChange={() => setScope('all')}
+                          />
+                          <span>All Items ({panels.length})</span>
+                        </label>
+                        <label className={`flex items-center gap-1.5 ${selectedIdSet.size === 0 ? 'opacity-50' : 'cursor-pointer'}`}>
+                          <input
+                            type="radio"
+                            name="massScopeNames"
+                            disabled={selectedIdSet.size === 0}
+                            checked={scope === 'selected'}
+                            onChange={() => setScope('selected')}
+                          />
+                          <span>Selected Items ({selectedIdSet.size})</span>
+                        </label>
+                      </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[#e5e5e5]">
+                    <div className="flex items-center gap-2">
+                      <label className="text-[#333] font-medium shrink-0">Set new name:</label>
+                      <input
+                        type="text"
+                        value={nameSetAll}
+                        onChange={(e) => setNameSetAll(e.target.value)}
+                        placeholder={`Enter new name for ${targetPanels.length} item(s)...`}
+                        className="flex-1 border border-[#7f9db9] bg-white px-2 py-1 text-[11.5px]"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
                       <input
                         type="text"
                         value={nameFind}
                         onChange={(e) => setNameFind(e.target.value)}
-                        placeholder="Bulk find text..."
+                        placeholder="Find text in existing names..."
                         className="border border-[#7f9db9] bg-white px-2 py-1 text-[11.5px]"
                       />
                       <input
@@ -470,50 +533,43 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
                         type="text"
                         value={namePrefix}
                         onChange={(e) => setNamePrefix(e.target.value)}
-                        placeholder="Bulk prefix..."
+                        placeholder="Add prefix..."
                         className="border border-[#7f9db9] bg-white px-2 py-1 text-[11.5px]"
                       />
                       <input
                         type="text"
                         value={nameSuffix}
                         onChange={(e) => setNameSuffix(e.target.value)}
-                        placeholder="Bulk suffix..."
+                        placeholder="Add suffix..."
                         className="border border-[#7f9db9] bg-white px-2 py-1 text-[11.5px]"
                       />
                     </div>
-                  </div>
-                )}
-
-                {activeSubView === 'Notes' && (
-                  <div className="space-y-2.5">
-                    <p className="text-[#333] font-medium">
-                      Enter in your replacement notes
-                    </p>
-                    <div className="max-h-[150px] overflow-y-auto border border-[#b8b8b8]">
+                    <div className="max-h-[160px] overflow-y-auto border border-[#b8b8b8]">
                       <table className="w-full border-collapse text-[11.5px]">
                         <thead className="bg-[#f0f0f0] border-b border-[#ccc] sticky top-0">
                           <tr>
-                            <th className="text-left px-2 py-1 font-normal w-[160px]">Name</th>
-                            <th className="text-left px-2 py-1 font-normal">Notes</th>
+                            <th className="text-left px-2 py-1 font-normal">Current Name</th>
+                            <th className="text-left px-2 py-1 font-normal">New Name</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {panels.map((p) => (
+                          {targetPanels.map((p) => (
                             <tr key={p.id} className="border-b border-[#eee]">
                               <td className="px-2 py-1 text-[#444] truncate max-w-[160px]" title={p.name}>
-                                {p.name}
+                                {p.name || '(blank)'}
                               </td>
                               <td className="px-2 py-1">
                                 <input
                                   type="text"
-                                  value={replacementNotes[p.id] ?? (p.notes || '')}
+                                  value={nameSetAll ? nameSetAll : (replacementNames[p.id] ?? p.name)}
+                                  disabled={Boolean(nameSetAll.trim())}
                                   onChange={(e) =>
-                                    setReplacementNotes((prev) => ({
+                                    setReplacementNames((prev) => ({
                                       ...prev,
                                       [p.id]: e.target.value,
                                     }))
                                   }
-                                  className="w-full h-[21px] px-1.5 border border-[#adadad] bg-white text-[11.5px]"
+                                  className="w-full h-[21px] px-1.5 border border-[#adadad] bg-white text-[11.5px] disabled:bg-[#f4f4f4]"
                                 />
                               </td>
                             </tr>
@@ -521,7 +577,36 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
                         </tbody>
                       </table>
                     </div>
-                    <div className="flex items-center gap-4 pt-1 border-t border-[#e5e5e5]">
+                  </div>
+                )}
+
+                {activeSubView === 'Notes' && (
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#e5e5e5]">
+                      <span className="font-medium text-[#222]">Apply to:</span>
+                      <div className="flex items-center gap-4">
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="radio"
+                            name="massScopeNotes"
+                            checked={scope === 'all'}
+                            onChange={() => setScope('all')}
+                          />
+                          <span>All Items ({panels.length})</span>
+                        </label>
+                        <label className={`flex items-center gap-1.5 ${selectedIdSet.size === 0 ? 'opacity-50' : 'cursor-pointer'}`}>
+                          <input
+                            type="radio"
+                            name="massScopeNotes"
+                            disabled={selectedIdSet.size === 0}
+                            checked={scope === 'selected'}
+                            onChange={() => setScope('selected')}
+                          />
+                          <span>Selected Items ({selectedIdSet.size})</span>
+                        </label>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
                       <label className="flex items-center gap-1.5 cursor-pointer">
                         <input
                           type="radio"
@@ -529,7 +614,7 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
                           checked={notesMode === 'replace'}
                           onChange={() => setNotesMode('replace')}
                         />
-                        <span>Replace all</span>
+                        <span>Set / Replace</span>
                       </label>
                       <label className="flex items-center gap-1.5 cursor-pointer">
                         <input
@@ -538,15 +623,74 @@ export const MassChangesModal: React.FC<MassChangesModalProps> = ({
                           checked={notesMode === 'append'}
                           onChange={() => setNotesMode('append')}
                         />
-                        <span>Append to all</span>
+                        <span>Append</span>
                       </label>
-                      <input
-                        type="text"
-                        value={notesText}
-                        onChange={(e) => setNotesText(e.target.value)}
-                        placeholder="Optional bulk note text..."
-                        className="flex-1 border border-[#7f9db9] bg-white px-2 py-1 text-[11.5px]"
-                      />
+                      <label className="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="notesMode"
+                          checked={notesMode === 'clear'}
+                          onChange={() => setNotesMode('clear')}
+                        />
+                        <span>Clear Notes</span>
+                      </label>
+                    </div>
+                    {notesMode !== 'clear' && (
+                      <div className="flex items-center gap-2">
+                        <label className="text-[#333] font-medium shrink-0">
+                          {notesMode === 'replace' ? 'New note:' : 'Append text:'}
+                        </label>
+                        <input
+                          type="text"
+                          value={notesText}
+                          onChange={(e) => setNotesText(e.target.value)}
+                          placeholder={`Enter note for ${targetPanels.length} item(s) (or edit rows below)...`}
+                          className="flex-1 border border-[#7f9db9] bg-white px-2 py-1 text-[11.5px]"
+                        />
+                      </div>
+                    )}
+                    <div className="max-h-[160px] overflow-y-auto border border-[#b8b8b8]">
+                      <table className="w-full border-collapse text-[11.5px]">
+                        <thead className="bg-[#f0f0f0] border-b border-[#ccc] sticky top-0">
+                          <tr>
+                            <th className="text-left px-2 py-1 font-normal w-[160px]">Name</th>
+                            <th className="text-left px-2 py-1 font-normal">Notes</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {targetPanels.map((p) => (
+                            <tr key={p.id} className="border-b border-[#eee]">
+                              <td className="px-2 py-1 text-[#444] truncate max-w-[160px]" title={p.name}>
+                                {p.name || '(blank)'}
+                              </td>
+                              <td className="px-2 py-1">
+                                <input
+                                  type="text"
+                                  disabled={notesMode === 'clear' || Boolean(notesText)}
+                                  value={
+                                    notesMode === 'clear'
+                                      ? ''
+                                      : notesText
+                                        ? notesMode === 'replace'
+                                          ? notesText
+                                          : (replacementNotes[p.id] ?? (p.notes || ''))
+                                            ? `${replacementNotes[p.id] ?? (p.notes || '')} | ${notesText}`
+                                            : notesText
+                                        : (replacementNotes[p.id] ?? (p.notes || ''))
+                                  }
+                                  onChange={(e) =>
+                                    setReplacementNotes((prev) => ({
+                                      ...prev,
+                                      [p.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="w-full h-[21px] px-1.5 border border-[#adadad] bg-white text-[11.5px] disabled:bg-[#f4f4f4]"
+                                />
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
                 )}

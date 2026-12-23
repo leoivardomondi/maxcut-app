@@ -2454,6 +2454,8 @@ const MainWorkspace: React.FC = () => {
         materials={materials}
         edgingMaterials={edgingMaterials}
         unit={unit}
+        selectedPanelId={selectedPanelId}
+        selectedIds={selectedIds}
         onChangeMaterialsClick={() => setChangeMaterialsModalOpen(true)}
         onChangePanelEdgingClick={() => setChangePanelEdgingModalOpen(true)}
         onChangeQuantitiesClick={() => setChangeQuantitiesModalOpen(true)}
@@ -2470,6 +2472,7 @@ const MainWorkspace: React.FC = () => {
         materials={materials}
         edgingMaterials={edgingMaterials}
         selectedPanelId={selectedPanelId}
+        selectedIds={selectedIds}
       />
 
       {/* MaxCut Change Panel Edging Dialog (Matches Screenshot!) */}
@@ -2480,6 +2483,7 @@ const MainWorkspace: React.FC = () => {
         setPanels={setPanels}
         edgingMaterials={edgingMaterials}
         selectedPanelId={selectedPanelId}
+        selectedIds={selectedIds}
       />
 
       {/* MaxCut Change Quantities Dialog (Matches Screenshot!) */}
@@ -2489,6 +2493,7 @@ const MainWorkspace: React.FC = () => {
         panels={panels}
         setPanels={setPanels}
         selectedPanelId={selectedPanelId}
+        selectedIds={selectedIds}
       />
 
       {/* MaxCut Change Panel Sizes Dialog (Matches Screenshot!) */}
@@ -2499,6 +2504,7 @@ const MainWorkspace: React.FC = () => {
         setPanels={setPanels}
         unit={unit}
         selectedPanelId={selectedPanelId}
+        selectedIds={selectedIds}
       />
 
       {/* MaxCut Change Panel Rotation Dialog (Matches Screenshot!) */}
@@ -2509,6 +2515,7 @@ const MainWorkspace: React.FC = () => {
         setPanels={setPanels}
         materials={materials}
         selectedPanelId={selectedPanelId}
+        selectedIds={selectedIds}
       />
 
       {/* MaxCut Grain Match Groups Dialog */}

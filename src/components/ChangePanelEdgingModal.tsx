@@ -10,6 +10,7 @@ interface ChangePanelEdgingModalProps {
   setPanels: React.Dispatch<React.SetStateAction<PanelItem[]>>;
   edgingMaterials: EdgingMaterial[];
   selectedPanelId?: string | null;
+  selectedIds?: string[];
 }
 
 type EdgePos = 'length1' | 'length2' | 'width1' | 'width2';
@@ -37,22 +38,30 @@ export const ChangePanelEdgingModal: React.FC<ChangePanelEdgingModalProps> = ({
   setPanels,
   edgingMaterials,
   selectedPanelId,
+  selectedIds,
 }) => {
+  const selectedIdSet = useMemo(
+    () => new Set(selectedIds && selectedIds.length > 0 ? selectedIds : selectedPanelId ? [selectedPanelId] : []),
+    [selectedIds, selectedPanelId]
+  );
   const [scope, setScope] = useState<'all' | 'selected'>('all');
   const [filterByPanelName, setFilterByPanelName] = useState(false);
   const [replacements, setReplacements] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    if (isOpen) setReplacements({});
-  }, [isOpen]);
+    if (isOpen) {
+      setScope(selectedIdSet.size > 1 ? 'selected' : 'all');
+      setReplacements({});
+    }
+  }, [isOpen, selectedIdSet]);
 
   const targetPanels = useMemo(() => {
     return scope === 'selected'
-      ? selectedPanelId
-        ? panels.filter((p) => p.id === selectedPanelId)
+      ? selectedIdSet.size > 0
+        ? panels.filter((p) => selectedIdSet.has(p.id))
         : []
       : panels;
-  }, [panels, scope, selectedPanelId]);
+  }, [panels, scope, selectedIdSet]);
 
   // Build rows matching Screenshot 1:
   // For each position, list distinct edging materials currently on panels
@@ -88,7 +97,7 @@ export const ChangePanelEdgingModal: React.FC<ChangePanelEdgingModalProps> = ({
   const handleUpdate = () => {
     setPanels((prev) =>
       prev.map((p) => {
-        if (scope === 'selected' && p.id !== selectedPanelId) {
+        if (scope === 'selected' && !selectedIdSet.has(p.id)) {
           return p;
         }
 

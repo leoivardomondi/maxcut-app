@@ -11,6 +11,7 @@ interface ChangePanelSizesModalProps {
   setPanels: React.Dispatch<React.SetStateAction<PanelItem[]>>;
   unit: UnitSystem;
   selectedPanelId?: string | null;
+  selectedIds?: string[];
 }
 
 interface SizeRow {
@@ -31,7 +32,12 @@ export const ChangePanelSizesModal: React.FC<ChangePanelSizesModalProps> = ({
   setPanels,
   unit,
   selectedPanelId,
+  selectedIds,
 }) => {
+  const selectedIdSet = useMemo(
+    () => new Set(selectedIds && selectedIds.length > 0 ? selectedIds : selectedPanelId ? [selectedPanelId] : []),
+    [selectedIds, selectedPanelId]
+  );
   const [scope, setScope] = useState<'all' | 'selected'>('all');
   const [filterByName, setFilterByName] = useState(true);
   const [filterByTag, setFilterByTag] = useState(false);
@@ -42,16 +48,19 @@ export const ChangePanelSizesModal: React.FC<ChangePanelSizesModalProps> = ({
   >({});
 
   useEffect(() => {
-    if (isOpen) setEditedSizes({});
-  }, [isOpen]);
+    if (isOpen) {
+      setScope(selectedIdSet.size > 1 ? 'selected' : 'all');
+      setEditedSizes({});
+    }
+  }, [isOpen, selectedIdSet]);
 
   const targetPanels = useMemo(() => {
     return scope === 'selected'
-      ? selectedPanelId
-        ? panels.filter((p) => p.id === selectedPanelId)
+      ? selectedIdSet.size > 0
+        ? panels.filter((p) => selectedIdSet.has(p.id))
         : []
       : panels;
-  }, [panels, scope, selectedPanelId]);
+  }, [panels, scope, selectedIdSet]);
 
   // Generate rows based on Filter By: Name, Tag, or individual
   const rows: SizeRow[] = useMemo(() => {

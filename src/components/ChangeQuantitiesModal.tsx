@@ -9,6 +9,7 @@ interface ChangeQuantitiesModalProps {
   panels: PanelItem[];
   setPanels: React.Dispatch<React.SetStateAction<PanelItem[]>>;
   selectedPanelId?: string | null;
+  selectedIds?: string[];
 }
 
 export const ChangeQuantitiesModal: React.FC<ChangeQuantitiesModalProps> = ({
@@ -17,7 +18,12 @@ export const ChangeQuantitiesModal: React.FC<ChangeQuantitiesModalProps> = ({
   panels,
   setPanels,
   selectedPanelId,
+  selectedIds,
 }) => {
+  const selectedIdSet = useMemo(
+    () => new Set(selectedIds && selectedIds.length > 0 ? selectedIds : selectedPanelId ? [selectedPanelId] : []),
+    [selectedIds, selectedPanelId]
+  );
   const [scope, setScope] = useState<'all' | 'selected'>('all');
   const [filterByName, setFilterByName] = useState(true);
   const [filterByTag, setFilterByTag] = useState(false);
@@ -26,23 +32,26 @@ export const ChangeQuantitiesModal: React.FC<ChangeQuantitiesModalProps> = ({
   const [quantities, setQuantities] = useState<Record<string, number>>({});
 
   useEffect(() => {
-    if (isOpen) setQuantities({});
-  }, [isOpen]);
+    if (isOpen) {
+      setScope(selectedIdSet.size > 1 ? 'selected' : 'all');
+      setQuantities({});
+    }
+  }, [isOpen, selectedIdSet]);
 
   const targetPanels = useMemo(() => {
     return scope === 'selected'
-      ? selectedPanelId
-        ? panels.filter((p) => p.id === selectedPanelId)
+      ? selectedIdSet.size > 0
+        ? panels.filter((p) => selectedIdSet.has(p.id))
         : []
       : panels;
-  }, [panels, scope, selectedPanelId]);
+  }, [panels, scope, selectedIdSet]);
 
   if (!isOpen) return null;
 
   const handleUpdate = () => {
     setPanels((prev) =>
       prev.map((p) => {
-        if (scope === 'selected' && p.id !== selectedPanelId) {
+        if (scope === 'selected' && !selectedIdSet.has(p.id)) {
           return p;
         }
         if (quantities[p.id] !== undefined) {
