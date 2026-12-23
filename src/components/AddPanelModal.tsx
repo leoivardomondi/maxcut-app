@@ -467,6 +467,40 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
   const [longExpText, setLongExpText] = useState(`0${suffix}`);
   const [shortExpText, setShortExpText] = useState(`0${suffix}`);
   const [notes, setNotes] = useState('');
+  const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const dragStartRef = useRef<{ mouseX: number; mouseY: number; origX: number; origY: number } | null>(null);
+
+  useEffect(() => {
+    if (isOpen) setDragOffset({ x: 0, y: 0 });
+  }, [isOpen]);
+
+  const handleTitleBarMouseDown = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button')) return;
+    e.preventDefault();
+    dragStartRef.current = {
+      mouseX: e.clientX,
+      mouseY: e.clientY,
+      origX: dragOffset.x,
+      origY: dragOffset.y,
+    };
+    const onMove = (ev: MouseEvent) => {
+      const st = dragStartRef.current;
+      if (!st) return;
+      const maxX = Math.max(120, Math.floor(window.innerWidth * 0.45));
+      const maxY = Math.max(80, Math.floor(window.innerHeight * 0.42));
+      const nextX = Math.max(-maxX, Math.min(maxX, st.origX + (ev.clientX - st.mouseX)));
+      const nextY = Math.max(-maxY, Math.min(maxY, st.origY + (ev.clientY - st.mouseY)));
+      setDragOffset({ x: nextX, y: nextY });
+    };
+    const onUp = () => {
+      dragStartRef.current = null;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
   const [note2, setNote2] = useState('');
   const [note3, setNote3] = useState('');
   const [note4, setNote4] = useState('');
@@ -944,10 +978,22 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
       onKeyDown={handleGlobalKeyDown}
       className="fixed inset-0 z-50 flex items-center justify-center bg-transparent pointer-events-auto select-none"
     >
-      {/* Dialog Frame — matched 1:1 to Original MaxCut measured proportions (73.9% w x 86.4% h) */}
-      <div className="w-[clamp(740px,74vw,1120px)] h-[clamp(580px,86vh,760px)] max-w-[94vw] max-h-[90vh] flex flex-col rounded-[8px] border border-[#a8a8a8] bg-[#f0f0f0] text-[#111] shadow-[0_12px_36px_rgba(0,0,0,0.28),0_0_1px_rgba(0,0,0,0.28)] overflow-hidden font-sans text-[11px]">
-        {/* Classic Windows Dialog Title Bar */}
-        <div className="flex items-center justify-between bg-white px-2.5 py-1 border-b border-[#d8d8d8]">
+      {/* Compact, Movable Dialog Frame */}
+      <div
+        style={
+          dragOffset.x !== 0 || dragOffset.y !== 0
+            ? { transform: `translate(${dragOffset.x}px, ${dragOffset.y}px)` }
+            : undefined
+        }
+        className="w-[clamp(660px,56vw,840px)] h-[clamp(510px,74vh,610px)] max-w-[94vw] max-h-[90vh] flex flex-col rounded-[8px] border border-[#a8a8a8] bg-[#f0f0f0] text-[#111] shadow-[0_12px_36px_rgba(0,0,0,0.28),0_0_1px_rgba(0,0,0,0.28)] overflow-hidden font-sans text-[11px]"
+      >
+        {/* Classic Windows Dialog Title Bar (Drag to Move) */}
+        <div
+          onMouseDown={handleTitleBarMouseDown}
+          onDoubleClick={() => setDragOffset({ x: 0, y: 0 })}
+          title="Drag to move window (double-click to center)"
+          className="flex items-center justify-between bg-white px-2.5 py-1 border-b border-[#d8d8d8] cursor-move"
+        >
           <div className="flex items-center gap-1.5">
             {editingPanel ? (
               <Info className="w-3.5 h-3.5 text-white fill-[#0078d7]" />
@@ -959,17 +1005,18 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
             </span>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="px-2 py-0.5 text-[#444] hover:bg-[#e81123] hover:text-white transition"
+            className="px-2 py-0.5 text-[#444] hover:bg-[#e81123] hover:text-white transition cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
 
         {/* Gray Header Banner */}
-        <div className="flex items-center justify-between bg-gradient-to-b from-[#e4e4e4] to-[#d3d3d3] px-4 py-2.5 border-b border-[#bebebe] shrink-0">
+        <div className="flex items-center justify-between bg-gradient-to-b from-[#e4e4e4] to-[#d3d3d3] px-3.5 py-2 border-b border-[#bebebe] shrink-0">
           <div>
-            <h2 className="text-[20px] font-normal text-[#111] leading-tight">
+            <h2 className="text-[18px] font-normal text-[#111] leading-tight">
               {editingPanel ? 'Edit Panel' : 'Add New Panel'}
             </h2>
             <p className="text-[11px] text-[#222]">
@@ -980,7 +1027,7 @@ export const AddPanelModal: React.FC<AddPanelModalProps> = ({
         </div>
 
         {/* Main Dialog Content Grid */}
-        <div className="px-4 py-3 grid grid-cols-12 gap-4 bg-[#f0f0f0] flex-1 overflow-y-auto">
+        <div className="px-3.5 py-2.5 grid grid-cols-12 gap-3 bg-[#f0f0f0] flex-1 overflow-y-auto">
           {/* Left Form Column (8 cols) */}
           <div className="col-span-8 space-y-[6px]">
             {/* Name */}
